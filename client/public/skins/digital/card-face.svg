@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 880" width="630" height="880" role="img" aria-label="Placeholder FACE digital">
+  <title>PLACEHOLDER — digital — FACE</title>
+  <rect width="630" height="880" rx="30" fill="#05060a"/>
+  <g><rect x="230.3" y="244.7" width="169.3" height="34.4" rx="6.6" fill="#22d3ee" opacity="1"/><rect x="383.8" y="276.4" width="34.4" height="145.5" rx="6.6" fill="#22d3ee" opacity="1"/><rect x="383.8" y="472.2" width="34.4" height="145.5" rx="6.6" fill="#22d3ee" opacity="1"/><rect x="230.3" y="625.7" width="169.3" height="34.4" rx="6.6" fill="#0f2a33" opacity=".14"/><rect x="211.8" y="472.2" width="34.4" height="145.5" rx="6.6" fill="#0f2a33" opacity=".14"/><rect x="211.8" y="276.4" width="34.4" height="145.5" rx="6.6" fill="#0f2a33" opacity=".14"/><rect x="230.3" y="435.2" width="169.3" height="34.4" rx="6.6" fill="#0f2a33" opacity=".14"/></g>
+  <circle cx="88.2" cy="96.8" r="28.349999999999998" fill="none" stroke="#22d3ee" stroke-width="4"/>
+  <rect x="7" y="7" width="616" height="866" rx="26" fill="none" stroke="#22d3ee" stroke-width="3" opacity=".8"/>
+  <g font-family="monospace" text-anchor="middle" fill="#22d3ee" opacity=".6">
+    <text x="315.0" y="789.91" font-size="31.185" letter-spacing="5.544">PLACEHOLDER</text>
+    <text x="315.0" y="833.2225" font-size="27.027">FACE · DIGITAL</text>
+    <text x="315.0" y="869.605" font-size="21.483" opacity=".75">card-face.svg — 630x880</text>
+  </g>
+</svg>

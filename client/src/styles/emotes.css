@@ -1,0 +1,483 @@
+/* ============================================================================
+   LOT J — EMOTES ET AVATARS RÉACTIFS
+   Roue radiale (EmoteWheel), bulle de joueur (EmoteBubble) et humeurs
+   d'avatar (SeatBadge).
+
+   Deux règles de conduite :
+   1. Ce qui est DÉCORATIF (déploiement de la roue, rebond, sursaut) se tait en
+      « Sobre » et en animations réduites.
+   2. Ce qui est INFORMATION (bulle affichée, anneau de recharge, humeur) reste
+      visible et lisible dans tous les modes — seule l'animation se réduit.
+   ========================================================================= */
+
+/* ──────────────────────────────────────────────────────────────────────────
+   1. Bouton flottant
+   Position pilotée par variables : l'orchestrateur peut poser
+   `--emote-fab-right` / `--emote-fab-bottom` sur `.game-root` sans toucher
+   au composant.
+   ───────────────────────────────────────────────────────────────────────── */
+.emote-wheel {
+  position: fixed;
+  right: var(--emote-fab-right, calc(var(--sar, 0px) + 0.75rem));
+  bottom: var(--emote-fab-bottom, calc(var(--sab, 0px) + 9.5rem));
+  z-index: 40;
+}
+
+/* Paysage mobile : la barre de main occupe le bord droit, on remonte le
+   bouton dans le coin bas-gauche du feutre. */
+@media (max-width: 767px) and (orientation: landscape), (max-height: 500px) {
+  .emote-wheel {
+    right: var(--emote-fab-right, calc(var(--sar, 0px) + 8.75rem));
+    bottom: var(--emote-fab-bottom, calc(var(--sab, 0px) + 0.75rem));
+  }
+}
+
+.emote-fab {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(9, 12, 18, 0.72);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.8);
+  /* le glissement doit primer sur le défilement de la page */
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+  transition:
+    transform 140ms ease-out,
+    box-shadow 140ms ease-out,
+    opacity 140ms ease-out;
+}
+
+.emote-fab:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 1px rgba(168, 85, 247, 0.45),
+    0 10px 24px -10px rgba(168, 85, 247, 0.6);
+}
+
+.emote-fab:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 3px;
+}
+
+.emote-fab[data-open='true'] {
+  transform: scale(0.92);
+  box-shadow:
+    0 0 0 1px rgba(34, 211, 238, 0.5),
+    0 0 24px -6px rgba(34, 211, 238, 0.55);
+}
+
+.emote-fab:disabled {
+  cursor: not-allowed;
+}
+
+/* Verrou anti-spam : le bouton s'éteint, l'anneau se recharge. */
+.emote-fab[data-cooling='true'] {
+  opacity: 0.55;
+}
+
+.emote-fab__glyph {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.emote-fab__cool {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.emote-fab__cool-arc {
+  fill: none;
+  stroke: #fbbf24;
+  stroke-width: 3;
+  stroke-linecap: round;
+  /* 2πr, r = 21 */
+  stroke-dasharray: 131.95;
+  filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.7));
+  animation: emote-recharge var(--cool-ms, 2000ms) linear forwards;
+}
+
+@keyframes emote-recharge {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: 131.95;
+  }
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   2. Roue radiale
+   ───────────────────────────────────────────────────────────────────────── */
+.emote-wheel__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: radial-gradient(circle at center, rgba(3, 5, 8, 0.35), rgba(3, 5, 8, 0.6));
+  animation: emote-fade-in 160ms ease-out;
+}
+
+.emote-wheel__radial {
+  position: fixed;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  /* seuls les boutons capturent le pointeur : le reste laisse passer */
+  pointer-events: none;
+}
+
+.emote-wheel__ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--emote-radius, 118px) * 2);
+  height: calc(var(--emote-radius, 118px) * 2);
+  margin-left: calc(var(--emote-radius, 118px) * -1);
+  margin-top: calc(var(--emote-radius, 118px) * -1);
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  background: radial-gradient(circle at center, rgba(9, 12, 18, 0.55), rgba(9, 12, 18, 0) 72%);
+  animation: emote-ring-in 220ms ease-out;
+}
+
+.emote-wheel__item {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 52px;
+  height: 52px;
+  margin-left: -26px;
+  margin-top: -26px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(13, 17, 24, 0.92);
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.9);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+  transform: translate(var(--ex, 0px), var(--ey, 0px));
+  transition:
+    box-shadow 120ms ease-out,
+    border-color 120ms ease-out;
+  animation: emote-deploy 240ms cubic-bezier(0.2, 1.3, 0.4, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 22ms);
+}
+
+.emote-wheel__item:focus-visible,
+.emote-wheel__item[data-active='true'] {
+  outline: none;
+  border-color: rgba(34, 211, 238, 0.7);
+  box-shadow:
+    0 0 0 2px rgba(34, 211, 238, 0.55),
+    0 0 26px -6px rgba(34, 211, 238, 0.75);
+}
+
+/* Le grossissement est un pur agrément : il disparaît en « Sobre ». */
+.emote-wheel__item[data-active='true'] .emote-wheel__glyph {
+  transform: scale(1.22);
+}
+
+.emote-wheel__glyph {
+  font-size: 1.55rem;
+  line-height: 1;
+  transition: transform 120ms ease-out;
+}
+
+.emote-wheel__hint {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--emote-radius, 118px) + 38px);
+  transform: translateX(-50%);
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.82);
+  background: rgba(9, 12, 18, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+@keyframes emote-deploy {
+  from {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: translate(var(--ex, 0px), var(--ey, 0px)) scale(1);
+  }
+}
+
+@keyframes emote-ring-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes emote-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   3. Bulle d'emote au-dessus d'un joueur
+   Le parent doit être `position: relative` (c'est le cas de `.seat`).
+   ───────────────────────────────────────────────────────────────────────── */
+.emote-bubble {
+  position: absolute;
+  left: 50%;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  min-width: 2.1rem;
+  min-height: 2.1rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.9rem;
+  background: rgba(12, 16, 23, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 0 0 1px rgba(168, 85, 247, 0.25),
+    0 10px 22px -12px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  animation:
+    emote-bubble-pop 420ms cubic-bezier(0.18, 1.45, 0.4, 1) backwards,
+    emote-bubble-out var(--out-ms, 260ms) ease-in forwards;
+  animation-delay: 0ms, var(--out-delay, 1740ms);
+}
+
+.emote-bubble[data-place='top'] {
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+}
+
+.emote-bubble[data-place='bottom'] {
+  top: calc(100% + 8px);
+  transform: translateX(-50%);
+  transform-origin: 50% 0%;
+}
+
+.emote-bubble__glyph {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+/* Petite pointe triangulaire vers l'avatar. */
+.emote-bubble__tail {
+  position: absolute;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  background: rgba(12, 16, 23, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  transform: rotate(45deg);
+}
+
+.emote-bubble[data-place='top'] .emote-bubble__tail {
+  bottom: -5px;
+  border-top: none;
+  border-left: none;
+}
+
+.emote-bubble[data-place='bottom'] .emote-bubble__tail {
+  top: -5px;
+  border-bottom: none;
+  border-right: none;
+}
+
+@keyframes emote-bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.3);
+  }
+  55% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.16);
+  }
+  78% {
+    transform: translateX(-50%) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+}
+
+@keyframes emote-bubble-out {
+  from {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.86) translateY(-6px);
+  }
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   4. Humeurs d'avatar
+   ───────────────────────────────────────────────────────────────────────── */
+.seat-card[data-mood='happy'] .seat-avatar {
+  animation: seat-hop 520ms cubic-bezier(0.25, 1.4, 0.45, 1) 2;
+}
+
+.seat-card[data-mood='winner'] .seat-avatar {
+  animation: seat-hop 760ms cubic-bezier(0.25, 1.4, 0.45, 1) infinite;
+}
+
+.seat-card[data-mood='winner'] {
+  box-shadow:
+    0 0 0 1px rgba(251, 191, 36, 0.6),
+    0 0 30px -6px rgba(251, 191, 36, 0.55);
+}
+
+.seat-card[data-mood='sad'] .seat-avatar {
+  animation: seat-slump 620ms ease-out forwards;
+}
+
+/* Bulle « … » du joueur dont on attend le coup. Coin bas-gauche : les badges
+   meneur / robot / a-joué occupent déjà les trois autres coins. */
+.seat-think {
+  position: absolute;
+  bottom: -6px;
+  left: -8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 5px;
+  border-radius: 999px;
+  background: rgba(9, 12, 18, 0.92);
+  border: 1px solid rgba(34, 211, 238, 0.4);
+}
+
+.seat-think i {
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.9);
+  animation: seat-think-dot 1.1s ease-in-out infinite;
+}
+.seat-think i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.seat-think i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes seat-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(-6px) scale(1.06);
+  }
+  60% {
+    transform: translateY(1px) scale(0.98);
+  }
+}
+
+@keyframes seat-slump {
+  from {
+    transform: translateY(0) rotate(0deg);
+  }
+  to {
+    transform: translateY(3px) rotate(-4deg) scale(0.95);
+  }
+}
+
+@keyframes seat-think-dot {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   5. Mode « Sobre » — on coupe l'agrément, on garde l'information
+   ───────────────────────────────────────────────────────────────────────── */
+html[data-intensity='sober'] .emote-wheel__item,
+html[data-intensity='sober'] .emote-wheel__ring,
+html[data-intensity='sober'] .emote-wheel__scrim,
+html[data-intensity='sober'] .emote-bubble,
+html[data-intensity='sober'] .seat-card[data-mood='happy'] .seat-avatar,
+html[data-intensity='sober'] .seat-card[data-mood='winner'] .seat-avatar,
+html[data-intensity='sober'] .seat-card[data-mood='sad'] .seat-avatar {
+  animation: none;
+}
+
+html[data-intensity='sober'] .emote-wheel__item[data-active='true'] .emote-wheel__glyph {
+  transform: none;
+}
+
+/* La bulle reste posée à sa place finale : c'est une information reçue. */
+html[data-intensity='sober'] .emote-bubble {
+  opacity: 1;
+}
+
+/* L'affaissement « triste » devient un état statique, sans transition. */
+html[data-intensity='sober'] .seat-card[data-mood='sad'] .seat-avatar {
+  transform: translateY(2px) rotate(-3deg);
+}
+
+/* Les points « … » restent, simplement fixes et lisibles. */
+html[data-intensity='sober'] .seat-think i {
+  animation: none;
+  opacity: 0.9;
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   6. prefers-reduced-motion
+   La feuille principale neutralise déjà toutes les durées via `*`.
+   On rétablit UNIQUEMENT l'anneau de recharge : sa progression n'est pas une
+   décoration, c'est la seule explication visible du verrou anti-spam.
+   ───────────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .emote-fab__cool-arc {
+    animation-duration: var(--cool-ms, 2000ms) !important;
+  }
+
+  .emote-wheel__item,
+  .emote-wheel__ring,
+  .emote-wheel__scrim,
+  .emote-bubble,
+  .seat-card[data-mood] .seat-avatar,
+  .seat-think i {
+    animation: none !important;
+  }
+
+  .emote-bubble {
+    opacity: 1;
+  }
+
+  .seat-card[data-mood='sad'] .seat-avatar {
+    transform: translateY(2px) rotate(-3deg);
+  }
+}

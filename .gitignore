@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.log
+
+# Phase 1: local SQLite database (per-machine, never committed)
+server/data/
+
+# Binaire tiers de 32 Mo, retéléchargeable sur ngrok.com. Git garderait chaque
+# version dans l'historique À VIE : le dépôt pèserait plus lourd que le jeu.
+tools/
+
+# Rebuts de système de fichiers
+Thumbs.db
+.DS_Store

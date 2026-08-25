@@ -1,0 +1,328 @@
+/* ==========================================================================
+   COUPS SPÉCIAUX — Kora, Rafale, Carnage
+
+   Mise en scène plein écran du moment le plus rare du jeu : un 3 que personne
+   n'a pu dépasser sur les derniers plis.
+
+   Trois intensités pour un même squelette, pilotées par `data-kind` :
+   la Kora souffle, la Rafale frappe, le Carnage écrase. L'échelle du titre, la
+   couleur d'accent et l'ampleur du halo montent avec le nombre de pénalités.
+
+   Feuille AUTONOME : aucune dépendance à `styles/moments.css`. Tout est
+   réversible en retirant l'import dans `styles.css`.
+   ========================================================================== */
+
+@layer components {
+  .special-move {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    animation: special-move-in 260ms ease-out both;
+
+    --sm-accent: #22d3ee;
+    --sm-accent-soft: rgba(34, 211, 238, 0.35);
+    --sm-title: clamp(2.4rem, 13vw, 7rem);
+  }
+
+  /* Kora — un coup net, cyan. */
+  .special-move[data-kind='kora'] {
+    --sm-accent: #22d3ee;
+    --sm-accent-soft: rgba(34, 211, 238, 0.35);
+    --sm-title: clamp(2.2rem, 12vw, 6rem);
+  }
+
+  /* Rafale — deux coups, ambre. */
+  .special-move[data-kind='rafale'] {
+    --sm-accent: #fbbf24;
+    --sm-accent-soft: rgba(251, 191, 36, 0.38);
+    --sm-title: clamp(2.4rem, 13vw, 7rem);
+  }
+
+  /* Carnage — trois coups, rouge. Le seul à secouer l'écran. */
+  .special-move[data-kind='carnage'] {
+    --sm-accent: #fb7185;
+    --sm-accent-soft: rgba(251, 113, 133, 0.42);
+    --sm-title: clamp(2.6rem, 14vw, 8rem);
+  }
+
+  .special-move__veil {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      120% 100% at 50% 50%,
+      rgba(3, 5, 10, 0.72) 0%,
+      rgba(3, 5, 10, 0.93) 70%
+    );
+  }
+
+  .special-move__halo {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: min(140vw, 140vh);
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, var(--sm-accent-soft) 0%, transparent 62%);
+    animation: special-move-halo 1400ms ease-out both;
+  }
+
+  /*
+     `place-items: center` sur le parent donne au panneau une largeur
+     `max-content` : sans plafond, une phrase un peu longue le fait déborder du
+     téléphone au lieu de passer à la ligne. On borne à la largeur disponible.
+  */
+  .special-move__panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0 1.5rem;
+    max-width: min(100%, 34rem);
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  /*
+     Les jetons de pénalité : un « 3 » par pli remporté au 3. C'est la lecture
+     immédiate du coup — trois jetons = Carnage, sans avoir à lire le titre.
+  */
+  .special-move__pips {
+    display: flex;
+    gap: 0.6rem;
+    margin-bottom: 0.4rem;
+  }
+
+  .special-move__pip {
+    display: grid;
+    place-items: center;
+    width: clamp(2.6rem, 9vw, 3.6rem);
+    aspect-ratio: 630 / 880;
+    border-radius: 0.4rem;
+    background: linear-gradient(160deg, #fdfdff 0%, #e7e9f0 100%);
+    color: #14161d;
+    font-family: var(--font-display, Georgia, serif);
+    font-size: clamp(1.4rem, 5vw, 2rem);
+    font-weight: 700;
+    box-shadow:
+      0 0 0 2px var(--sm-accent),
+      0 10px 26px -8px rgba(0, 0, 0, 0.9);
+    animation: special-move-pip 460ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+    animation-delay: var(--pip-delay, 0ms);
+  }
+
+  .special-move__title {
+    font-family: var(--font-display, Georgia, serif);
+    font-size: var(--sm-title);
+    font-weight: 700;
+    line-height: 0.95;
+    letter-spacing: 0.06em;
+    color: #fff;
+    text-shadow:
+      0 0 18px var(--sm-accent),
+      0 0 54px var(--sm-accent-soft);
+    animation: special-move-title 520ms cubic-bezier(0.15, 1.3, 0.4, 1) both;
+    animation-delay: 180ms;
+  }
+
+  .special-move__author {
+    font-size: clamp(0.95rem, 3.4vw, 1.2rem);
+    color: rgba(255, 255, 255, 0.86);
+    animation: special-move-fade 420ms ease-out both;
+    animation-delay: 420ms;
+  }
+
+  .special-move__author strong {
+    color: var(--sm-accent);
+  }
+
+  .special-move__hint {
+    font-size: clamp(0.78rem, 2.8vw, 0.92rem);
+    color: rgba(255, 255, 255, 0.55);
+    animation: special-move-fade 420ms ease-out both;
+    animation-delay: 520ms;
+  }
+
+  /* Le transfert de trophées, la seule information chiffrée de l'écran. */
+  .special-move__stakes {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.75rem;
+    max-width: 100%;
+    margin-top: 0.9rem;
+    padding: 0.45rem 0.9rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: clamp(0.85rem, 3vw, 1rem);
+    font-weight: 600;
+    animation: special-move-fade 420ms ease-out both;
+    animation-delay: 620ms;
+  }
+
+  .special-move__gain {
+    color: #a3e635;
+  }
+
+  .special-move__loss {
+    color: #fb7185;
+  }
+
+  .special-move__sep {
+    color: rgba(255, 255, 255, 0.25);
+  }
+
+  /* ── Rappel compact sur l'écran de fin de partie ─────────────────────────── */
+
+  .special-move-recap {
+    margin-top: 1rem;
+    padding: 0.7rem 0.9rem;
+    border-radius: 0.9rem;
+    border: 1px solid var(--sm-accent, #22d3ee);
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  .special-move-recap[data-kind='kora'] {
+    --sm-accent: #22d3ee;
+  }
+  .special-move-recap[data-kind='rafale'] {
+    --sm-accent: #fbbf24;
+  }
+  .special-move-recap[data-kind='carnage'] {
+    --sm-accent: #fb7185;
+  }
+
+  .special-move-recap__title {
+    font-family: var(--font-display, Georgia, serif);
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--sm-accent);
+  }
+
+  .special-move-recap__body {
+    margin-top: 0.15rem;
+    font-size: 0.8rem;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.7);
+  }
+
+  /* ── Compte à rebours de reconnexion sur un siège ────────────────────────── */
+
+  .reconnect-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid rgba(251, 191, 36, 0.5);
+    background: rgba(251, 191, 36, 0.14);
+    color: #fde68a;
+    font-size: 0.66rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .reconnect-pill__dot {
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 999px;
+    background: #fbbf24;
+    animation: reconnect-blink 1s steps(1, end) infinite;
+  }
+}
+
+@keyframes special-move-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes special-move-halo {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.35;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes special-move-pip {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) rotate(-14deg) scale(0.7);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes special-move-title {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+    filter: blur(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes special-move-fade {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes reconnect-blink {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  51%,
+  100% {
+    opacity: 0.2;
+  }
+}
+
+/*
+   Animations réduites : la file d'animation ramène déjà la durée de l'étape à
+   zéro, mais l'overlay peut rester à l'écran le temps d'un rendu. On coupe donc
+   tout mouvement et on affiche l'état final, jamais un écran vide.
+*/
+@media (prefers-reduced-motion: reduce) {
+  .special-move,
+  .special-move__halo,
+  .special-move__pip,
+  .special-move__title,
+  .special-move__author,
+  .special-move__hint,
+  .special-move__stakes,
+  .reconnect-pill__dot {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}

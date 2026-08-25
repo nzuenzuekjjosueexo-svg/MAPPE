@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 880" width="630" height="880" role="img" aria-label="Placeholder FACE losange">
+  <title>PLACEHOLDER — losange — FACE</title>
+  <rect width="630" height="880" rx="30" fill="#ffffff"/>
+  <g opacity=".9"><path d="M315.0 182.1 L373.968 264.0 L315.0 345.9 L256.032 264.0 Z" fill="#e02020"/><path d="M315.0 358.1 L373.968 440.0 L315.0 521.9 L256.032 440.0 Z" fill="#e02020"/><path d="M315.0 534.1 L373.968 616.0 L315.0 697.9 L256.032 616.0 Z" fill="#e02020"/></g>
+  <g fill="#2b2f36" font-family="Outfit, system-ui, sans-serif" font-weight="300">
+    <text x="63.0" y="88.0" font-size="63.0">3</text>
+  </g>
+  <rect x="8" y="8" width="614" height="864" rx="24" fill="none" stroke="#2b2f36" stroke-width="3" opacity=".35"/>
+  <g font-family="Outfit, system-ui, sans-serif" text-anchor="middle" fill="#2b2f36" opacity=".5">
+    <text x="315.0" y="789.91" font-size="31.185" letter-spacing="5.544">PLACEHOLDER</text>
+    <text x="315.0" y="833.2225" font-size="27.027">FACE · LOSANGE</text>
+    <text x="315.0" y="869.605" font-size="21.483" opacity=".75">card-face.svg — 630x880</text>
+  </g>
+</svg>

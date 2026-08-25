@@ -1,0 +1,792 @@
+/**
+ * Smoke test for the turn manager + Phase 1 persistence —
+ * run with: npx tsx src/verify-turn-manager.ts
+ *
+ * Uses an in-memory SQLite DB (`:memory:`) so it never touches the real data
+ * file and leaves no artifacts.
+ */
+import { createCard } from './game/cards.js';
+import { createEmptyRoom, addPlayerToRoom, findBestJoinablePublicRoom } from './game/room.js';
+import {
+  rooms,
+  startGame,
+  playerPlayCard,
+  resolveTurn,
+  setTurnEventEmitter,
+  setStatsRecorder,
+  findRoomByUserId,
+  handleSocketDisconnect,
+  handlePlayerLeave,
+  reattachPlayer,
+  evaluateAutoStart,
+  clearAutoStartTimers,
+  setReconnectGraceMs,
+  setTrickRevealMs,
+  removeRoom,
+} from './game/turnManager.js';
+import { getValidPlays, findLowestValidCard, determineTrickWinner } from './game/rules.js';
+import { computeTrophyChanges, rankForTrophies } from './game/trophies.js';
+import {
+  isUnbeatenThree,
+  specialMoveForStreak,
+  streakEndingAtLastTurn,
+} from './game/specialMoves.js';
+import { initStore } from './db/index.js';
+import {
+  createTournament,
+  joinTournament,
+  startTournament,
+  getSnapshot,
+  reportMatchResult,
+  restartMatch,
+  setTournamentEmitter,
+  resetTournamentsForTest,
+} from './tournament/tournamentManager.js';
+import {
+  createBotRoom,
+  initBotManager,
+  isBotUserId,
+  runBotsUntilIdle,
+  shouldSkipStatsForRoom,
+} from './bot/botManager.js';
+import { pickLeaderCard } from './bot/botBrain.js';
+import type { TournamentFormat } from './db/types.js';
+
+// Phase 1: route persistence through an ephemeral in-memory store for the test.
+const store = initStore({ filename: ':memory:' });
+initBotManager();
+// La chorégraphie de révélation est ramenée à 0 ms pour le smoke test : les plis
+// s'enchaînent au tick suivant au lieu d'attendre TRICK_REVEAL_MS.
+setTrickRevealMs(0);
+setStatsRecorder((result) => {
+  const room = rooms[result.roomCode];
+  if (room && shouldSkipStatsForRoom(room)) return;
+  store.recordGameResult(result);
+});
+
+const events: string[] = [];
+setTurnEventEmitter((roomCode, event) => {
+  events.push(`${roomCode}:${event}`);
+});
+
+/**
+ * Démarre une partie JOUABLE.
+ *
+ * Une donne aléatoire peut contenir un Triple 7 (~1 % par main), qui termine la
+ * partie immédiatement : toutes les assertions « le meneur joue, le pli se
+ * résout » tombaient alors au hasard, environ une exécution sur quatre. On
+ * redistribue jusqu'à obtenir une donne ordinaire — le chemin Triple 7 a ses
+ * propres vérifications ailleurs, il n'a pas à polluer celles-ci.
+ */
+function startPlayableGame(roomCode: string): ReturnType<typeof startGame> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const result = startGame(roomCode);
+    if (!result.ok) return result;
+    if (rooms[roomCode]?.gamePhase === 'playing') return result;
+    // Triple 7 : on remet la salle en lobby et on retente une donne.
+    const room = rooms[roomCode];
+    room.gamePhase = 'lobby';
+    room.winnerId = null;
+    room.winReason = null;
+    room.resultRecorded = false;
+    room.turn = null;
+  }
+  throw new Error(`Impossible d'obtenir une donne jouable pour ${roomCode}.`);
+}
+
+// Unit checks
+const hand = [createCard('heart', 5), createCard('heart', 9), createCard('club', 3)];
+const valid = getValidPlays(hand, 'heart');
+console.assert(valid.length === 2 && valid.every((c) => c.suit === 'heart'), 'getValidPlays');
+const lowest = findLowestValidCard(hand, 'heart');
+console.assert(lowest?.rank === 5, 'findLowestValidCard');
+const winner = determineTrickWinner(
+  {
+    p1: createCard('heart', 7),
+    p2: createCard('heart', 9),
+    p3: createCard('club', 8),
+  },
+  'heart',
+  'p1',
+);
+console.assert(winner.winnerId === 'p2', 'determineTrickWinner');
+
+// Integration: 2-player room.
+// 'p1'/'p2' stand in for stable userIds (in production these come from the
+// guest-token handshake; the socketId is supplied separately).
+const code = 'TEST01';
+rooms[code] = createEmptyRoom(code);
+addPlayerToRoom(rooms[code], 'p1', 'Alice', 'socket-p1');
+addPlayerToRoom(rooms[code], 'p2', 'Bob', 'socket-p2');
+
+console.assert(rooms[code].players['p1'].userId === 'p1', 'player keyed by userId');
+console.assert(rooms[code].players['p1'].socketId === 'socket-p1', 'player tracks socketId');
+
+const started = startPlayableGame(code);
+console.assert(started.ok, `startGame: ${started.error}`);
+const room = rooms[code];
+console.assert(room.turn?.phase === 'waiting_leader', 'waiting for leader');
+
+const leaderCard = room.players[room.leaderId].hand[0];
+const play1 = playerPlayCard(code, room.leaderId, leaderCard);
+console.assert(play1.ok, `leader play: ${play1.error}`);
+console.assert(room.turn?.phase === 'others_responding', 'others responding');
+
+const otherId = room.playerOrder.find((id) => id !== room.leaderId)!;
+const otherHand = room.players[otherId].hand;
+const demanded = room.turn!.demandedSuit!;
+const otherCard = getValidPlays(otherHand, demanded)[0];
+const play2 = playerPlayCard(code, otherId, otherCard);
+console.assert(play2.ok && play2.turnResolved, `other play + resolve: ${play2.error}`);
+
+// Reconnection smoke: a mid-game socket drop marks the player offline (grace),
+// keeps them in the room, and reattach restores them with a new socketId.
+const dropResult = handleSocketDisconnect(code, 'p2');
+console.assert(dropResult.updated && !dropResult.roomDeleted, 'disconnect keeps mid-game player');
+console.assert(room.players['p2'].connected === false, 'dropped player marked offline');
+console.assert(room.players['p2'].socketId === null, 'dropped player socketId cleared');
+console.assert(!room.players['p2'].eliminated, 'mid-game drop does NOT eliminate (grace)');
+console.assert(findRoomByUserId('p2') === room, 'findRoomByUserId locates the room');
+
+const reattached = reattachPlayer(code, 'p2', 'socket-p2-new');
+console.assert(reattached === room, 'reattach returns the room');
+console.assert(room.players['p2'].connected === true, 'reattach marks player online');
+console.assert(room.players['p2'].socketId === 'socket-p2-new', 'reattach updates socketId');
+
+// ── Phase 2: matchmaking + auto-start countdown ──────────────────────────────
+// Default rooms are private and never matchmade.
+console.assert(rooms[code].visibility === 'private', 'rooms default to private');
+console.assert(findBestJoinablePublicRoom({ [code]: rooms[code] }) === null, 'private rooms are not matchmade');
+
+const pubA = 'PUBA';
+const pubB = 'PUBB';
+rooms[pubA] = createEmptyRoom(pubA, 'public');
+rooms[pubB] = createEmptyRoom(pubB, 'public');
+addPlayerToRoom(rooms[pubA], 'm1', 'M1', 's-m1');
+addPlayerToRoom(rooms[pubB], 'm2', 'M2', 's-m2');
+addPlayerToRoom(rooms[pubB], 'm3', 'M3', 's-m3');
+
+// "Best" public lobby = the most-filled joinable one (fastest to start).
+console.assert(findBestJoinablePublicRoom(rooms)?.code === pubB, 'matchmaking picks the most-filled public lobby');
+
+// Auto-start countdown begins once a public lobby reaches MIN_PLAYERS.
+evaluateAutoStart(pubB);
+console.assert(rooms[pubB].autoStart !== null, 'auto-start countdown begins at MIN_PLAYERS');
+
+// Dropping below MIN_PLAYERS cancels the countdown (and clears its timers).
+handlePlayerLeave(pubB, 'm3');
+console.assert(rooms[pubB].autoStart === null, 'auto-start cancels below MIN_PLAYERS');
+
+// Tidy up so the smoke test process can exit cleanly (no dangling timers).
+clearAutoStartTimers(rooms[pubA]);
+clearAutoStartTimers(rooms[pubB]);
+delete rooms[pubA];
+delete rooms[pubB];
+
+// ── Phase 1: persistence layer ───────────────────────────────────────────────
+// Guest creation persists a user + zeroed stats.
+const alice = store.createGuestUser({ userId: 'u-alice', deviceToken: 'tok-alice', displayName: 'Alice' });
+const bob = store.createGuestUser({ userId: 'u-bob', deviceToken: 'tok-bob', displayName: 'Bob' });
+console.assert(alice.userId === 'u-alice' && alice.username === null, 'guest created (unclaimed)');
+console.assert(store.getUserByToken('tok-bob')?.userId === 'u-bob', 'getUserByToken restores identity');
+console.assert(store.getStats('u-alice').gamesPlayed === 0, 'fresh stats are zeroed');
+
+// Claiming credentials sets username + is unique.
+store.setCredentials('u-alice', 'alice', 'hash-placeholder');
+console.assert(store.getUserByUsername('ALICE')?.userId === 'u-alice', 'username lookup is case-insensitive');
+let dupeThrew = false;
+try {
+  store.setCredentials('u-bob', 'alice', 'hash-placeholder');
+} catch {
+  dupeThrew = true;
+}
+console.assert(dupeThrew, 'duplicate username rejected');
+
+// Recording a game updates aggregated stats for every participant.
+store.recordGameResult({
+  roomCode: 'TEST01',
+  startedAt: Date.now() - 1000,
+  endedAt: Date.now(),
+  winReason: 'triple_7',
+  winnerUserId: 'u-alice',
+  specialMove: null,
+  participants: [
+    { userId: 'u-alice', placement: 1, eliminated: false },
+    { userId: 'u-bob', placement: null, eliminated: false },
+  ],
+});
+const aliceStats = store.getStats('u-alice');
+const bobStats = store.getStats('u-bob');
+console.assert(aliceStats.gamesPlayed === 1 && aliceStats.wins === 1, 'winner gets a win');
+console.assert(aliceStats.triple7Wins === 1, 'triple_7 win counted');
+console.assert(bobStats.gamesPlayed === 1 && bobStats.losses === 1, 'loser gets games_played + loss');
+
+// ── Phase 4: ELO ratings ─────────────────────────────────────────────────────
+// Fresh accounts start at 1000.
+console.assert(store.getStats('u-bob').elo >= 100, 'ELO never below the floor');
+// A finished 2-player game adjusted ELO: winner +12, loser −12 (K=24, both 1000).
+console.assert(aliceStats.elo === 1012, `winner ELO gained (got ${aliceStats.elo})`);
+console.assert(bobStats.elo === 988, `loser ELO dropped (got ${bobStats.elo})`);
+console.assert(aliceStats.elo + bobStats.elo === 2000, 'ELO redistribution is zero-sum');
+
+// A degenerate single-participant record must not move ELO.
+store.recordGameResult({
+  roomCode: 'SOLO',
+  startedAt: null,
+  endedAt: Date.now(),
+  winReason: 'last_trick',
+  winnerUserId: 'u-bob',
+  specialMove: null,
+  participants: [{ userId: 'u-bob', placement: 1, eliminated: false }],
+});
+console.assert(store.getStats('u-bob').elo === 988, 'solo game leaves ELO unchanged');
+
+// Leaderboard: ordered by ELO desc; alice (1012) tops the table.
+const board = store.getLeaderboard(10);
+console.assert(board.length >= 2, 'leaderboard returns rows');
+console.assert(board[0].userId === 'u-alice' && board[0].elo === 1012, 'leaderboard ranks by ELO');
+console.assert(
+  board.every((e, i) => i === 0 || board[i - 1].elo >= e.elo),
+  'leaderboard sorted descending',
+);
+
+// Recording tolerates unknown/placeholder participants without crashing.
+store.recordGameResult({
+  roomCode: 'TEST01',
+  startedAt: null,
+  endedAt: Date.now(),
+  winReason: 'last_trick',
+  winnerUserId: '',
+  specialMove: null,
+  participants: [{ userId: 'u-ghost', placement: null, eliminated: true }],
+});
+console.assert(store.getStats('u-ghost').gamesPlayed === 0, 'unknown participant skipped safely');
+
+// ── Phase 3: tournaments (both formats) ──────────────────────────────────────
+const tournamentEvents: string[] = [];
+setTournamentEmitter((userIds, event) => {
+  tournamentEvents.push(`${event}->${userIds.length}`);
+});
+
+/** Registers N guest users (FKs require real users) and returns their ids. */
+function makePlayers(prefix: string, n: number): string[] {
+  const ids: string[] = [];
+  for (let i = 1; i <= n; i++) {
+    const id = `${prefix}${i}`;
+    store.createGuestUser({ userId: id, deviceToken: `tok-${id}`, displayName: id.toUpperCase() });
+    ids.push(id);
+  }
+  return ids;
+}
+
+/** Drives a tournament to completion by always reporting the first player as winner. */
+function drive(tournamentId: string): void {
+  let guard = 0;
+  for (;;) {
+    const snap = getSnapshot(tournamentId);
+    if (!snap) throw new Error('snapshot disparu');
+    if (snap.tournament.status === 'completed') break;
+    const active = snap.matches.filter((m) => m.status === 'active');
+    if (active.length === 0) throw new Error('aucun match actif mais tournoi non terminé');
+    for (const m of active) {
+      reportMatchResult(m.id, m.players[0]);
+    }
+    if (++guard > 50) throw new Error('boucle de tournoi anormale');
+  }
+}
+
+function buildTournament(format: TournamentFormat, prefix: string, n: number, ppm: number): string {
+  const ids = makePlayers(prefix, n);
+  const created = createTournament({
+    name: `Test ${format}`,
+    format,
+    maxPlayers: n,
+    playersPerMatch: ppm,
+    createdBy: ids[0],
+  });
+  console.assert(created.ok && !!created.tournamentId, `createTournament(${format})`);
+  const tid = created.tournamentId!;
+  for (const id of ids) joinTournament(tid, id, id.toUpperCase());
+  const snapBefore = getSnapshot(tid)!;
+  console.assert(snapBefore.players.length === n, `${format}: ${n} joueurs inscrits`);
+  console.assert(snapBefore.tournament.status === 'registration', `${format}: en inscription`);
+  return tid;
+}
+
+// Single-elimination: 4 players, 2 per match → 2 first-round matches, then a final.
+const seId = buildTournament('single_elim', 'se', 4, 2);
+const seStart = startTournament(seId, 'se1');
+console.assert(seStart.ok, `single_elim start: ${seStart.error}`);
+{
+  const snap = getSnapshot(seId)!;
+  console.assert(snap.tournament.status === 'in_progress', 'single_elim in progress');
+  const round1 = snap.matches.filter((m) => m.round === 1);
+  console.assert(round1.length === 2, 'single_elim: 2 first-round matches');
+  console.assert(round1.every((m) => m.status === 'active'), 'single_elim: round 1 active');
+  // Report the first round; the final round must be generated automatically.
+  for (const m of round1) reportMatchResult(m.id, m.players[0]);
+  const after = getSnapshot(seId)!;
+  const round2 = after.matches.filter((m) => m.round === 2);
+  console.assert(round2.length === 1, 'single_elim: final generated after round 1');
+  console.assert(round2[0].status === 'active', 'single_elim: final is active');
+  // Finish the final — its first player becomes the champion.
+  const expectedChampion = round2[0].players[0];
+  reportMatchResult(round2[0].id, expectedChampion);
+  const done = getSnapshot(seId)!;
+  console.assert(done.tournament.status === 'completed', 'single_elim completed');
+  console.assert(done.tournament.championUserId === expectedChampion, `single_elim champion = ${expectedChampion} (got ${done.tournament.championUserId})`);
+  const eliminated = done.players.filter((p) => p.eliminated).length;
+  console.assert(eliminated === 3, `single_elim: 3 eliminated (got ${eliminated})`);
+}
+
+// Round-robin: 4 players, 2 per match → multi-round schedule, champion by points.
+const rrId = buildTournament('round_robin', 'rr', 4, 2);
+const rrStart = startTournament(rrId, 'rr1');
+console.assert(rrStart.ok, `round_robin start: ${rrStart.error}`);
+{
+  const snap = getSnapshot(rrId)!;
+  const rounds = new Set(snap.matches.map((m) => m.round));
+  console.assert(rounds.size >= 2, 'round_robin: at least 2 rounds scheduled');
+  console.assert(snap.matches.some((m) => m.round === 1 && m.status === 'active'), 'round_robin: round 1 active');
+  drive(rrId);
+  const done = getSnapshot(rrId)!;
+  console.assert(done.tournament.status === 'completed', 'round_robin completed');
+  console.assert(!!done.tournament.championUserId, 'round_robin has a champion');
+  const top = done.standings[0];
+  console.assert(done.tournament.championUserId === top.userId, 'round_robin champion = top of standings');
+  console.assert(
+    done.standings.every((s) => s.points <= top.points),
+    'round_robin: champion has the most points',
+  );
+}
+
+// Restart guard: a reported match cannot be relaunched.
+{
+  const snap = getSnapshot(seId)!;
+  const reported = snap.matches.find((m) => m.status === 'reported')!;
+  const res = restartMatch(seId, reported.id, 'se1');
+  console.assert(!res.ok, 'restartMatch refuses an already-reported match');
+  const notCreator = restartMatch(seId, reported.id, 'se2');
+  console.assert(!notCreator.ok, 'restartMatch refuses a non-creator');
+}
+
+// No tournament rooms should leak after completion (rooms torn down on report).
+const leakedTournamentRooms = Object.values(rooms).filter((r) => r.tournamentMatchId).length;
+console.assert(leakedTournamentRooms === 0, `no leaked tournament rooms (got ${leakedTournamentRooms})`);
+
+resetTournamentsForTest();
+
+// ── Phase 4: absent-player grace timeout ─────────────────────────────────────
+// Shrink the grace window so the timeout path runs fast and deterministically.
+const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+setReconnectGraceMs(20);
+
+// (A) 3 players: timing out the waiting leader reassigns the lead and the game
+// continues with the remaining players (no premature game over).
+const gcode = 'GRACE3';
+rooms[gcode] = createEmptyRoom(gcode);
+addPlayerToRoom(rooms[gcode], 'g1', 'G1', 's-g1');
+addPlayerToRoom(rooms[gcode], 'g2', 'G2', 's-g2');
+addPlayerToRoom(rooms[gcode], 'g3', 'G3', 's-g3');
+const gStarted = startPlayableGame(gcode);
+console.assert(gStarted.ok && rooms[gcode].gamePhase === 'playing', 'grace3: game started');
+const groom = rooms[gcode];
+const absentLeader = groom.leaderId;
+console.assert(groom.turn?.phase === 'waiting_leader', 'grace3: waiting for leader');
+
+handleSocketDisconnect(gcode, absentLeader);
+console.assert(groom.players[absentLeader].connected === false, 'grace3: leader marked offline');
+console.assert(!groom.players[absentLeader].eliminated, 'grace3: not eliminated before grace elapses');
+
+await delay(80);
+
+console.assert(groom.players[absentLeader].eliminated, 'grace3: absent leader eliminated after grace');
+console.assert(groom.players[absentLeader].hand.length === 0, 'grace3: absent hand folded to banque');
+console.assert(groom.leaderId !== absentLeader, 'grace3: leadership reassigned to an active player');
+console.assert(groom.gamePhase === 'playing', 'grace3: game continues with remaining players');
+removeRoom(gcode);
+
+// (B) 2 players: timing out one player finishes the game (last player wins).
+const gcode2 = 'GRACE2';
+rooms[gcode2] = createEmptyRoom(gcode2);
+addPlayerToRoom(rooms[gcode2], 'h1', 'H1', 's-h1');
+addPlayerToRoom(rooms[gcode2], 'h2', 'H2', 's-h2');
+const g2Started = startPlayableGame(gcode2);
+console.assert(g2Started.ok && rooms[gcode2].gamePhase === 'playing', 'grace2: game started');
+const groom2 = rooms[gcode2];
+const leaver = groom2.leaderId;
+const survivor = groom2.playerOrder.find((id) => id !== leaver)!;
+
+handleSocketDisconnect(gcode2, leaver);
+await delay(80);
+
+console.assert(groom2.gamePhase === 'finished', 'grace2: game finished after timeout');
+console.assert(groom2.winnerId === survivor, `grace2: survivor wins (got ${groom2.winnerId})`);
+removeRoom(gcode2);
+
+// (C) Reconnecting within the grace window cancels the timeout (no penalty).
+const gcode3 = 'GRACE_RC';
+rooms[gcode3] = createEmptyRoom(gcode3);
+addPlayerToRoom(rooms[gcode3], 'k1', 'K1', 's-k1');
+addPlayerToRoom(rooms[gcode3], 'k2', 'K2', 's-k2');
+addPlayerToRoom(rooms[gcode3], 'k3', 'K3', 's-k3');
+startPlayableGame(gcode3);
+const groom3 = rooms[gcode3];
+const rejoining = groom3.playerOrder.find((id) => id !== groom3.leaderId)!;
+handleSocketDisconnect(gcode3, rejoining);
+reattachPlayer(gcode3, rejoining, 's-k-new');
+await delay(80);
+console.assert(!groom3.players[rejoining].eliminated, 'grace-rc: reconnect cancels the timeout');
+console.assert(groom3.players[rejoining].connected === true, 'grace-rc: player back online');
+removeRoom(gcode3);
+
+// ── Bots: solo room + at least one full trick ───────────────────────────────
+const botHost = 'u-solo';
+store.createGuestUser({ userId: botHost, deviceToken: 'tok-solo', displayName: 'Solo' });
+const botRoom = createBotRoom(botHost, 'Solo', 'sock-solo', 2);
+console.assert(botRoom.ok && !!botRoom.roomCode, 'createBotRoom');
+const bcode = botRoom.roomCode!;
+console.assert(rooms[bcode].playerOrder.length === 3, 'human + 2 bots');
+console.assert(rooms[bcode].playerOrder.filter(isBotUserId).length === 2, 'two bots seated');
+
+const botStarted = startPlayableGame(bcode);
+console.assert(botStarted.ok, `bot room startGame: ${botStarted.error}`);
+const broom = rooms[bcode];
+if (broom.gamePhase === 'playing') {
+  runBotsUntilIdle(bcode);
+  if (
+    broom.gamePhase === 'playing' &&
+    broom.turn?.leaderId === botHost &&
+    broom.turn.phase === 'waiting_leader'
+  ) {
+    const leadCard = pickLeaderCard(broom.players[botHost].hand);
+    const humanLead = playerPlayCard(bcode, botHost, leadCard);
+    console.assert(humanLead.ok, `human lead in bot room: ${humanLead.error}`);
+  }
+  runBotsUntilIdle(bcode);
+  console.assert(
+    broom.turn === null || (broom.turn.turnNumber ?? 0) >= 2 || broom.banque.length >= 2,
+    'bots completed at least one trick',
+  );
+}
+
+console.assert(shouldSkipStatsForRoom(broom), 'bot room skips stats');
+const statsBeforeBotGame = store.getStats(botHost).gamesPlayed;
+// Exercise the same skip guard wired in handlers.ts (room still in registry).
+{
+  const result = {
+    roomCode: bcode,
+    startedAt: Date.now() - 1000,
+    endedAt: Date.now(),
+    winReason: 'last_trick' as const,
+    winnerUserId: botHost,
+    specialMove: null,
+    participants: broom.playerOrder.map((userId) => ({
+      userId,
+      placement: userId === botHost ? 1 : null,
+      eliminated: false,
+    })),
+  };
+  if (!shouldSkipStatsForRoom(broom)) {
+    store.recordGameResult(result);
+  }
+}
+console.assert(
+  store.getStats(botHost).gamesPlayed === statsBeforeBotGame,
+  'bot games do not update human stats',
+);
+
+removeRoom(bcode);
+
+// ── Trophées, rangs et coups spéciaux ────────────────────────────────────────
+
+// Barème de rang : Bois ne perd rien, la pénalité se durcit avec le palier.
+console.assert(rankForTrophies(0).tier === 'bois', 'zéro trophée = rang Bois');
+console.assert(rankForTrophies(0).lossPenalty === 0, 'Bois : protection totale');
+console.assert(rankForTrophies(249).tier === 'bois', 'Bois va jusqu’à 249');
+console.assert(rankForTrophies(250).lossPenalty === -2, 'Bronze : −2 par défaite');
+console.assert(rankForTrophies(500).lossPenalty === -4, 'Argent : −4 par défaite');
+console.assert(rankForTrophies(750).lossPenalty === -6, 'Or : −6 par défaite');
+console.assert(rankForTrophies(1000).lossPenalty === -8, 'Prestige 1 : −8 à l’entrée');
+console.assert(rankForTrophies(1999).lossPenalty === -10, 'Prestige 1 : −10 au sommet');
+console.assert(rankForTrophies(2500).prestige === 2, '2500 trophées = Prestige 2');
+console.assert(rankForTrophies(2500).lossPenalty === -10, 'Prestige 2+ : −10 constant');
+
+// Victoire simple : +10 à l'auteur, 0 au perdant protégé par le rang Bois.
+{
+  const changes = computeTrophyChanges(
+    [
+      { userId: 'a', trophies: 300 },
+      { userId: 'b', trophies: 100 },
+    ],
+    'a',
+  );
+  const a = changes.find((c) => c.userId === 'a')!;
+  const b = changes.find((c) => c.userId === 'b')!;
+  console.assert(a.delta === 10, `victoire = +10 (obtenu ${a.delta})`);
+  console.assert(b.delta === 0, `défaite en Bois = 0 (obtenu ${b.delta})`);
+}
+
+// Kora : +5 à l'auteur, −5 à la cible, EN SUS du barème standard.
+{
+  const changes = computeTrophyChanges(
+    [
+      { userId: 'a', trophies: 300 },
+      { userId: 'b', trophies: 300 },
+    ],
+    'a',
+    [{ authorUserId: 'a', bonus: 5, targetUserIds: ['b'], penalty: -5, source: 'kora' }],
+  );
+  const a = changes.find((c) => c.userId === 'a')!;
+  const b = changes.find((c) => c.userId === 'b')!;
+  console.assert(a.delta === 15, `Kora : +10 +5 = +15 (obtenu ${a.delta})`);
+  console.assert(b.delta === -7, `Kora subie en Bronze : −2 −5 = −7 (obtenu ${b.delta})`);
+}
+
+// Le plancher tient : un Carnage subi à 3 trophées ne crée pas de solde négatif.
+{
+  const changes = computeTrophyChanges(
+    [
+      { userId: 'a', trophies: 0 },
+      { userId: 'b', trophies: 3 },
+    ],
+    'a',
+    [{ authorUserId: 'a', bonus: 25, targetUserIds: ['b'], penalty: -20, source: 'carnage' }],
+  );
+  const b = changes.find((c) => c.userId === 'b')!;
+  console.assert(b.trophies === 0, `plancher à zéro (obtenu ${b.trophies})`);
+}
+
+// Détection de série : elle doit se TERMINER au dernier pli, sinon elle ne vaut rien.
+console.assert(streakEndingAtLastTurn([5], 5) === 1, 'un 3 au 5ᵉ tour = Kora');
+console.assert(streakEndingAtLastTurn([4, 5], 5) === 2, '4ᵉ + 5ᵉ = Rafale');
+console.assert(streakEndingAtLastTurn([3, 4, 5], 5) === 3, '3ᵉ + 4ᵉ + 5ᵉ = Carnage');
+console.assert(streakEndingAtLastTurn([1, 2, 3], 5) === 0, 'série qui n’atteint pas la fin = rien');
+console.assert(streakEndingAtLastTurn([3, 5], 5) === 1, 'série interrompue = Kora seule');
+console.assert(specialMoveForStreak(1)?.kind === 'kora', 'série 1 = Kora');
+console.assert(specialMoveForStreak(2)?.kind === 'rafale', 'série 2 = Rafale');
+console.assert(specialMoveForStreak(3)?.kind === 'carnage', 'série 3 = Carnage');
+console.assert(specialMoveForStreak(0) === null, 'aucune série = aucun coup spécial');
+
+// Un 3 ne compte que s'il est joué PAR LE MENEUR et remporte le pli.
+console.assert(
+  isUnbeatenThree('u1', 'u1', createCard('heart', 3)),
+  'meneur qui remporte son pli au 3 = 3 imbattu',
+);
+console.assert(
+  !isUnbeatenThree('u2', 'u1', createCard('heart', 3)),
+  'un suiveur qui gagne n’est jamais un 3 imbattu',
+);
+console.assert(
+  !isUnbeatenThree('u1', 'u1', createCard('heart', 4)),
+  'seule la valeur 3 déclenche un coup spécial',
+);
+
+/**
+ * Parties SCÉNARISÉES de bout en bout : Kora, Rafale et Carnage joués
+ * réellement, coup par coup, à travers le moteur.
+ *
+ * La donne est aléatoire, donc on la remplace après distribution : c'est le
+ * SEUL moyen d'exercer une séquence qui, en partie réelle, n'arrive presque
+ * jamais. Tout le reste passe par le chemin de production — `playerPlayCard`,
+ * `resolveTurn` (qui auto-joue pour l'adversaire), `finishGame`.
+ *
+ * Le principe du décor : l'attaquant mène des clubs élevés que le défenseur est
+ * obligé de suivre, ce qui épuise ses clubs ; ensuite l'attaquant sort ses 3
+ * dans des couleurs que le défenseur ne possède plus, donc personne ne dépasse.
+ */
+async function playScriptedGame(
+  code: string,
+  attackerHand: ReturnType<typeof createCard>[],
+  defenderHand: ReturnType<typeof createCard>[],
+): Promise<{ winnerId: string; special: (typeof rooms)[string]['specialMove'] }> {
+  rooms[code] = createEmptyRoom(code);
+  addPlayerToRoom(rooms[code], 'atk', 'Attaquant', 's-atk');
+  addPlayerToRoom(rooms[code], 'def', 'Defenseur', 's-def');
+  startPlayableGame(code);
+
+  const room = rooms[code];
+  room.players['atk'].hand = [...attackerHand];
+  room.players['def'].hand = [...defenderHand];
+  room.leaderId = 'atk';
+  room.turn!.leaderId = 'atk';
+
+  for (const card of attackerHand) {
+    const played = playerPlayCard(code, 'atk', card);
+    console.assert(played.ok, `scénario ${code} : ${played.error}`);
+    // L'adversaire ne répond pas : resolveTurn joue sa carte la plus basse.
+    resolveTurn(code);
+    // `finalizeTrick` est planifié sur un timer (0 ms ici) : on lui laisse un
+    // tour de boucle pour enchaîner le pli suivant.
+    await delay(0);
+  }
+
+  return { winnerId: room.winnerId ?? '', special: room.specialMove };
+}
+
+// Kora — un seul 3 imbattu, au dernier tour.
+{
+  const { winnerId, special } = await playScriptedGame(
+    'KORA',
+    [
+      createCard('club', 9),
+      createCard('club', 8),
+      createCard('club', 7),
+      createCard('club', 6),
+      createCard('diamond', 3),
+    ],
+    [
+      createCard('club', 3),
+      createCard('club', 4),
+      createCard('club', 5),
+      createCard('heart', 4),
+      createCard('heart', 5),
+    ],
+  );
+  console.assert(winnerId === 'atk', 'kora : l’attaquant remporte la partie');
+  console.assert(special?.kind === 'kora', `kora détectée (obtenu ${special?.kind})`);
+  console.assert(special?.penalties === 1, 'kora : 1 pénalité');
+  console.assert(special?.authorBonus === 5, 'kora : +5 pour l’auteur');
+  console.assert(special?.targetPenalty === -5, 'kora : −5 pour la cible');
+  console.assert(
+    JSON.stringify(special?.turns) === JSON.stringify([5]),
+    `kora : tour 5 (obtenu ${JSON.stringify(special?.turns)})`,
+  );
+  console.assert(
+    JSON.stringify(special?.targetUserIds) === JSON.stringify(['def']),
+    'kora : le défenseur est la cible',
+  );
+  removeRoom('KORA');
+}
+
+// Rafale — deux 3 imbattus consécutifs, sur les 4ᵉ et 5ᵉ tours.
+{
+  const { special } = await playScriptedGame(
+    'RAFAL',
+    [
+      createCard('club', 9),
+      createCard('club', 8),
+      createCard('club', 7),
+      createCard('spade', 3),
+      createCard('diamond', 3),
+    ],
+    [
+      createCard('club', 3),
+      createCard('club', 4),
+      createCard('club', 5),
+      createCard('heart', 4),
+      createCard('heart', 5),
+    ],
+  );
+  console.assert(special?.kind === 'rafale', `rafale détectée (obtenu ${special?.kind})`);
+  console.assert(special?.penalties === 2, 'rafale : 2 pénalités');
+  console.assert(special?.authorBonus === 12, 'rafale : +12 pour l’auteur');
+  console.assert(special?.targetPenalty === -10, 'rafale : −10 pour la cible');
+  console.assert(
+    JSON.stringify(special?.turns) === JSON.stringify([4, 5]),
+    `rafale : tours 4 et 5 (obtenu ${JSON.stringify(special?.turns)})`,
+  );
+  removeRoom('RAFAL');
+}
+
+// Carnage — trois 3 imbattus consécutifs, sur les 3ᵉ, 4ᵉ et 5ᵉ tours.
+{
+  const { special } = await playScriptedGame(
+    'CARNG',
+    [
+      createCard('club', 9),
+      createCard('club', 8),
+      createCard('heart', 3),
+      createCard('spade', 3),
+      createCard('diamond', 3),
+    ],
+    [
+      createCard('club', 3),
+      createCard('club', 4),
+      createCard('club', 5),
+      createCard('club', 6),
+      createCard('club', 7),
+    ],
+  );
+  console.assert(special?.kind === 'carnage', `carnage détecté (obtenu ${special?.kind})`);
+  console.assert(special?.penalties === 3, 'carnage : 3 pénalités');
+  console.assert(special?.authorBonus === 25, 'carnage : +25 pour l’auteur');
+  console.assert(special?.targetPenalty === -20, 'carnage : −20 pour la cible');
+  console.assert(
+    JSON.stringify(special?.turns) === JSON.stringify([3, 4, 5]),
+    `carnage : tours 3, 4 et 5 (obtenu ${JSON.stringify(special?.turns)})`,
+  );
+  console.assert(
+    events.includes('CARNG:special_move'),
+    'carnage : l’événement special_move est diffusé à la table',
+  );
+  removeRoom('CARNG');
+}
+
+/*
+  Contre-épreuve : deux 3 imbattus, mais aux tours 2 et 3. La série n'atteint
+  pas le dernier pli — et c'est le défenseur qui remporte celui-ci, donc la
+  partie. Aucun coup spécial ne doit être accordé : c'est précisément ce qui
+  distingue une Rafale d'un simple coup de chance en milieu de partie.
+*/
+{
+  const { winnerId, special } = await playScriptedGame(
+    'NOSPE',
+    [
+      createCard('club', 9),
+      createCard('heart', 3),
+      createCard('spade', 3),
+      createCard('club', 8),
+      createCard('club', 4),
+    ],
+    [
+      createCard('club', 3),
+      createCard('club', 5),
+      createCard('club', 6),
+      createCard('club', 7),
+      createCard('diamond', 4),
+    ],
+  );
+  console.assert(winnerId === 'def', `nospe : le défenseur rafle le dernier pli (obtenu ${winnerId})`);
+  console.assert(
+    special === null,
+    `série interrompue avant la fin : aucun coup spécial (obtenu ${special?.kind})`,
+  );
+  removeRoom('NOSPE');
+}
+
+// Bout en bout : une partie enregistrée avec Kora déplace bien les trophées.
+{
+  const before = store.getStats('u-alice').trophies;
+  store.recordGameResult({
+    roomCode: 'KORA1',
+    startedAt: Date.now() - 1000,
+    endedAt: Date.now(),
+    winReason: 'last_trick',
+    winnerUserId: 'u-alice',
+    participants: [
+      { userId: 'u-alice', placement: 1, eliminated: false },
+      { userId: 'u-bob', placement: null, eliminated: false },
+    ],
+    specialMove: {
+      kind: 'kora',
+      label: 'KORA',
+      penalties: 1,
+      authorBonus: 5,
+      targetPenalty: -5,
+      hint: '',
+      authorUserId: 'u-alice',
+      targetUserIds: ['u-bob'],
+      turns: [5],
+    },
+  });
+  const after = store.getStats('u-alice').trophies;
+  console.assert(after === before + 15, `Kora persistée : +15 (obtenu ${after - before})`);
+  console.assert(store.getStats('u-bob').trophies === 0, 'cible en Bois : plancher respecté');
+}
+
+store.close();
+
+console.log('All turn manager + persistence + tournament + ELO/grace/trophy checks passed.');
+console.log('Events:', events.join(', '));
+console.log('Tournament events:', tournamentEvents.length);

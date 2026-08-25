@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr" data-pace="normal">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      viewport-fit=cover : la page passe sous l'encoche et la barre d'accueil,
+      ce qui rend env(safe-area-inset-*) non nul.
+      interactive-widget=resizes-content : sur Chrome Android, le clavier virtuel
+      redimensionne le viewport au lieu de le faire glisser (100dvh reste juste).
+      Pas de user-scalable=no ni de maximum-scale : le zoom manuel reste possible
+      (accessibilité). Le zoom par double-tap est neutralisé par
+      touch-action: manipulation dans styles.css.
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#050608" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="La Mappe — jeu de cartes multijoueur en temps réel." />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="La Mappe" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>La Mappe — Aperçu</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Outfit:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

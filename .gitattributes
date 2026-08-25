@@ -1,0 +1,29 @@
+# Fins de ligne normalisées à LF DANS LE DÉPÔT, quelle que soit la machine.
+#
+# Sans ce fichier, un poste Windows enregistre en CRLF et un poste macOS/Linux
+# en LF : le même fichier apparaît alors modifié de bout en bout à chaque
+# aller-retour, et les diffs deviennent illisibles.
+* text=auto eol=lf
+
+# Fichiers qui DOIVENT garder CRLF : cmd.exe interprète mal un .bat en LF.
+*.bat text eol=crlf
+
+# Binaires — jamais de conversion, jamais de diff textuel.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.mp3 binary
+*.wav binary
+*.exe binary
+*.db binary
+
+# Généré par npm : conflits fréquents et illisibles à la main. On le versionne
+# (installs reproductibles) mais on le masque des diffs.
+package-lock.json linguist-generated=true -diff

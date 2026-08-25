@@ -1,0 +1,720 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import type { Card as CardType, RoomView, TrophyAward } from '../types';
+import type { TableDisplayView, TrickRecord } from '../hooks/useGame';
+import { useTurnTimer } from '../hooks/useTurnTimer';
+import {
+  SUIT_COLORS_ON_DARK,
+  SUIT_LABELS,
+  SUIT_SYMBOLS,
+  WIN_REASON_LABELS,
+  cardsEqual,
+} from '../utils/cards';
+import {
+  placeTrickCard,
+  rotateSeats,
+  seatPositions,
+  seatStyle,
+  useLayoutMode,
+  type SeatAnchor,
+} from '../utils/seat';
+import { formatTrophyDelta, rankStyle } from '../utils/rank';
+import { skinProps } from '../utils/skins';
+import { Card, CardBack } from './Card';
+import { SpecialMoveOverlay, SpecialMoveRecap } from './SpecialMoveOverlay';
+import { HandFan } from './HandFan';
+import { SeatBadge } from './SeatBadge';
+import { BankPile, DeckStub } from './BankPile';
+import { Timer } from './Timer';
+import { DealAnimation } from './DealAnimation';
+import { TrickLogPanel } from './TrickLogPanel';
+import { RulesPanel } from './RulesPanel';
+import { SettingsPanel } from './SettingsPanel';
+
+export interface GameTableProps {
+  room: RoomView;
+  playerId: string;
+  /** État AFFICHÉ — en retard sur le serveur, le temps de la chorégraphie. */
+  display: TableDisplayView;
+  /** Fin du chrono sur l'horloge client. */
+  timerEndsAt: number | null;
+  timerDurationMs: number;
+  error: string | null;
+  /** Main réelle moins la carte jouée optimistiquement. */
+  handCards: CardType[];
+  playableCards: CardType[];
+  isMyTurn: boolean;
+  onPlayCard: (card: CardType) => void;
+  onDumpAll: () => void;
+  onClearError: () => void;
+  onLeave: () => void;
+  onReplay: () => void;
+  isTournamentMatch?: boolean;
+  nextMatchRoomCode?: string | null;
+  onReturnToTournament?: () => void;
+  onJoinNextMatch?: (roomCode: string) => void;
+  /**
+   * Joueurs en fenêtre de reconnexion : `userId -> échéance` sur l'horloge
+   * CLIENT. Affiche un compte à rebours sur leur siège plutôt que de les
+   * laisser figés sans explication.
+   */
+  reconnectingPlayers?: Record<string, number>;
+  /** Variation de trophées de la partie qui vient de finir, ou null. */
+  trophyAward?: TrophyAward | null;
+}
+
+type PanelId = 'none' | 'log' | 'rules' | 'settings';
+
+export function GameTable({
+  room,
+  playerId,
+  display,
+  timerEndsAt,
+  timerDurationMs,
+  error,
+  handCards,
+  playableCards,
+  isMyTurn,
+  onPlayCard,
+  onDumpAll,
+  onClearError,
+  onLeave,
+  onReplay,
+  isTournamentMatch = false,
+  nextMatchRoomCode = null,
+  onReturnToTournament,
+  onJoinNextMatch,
+  reconnectingPlayers = {},
+  trophyAward = null,
+}: GameTableProps) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<PanelId>('none');
+  const [dropActive, setDropActive] = useState(false);
+  const [showDeal, setShowDeal] = useState(() => room.gamePhase === 'playing');
+
+  const trickZoneRef = useRef<HTMLDivElement | null>(null);
+  const bankRef = useRef<HTMLDivElement | null>(null);
+
+  const layout = useLayoutMode();
+  const isMobile = layout === 'mobile';
+  const isHost = room.hostId === playerId;
+
+  /* ── Verrou de défilement : la table occupe l'écran, rien ne scrolle ─────── */
+  useEffect(() => {
+    document.body.dataset.inGame = 'true';
+    return () => {
+      delete document.body.dataset.inGame;
+    };
+  }, []);
+
+  /* ── Distribution rejouée à chaque nouvelle donne ────────────────────────── */
+  useEffect(() => {
+    if (display.dealing) {
+      setShowDeal(true);
+      setSelectedId(null);
+    }
+  }, [display.dealing]);
+
+  /**
+   * Référence STABLE : passée en lambda inline, elle changerait à chaque rendu
+   * et relancerait le minuteur interne de `DealAnimation` — l'overlay resterait
+   * affiché 2,7 s après le DERNIER rendu, soit indéfiniment en pleine partie.
+   */
+  const handleDealDone = useCallback(() => setShowDeal(false), []);
+
+  /* ── Sièges : moi toujours en bas, sens horaire ──────────────────────────── */
+  const seats = useMemo(
+    () => rotateSeats(room.playerOrder, playerId),
+    [room.playerOrder, playerId],
+  );
+  const positions = useMemo(() => seatPositions(seats.length, layout), [seats.length, layout]);
+
+  const anchorOf = useCallback(
+    (pid: string): SeatAnchor => {
+      const k = seats.indexOf(pid);
+      return positions[k]?.anchor ?? 'bottom';
+    },
+    [seats, positions],
+  );
+
+  /* ── Chrono : une seule source, partagée par le compteur et les anneaux ──── */
+  const turn = room.turn;
+  const timerActive = turn?.phase === 'others_responding';
+  const clock = useTurnTimer(timerEndsAt, timerDurationMs, timerActive);
+
+  /** On attend le coup de ce joueur (anneau de chrono). */
+  const isAwaited = useCallback(
+    (pid: string): boolean => {
+      if (!turn || room.gamePhase !== 'playing') return false;
+      if (room.players[pid]?.eliminated) return false;
+      if (turn.phase === 'waiting_leader') return turn.leaderId === pid;
+      if (turn.phase === 'others_responding') {
+        return pid !== turn.leaderId && !turn.playedPlayerIds.includes(pid);
+      }
+      return false;
+    },
+    [turn, room.gamePhase, room.players],
+  );
+
+  /* ── Actions ─────────────────────────────────────────────────────────────── */
+  const selectedCard = useMemo(
+    () => handCards.find((c) => c.id === selectedId) ?? null,
+    [handCards, selectedId],
+  );
+
+  const canDumpAll =
+    room.gamePhase === 'playing' &&
+    handCards.length === 5 &&
+    (turn === null || (turn.phase === 'waiting_leader' && turn.leaderId === playerId));
+
+  const handlePlay = useCallback(
+    (card: CardType) => {
+      if (!playableCards.some((c) => cardsEqual(c, card))) return;
+      onPlayCard(card);
+      setSelectedId(null);
+    },
+    [onPlayCard, playableCards],
+  );
+
+  // La sélection retombe dès que la carte quitte la main.
+  useEffect(() => {
+    setSelectedId((id) => (id && handCards.some((c) => c.id === id) ? id : null));
+  }, [handCards]);
+
+  /* ── Zone de pli ─────────────────────────────────────────────────────────── */
+  const pushScale = isMobile ? 0.72 : 1;
+  const demandedSuit = display.demandedSuit ?? turn?.demandedSuit ?? null;
+
+  /** Delta px entre le centre du pli et la pile de Banque, mesuré à la volée. */
+  const collectDelta = useCallback((): { dx: number; dy: number } => {
+    const zone = trickZoneRef.current?.getBoundingClientRect();
+    const bank = bankRef.current?.getBoundingClientRect();
+    if (!zone || !bank) return { dx: 180, dy: 90 };
+    return {
+      dx: Math.round(bank.left + bank.width / 2 - zone.left),
+      dy: Math.round(bank.top + bank.height / 2 - zone.top),
+    };
+  }, []);
+
+  // La carte gagnante est rendue en dernier pour passer au-dessus, sans
+  // toucher aux clés React (qui restent `slot.key`).
+  const orderedSlots = useMemo(
+    () => [...display.slots].sort((a, b) => Number(a.isWinner) - Number(b.isWinner)),
+    [display.slots],
+  );
+
+  const collecting = display.phase === 'collecting';
+
+  const winnerName = display.gameOver
+    ? (room.players[display.gameOver.winnerId]?.name ?? '—')
+    : null;
+  const iWon = display.gameOver?.winnerId === playerId;
+
+  const handHint = isMyTurn && !selectedId && !display.isAnimating;
+
+  /* ── Coup spécial ────────────────────────────────────────────────────────── */
+  const specialMove = display.specialMove;
+  // L'overlay n'est monté QUE pendant son étape de file : c'est elle qui décide
+  // de la durée. Le coup reste ensuite visible en rappel sous l'écran de fin.
+  const showSpecialOverlay = specialMove !== null && display.stepKind === 'special_move';
+  const specialAuthorName = specialMove
+    ? (room.players[specialMove.authorUserId]?.name ?? '—')
+    : '';
+  const specialIsSelf = specialMove?.authorUserId === playerId;
+
+  /* ── Reconnexions en cours ───────────────────────────────────────────────── */
+  const reconnectingIds = useMemo(
+    () => Object.keys(reconnectingPlayers).filter((id) => id !== playerId),
+    [reconnectingPlayers, playerId],
+  );
+
+  // Un tic par seconde, UNIQUEMENT quand quelqu'un est en train de revenir :
+  // hors de ce cas, aucun minuteur ne tourne.
+  const [, forceTick] = useState(0);
+  const hasReconnecting = reconnectingIds.length > 0;
+  useEffect(() => {
+    if (!hasReconnecting) return undefined;
+    const id = window.setInterval(() => forceTick((n) => n + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [hasReconnecting]);
+
+  /**
+   * Le skin du joueur LOCAL habille toute sa table. Un skin est un confort
+   * personnel : chacun voit la sienne comme il l'a choisie, sans imposer son
+   * habillage aux autres (contrairement au dos de cartes, qui est public).
+   */
+  const mySkin = room.players[playerId]?.skin ?? null;
+
+  /** Une table avec robots est un entraînement : elle ne compte pas au classement. */
+  const hasBots = useMemo(
+    () => room.playerOrder.some((id) => room.players[id]?.isBot),
+    [room.playerOrder, room.players],
+  );
+
+  return (
+    <div className="game-root" data-table-theme={room.tableTheme} {...skinProps(mySkin)}>
+      {showDeal && (
+        <DealAnimation playerCount={room.playerOrder.length} onDone={handleDealDone} />
+      )}
+
+      {/* ── En-tête ──────────────────────────────────────────────────────── */}
+      <header className="game-hud">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-display font-bold text-glow text-lg sm:text-xl">La Mappe</span>
+          <span className="px-2 py-0.5 rounded-full text-[0.68rem] glass tracking-[0.2em] font-semibold">
+            {room.code}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setPanel('log')}
+            title="Journal des plis"
+            aria-label="Journal des plis"
+            className="min-w-[38px] min-h-[38px] px-2 rounded-xl text-sm bg-white/5 border border-white/10 text-white/70 transition hover:bg-white/10 hover:text-white"
+          >
+            📜
+            {display.tricks.length > 0 && (
+              <span className="ml-1 text-[0.62rem] text-white/45">{display.tricks.length}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPanel('rules')}
+            title="Les règles"
+            aria-label="Les règles"
+            className="min-w-[38px] min-h-[38px] px-2 rounded-xl text-sm bg-white/5 border border-white/10 text-white/70 transition hover:bg-white/10 hover:text-white"
+          >
+            ？
+          </button>
+          <button
+            type="button"
+            onClick={() => setPanel('settings')}
+            title="Réglages"
+            aria-label="Réglages"
+            className="min-w-[38px] min-h-[38px] px-2 rounded-xl text-sm bg-white/5 border border-white/10 text-white/70 transition hover:bg-white/10 hover:text-white"
+          >
+            ⚙
+          </button>
+          <button
+            type="button"
+            onClick={onLeave}
+            className="min-h-[38px] px-3 rounded-xl text-xs bg-white/5 border border-white/10 text-white/60 transition hover:text-white/90"
+          >
+            Quitter
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <div role="alert" className="game-alert animate-pop-in">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={onClearError}
+            aria-label="Fermer l’alerte"
+            className="text-rose-200/70 text-lg leading-none px-1"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/*
+        Reconnexion en cours — la partie CONTINUE pendant ce délai. Le compte à
+        rebours évite que l'attente passe pour un plantage : on annonce
+        explicitement ce qui se passera à l'expiration (forfait).
+      */}
+      {reconnectingIds.length > 0 && (
+        <div className="game-alert animate-pop-in" role="status" style={{ borderColor: 'rgba(251,191,36,0.45)' }}>
+          <span className="flex flex-wrap items-center gap-2 text-amber-100">
+            {reconnectingIds.map((id) => {
+              const left = Math.max(0, Math.ceil((reconnectingPlayers[id] - Date.now()) / 1000));
+              return (
+                <span key={id} className="reconnect-pill">
+                  <span className="reconnect-pill__dot" aria-hidden />
+                  {room.players[id]?.name ?? 'Joueur'} — reconnexion {left}s
+                </span>
+              );
+            })}
+            <span className="text-amber-200/60 text-xs">Forfait à l’expiration.</span>
+          </span>
+        </div>
+      )}
+
+      {/* ── Plateau ──────────────────────────────────────────────────────── */}
+      <main className="game-board">
+        <div className="table-frame">
+          <div className="felt__rail" aria-hidden />
+          <div
+            className={[
+              'table-surface drop-zone',
+              isMyTurn ? 'drop-zone--armed' : '',
+              dropActive ? 'drop-zone--active' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
+            <div className="trick-ring" aria-hidden />
+            <DeckStub />
+            <BankPile size={display.banqueSize} ref={bankRef} />
+
+            {/* Sièges */}
+            {seats.map((id, k) => {
+              const pos = positions[k];
+              const player = room.players[id];
+              if (!player || !pos || pos.hidden) return null;
+              return (
+                <SeatBadge
+                  key={id}
+                  player={player}
+                  style={seatStyle(pos)}
+                  isSelf={id === playerId}
+                  isLeader={display.leaderId === id || room.leaderId === id}
+                  awaited={isAwaited(id)}
+                  hasPlayed={turn?.playedPlayerIds.includes(id) ?? false}
+                  handSize={display.handSizes[id] ?? player.handSize}
+                  timerProgress={timerActive ? clock.progress : 0}
+                  urgent={clock.urgent}
+                />
+              );
+            })}
+
+            {/* Couleur demandée */}
+            {demandedSuit && (
+              <div className="trick-suit-badge">
+                <span className="lbl">Couleur</span>
+                <span
+                  className="text-base leading-none"
+                  style={{ color: SUIT_COLORS_ON_DARK[demandedSuit] }}
+                >
+                  {SUIT_SYMBOLS[demandedSuit]}
+                </span>
+                <span
+                  className="font-semibold"
+                  style={{ color: SUIT_COLORS_ON_DARK[demandedSuit] }}
+                >
+                  {SUIT_LABELS[demandedSuit]}
+                </span>
+              </div>
+            )}
+
+            {/* Cartes du pli */}
+            <div className="trick-zone" ref={trickZoneRef}>
+              {orderedSlots.map((slot) => {
+                const anchor = anchorOf(slot.playerId);
+                const cardId = slot.card?.id ?? slot.key;
+                const place = placeTrickCard(cardId, anchor, pushScale);
+                const delta = collecting ? collectDelta() : null;
+                const style = {
+                  '--tx': `${delta ? place.tx + delta.dx : place.tx}px`,
+                  '--ty': `${delta ? place.ty + delta.dy : place.ty}px`,
+                  '--rot': `${delta ? place.rot + 14 : place.rot}deg`,
+                } as CSSProperties;
+
+                return (
+                  <div
+                    key={slot.key}
+                    className="trick-card"
+                    style={style}
+                    data-winner={slot.isWinner ? 'true' : undefined}
+                    data-collecting={collecting ? 'true' : undefined}
+                  >
+                    {slot.card && slot.faceUp ? (
+                      <Card
+                        card={slot.card}
+                        size="md"
+                        flipping={slot.motion === 'flipping'}
+                        winner={slot.isWinner}
+                      />
+                    ) : (
+                      <CardBack size="md" ariaLabel={null} />
+                    )}
+                    {(!isMobile || slot.isWinner) && (
+                      <span className="trick-owner">
+                        {slot.isWinner && '🏆 '}
+                        {room.players[slot.playerId]?.name ?? '—'}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+
+              {display.slots.length === 0 && (
+                <p className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-sm text-white/45">
+                  {turn?.phase === 'waiting_leader'
+                    ? turn.leaderId === playerId
+                      ? 'À vous de mener'
+                      : `${room.players[turn.leaderId]?.name ?? 'Le meneur'} ouvre le pli…`
+                    : 'Préparation du tour…'}
+                </p>
+              )}
+            </div>
+
+            {display.turnNumber > 0 && (
+              <div className="trick-turn-label">Tour {display.turnNumber}</div>
+            )}
+
+            <Timer endsAt={timerEndsAt} durationMs={timerDurationMs} active={timerActive} />
+
+            {display.flash && (
+              <div
+                key={display.flash.seq}
+                className={[
+                  'absolute left-1/2 top-[22%] -translate-x-1/2 z-[7] px-4 py-2 rounded-xl text-sm font-semibold animate-pop-in whitespace-nowrap',
+                  display.flash.tone === 'win'
+                    ? 'bg-lime-500/20 border border-lime-400/50 text-lime-100'
+                    : display.flash.tone === 'lose'
+                      ? 'bg-rose-500/20 border border-rose-400/50 text-rose-100'
+                      : 'bg-black/60 border border-white/15 text-white/85',
+                ].join(' ')}
+                role="status"
+              >
+                {display.flash.text}
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+
+      {/* ── Main ─────────────────────────────────────────────────────────── */}
+      <footer className="hand-bar" data-awaited={isMyTurn ? 'true' : undefined}>
+        <div className="hand-meta">
+          <span className="flex items-center gap-1.5 font-semibold">
+            {room.leaderId === playerId && <span title="Meneur">👑</span>}
+            Votre main
+            <span className="text-white/40 font-normal">({handCards.length})</span>
+          </span>
+          {isMyTurn && (
+            <span className="text-cyan-300 animate-fade-in">
+              {turn?.phase === 'waiting_leader' ? 'À vous de mener' : 'À vous de suivre'}
+            </span>
+          )}
+          {!isMyTurn && !display.gameOver && (
+            <span className="text-white/45">
+              {turn?.leaderId === playerId && turn.phase === 'others_responding'
+                ? 'En attente des autres joueurs…'
+                : room.players[playerId]?.eliminated
+                  ? 'Vous êtes éliminé'
+                  : 'En attente de votre tour…'}
+            </span>
+          )}
+        </div>
+
+        <HandFan
+          hand={handCards}
+          playable={isMyTurn ? playableCards : []}
+          selectedId={selectedId}
+          onSelect={(card) => setSelectedId((id) => (id === card.id ? null : card.id))}
+          onPlay={handlePlay}
+          disabled={!isMyTurn}
+          compact={isMobile}
+          hint={handHint}
+          dropZoneRef={trickZoneRef}
+          onDropActiveChange={setDropActive}
+        />
+
+        <div className="hand-actions">
+          {canDumpAll && (
+            <button
+              type="button"
+              onClick={onDumpAll}
+              className="min-h-[44px] px-5 rounded-xl font-semibold text-lime-100 bg-lime-500/15 border border-lime-400/40 transition hover:bg-lime-500/25 hover:-translate-y-0.5"
+            >
+              Tout déposer <span className="text-lime-300/70">(≤ 21)</span>
+            </button>
+          )}
+          {isMyTurn && (
+            <button
+              type="button"
+              onClick={() => selectedCard && handlePlay(selectedCard)}
+              disabled={!selectedCard}
+              className="min-h-[44px] px-7 rounded-xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition-all hover:shadow-cyan-500/40 hover:-translate-y-0.5 disabled:opacity-40 disabled:hover:translate-y-0 disabled:cursor-not-allowed"
+            >
+              Jouer la carte
+            </button>
+          )}
+        </div>
+      </footer>
+
+      {/* ── Panneaux ─────────────────────────────────────────────────────── */}
+      <TrickLogPanel
+        open={panel === 'log'}
+        onClose={() => setPanel('none')}
+        tricks={display.tricks as TrickRecord[]}
+        players={room.players}
+        selfId={playerId}
+      />
+      <RulesPanel open={panel === 'rules'} onClose={() => setPanel('none')} />
+      <SettingsPanel open={panel === 'settings'} onClose={() => setPanel('none')} />
+
+      {/* ── Coup spécial : Kora / Rafale / Carnage ───────────────────────── */}
+      {showSpecialOverlay && specialMove && (
+        <SpecialMoveOverlay
+          move={specialMove}
+          authorName={specialAuthorName}
+          isSelf={Boolean(specialIsSelf)}
+        />
+      )}
+
+      {/* ── Fin de partie ────────────────────────────────────────────────── */}
+      {display.gameOver && (
+        <div className="game-over-overlay animate-fade-in">
+          <div className="glass-strong rounded-3xl p-8 max-w-sm w-full text-center animate-pop-in">
+            <div className="text-5xl mb-3">{iWon ? '🏆' : '🎴'}</div>
+            <h2 className="text-3xl font-display font-bold text-glow">
+              {iWon ? 'Vous gagnez !' : 'Partie terminée'}
+            </h2>
+            <p className="mt-3 text-white/80">
+              Victoire de <strong className="text-cyan-200">{winnerName}</strong>
+            </p>
+            {display.gameOver.reason && (
+              <span className="inline-block mt-2 px-3 py-1 rounded-full text-xs bg-amber-400/15 border border-amber-400/40 text-amber-200">
+                {WIN_REASON_LABELS[display.gameOver.reason] ?? display.gameOver.reason}
+              </span>
+            )}
+
+            {/*
+              Rappel du coup spécial. Il vient du snapshot serveur, donc il
+              s'affiche même quand la chorégraphie a été sautée.
+            */}
+            {specialMove && (
+              <SpecialMoveRecap
+                move={specialMove}
+                authorName={specialAuthorName}
+                isSelf={Boolean(specialIsSelf)}
+              />
+            )}
+
+            {/*
+              Le bilan de trophées. Il arrive sur son propre événement serveur,
+              hors file d'animation : il est donc juste même si la chorégraphie
+              a été sautée. Absent en partie d'entraînement contre les robots,
+              qui ne comptent pas au classement — et on le dit.
+            */}
+            {trophyAward ? (
+              <div className="mt-4 rounded-2xl border border-white/12 bg-white/5 px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[0.7rem] uppercase tracking-wider text-white/50">
+                    Trophées
+                  </span>
+                  <span
+                    className={[
+                      'font-display text-2xl font-bold leading-none',
+                      trophyAward.delta > 0
+                        ? 'text-lime-300'
+                        : trophyAward.delta < 0
+                          ? 'text-rose-300'
+                          : 'text-white/60',
+                    ].join(' ')}
+                  >
+                    {formatTrophyDelta(trophyAward.delta)}
+                  </span>
+                </div>
+
+                <div className="mt-1 flex items-center justify-between gap-3 text-xs text-white/55">
+                  <span>
+                    {rankStyle(trophyAward.rank).icon} {trophyAward.rank.label}
+                  </span>
+                  <span className="tabular-nums">
+                    {trophyAward.previousTrophies} → {trophyAward.trophies}
+                  </span>
+                </div>
+
+                {/* Le détail n'apparaît que s'il y a quelque chose à expliquer. */}
+                {trophyAward.specialDelta !== 0 && (
+                  <p className="mt-1.5 text-[0.7rem] text-white/45">
+                    dont {formatTrophyDelta(trophyAward.baseDelta)} de barème et{' '}
+                    {formatTrophyDelta(trophyAward.specialDelta)} de coup spécial
+                  </p>
+                )}
+
+                {trophyAward.rankChanged && (
+                  <p
+                    className={[
+                      'mt-2 text-xs font-semibold',
+                      trophyAward.promoted ? 'text-lime-200' : 'text-rose-200',
+                    ].join(' ')}
+                  >
+                    {trophyAward.promoted
+                      ? `Nouveau rang : ${trophyAward.rank.label} !`
+                      : `Rang perdu : vous repassez ${trophyAward.rank.label}.`}
+                  </p>
+                )}
+              </div>
+            ) : (
+              hasBots && (
+                <p className="mt-4 text-xs text-white/40">
+                  Partie d’entraînement : aucun trophée en jeu.
+                </p>
+              )
+            )}
+
+            <div className="mt-6 flex flex-col gap-3">
+              {isTournamentMatch ? (
+                <>
+                  {nextMatchRoomCode && onJoinNextMatch && (
+                    <button
+                      type="button"
+                      onClick={() => onJoinNextMatch(nextMatchRoomCode)}
+                      className="w-full min-h-[48px] rounded-xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition hover:-translate-y-0.5"
+                    >
+                      ⚡ Match suivant
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onReturnToTournament}
+                    className={[
+                      'w-full min-h-[48px] rounded-xl font-semibold transition hover:-translate-y-0.5',
+                      nextMatchRoomCode
+                        ? 'text-white/70 bg-white/5 border border-white/10 hover:bg-white/10'
+                        : 'text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20',
+                    ].join(' ')}
+                  >
+                    🏆 Retour au tournoi
+                  </button>
+                </>
+              ) : (
+                <>
+                  {isHost ? (
+                    <button
+                      type="button"
+                      onClick={onReplay}
+                      className="w-full min-h-[48px] rounded-xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition hover:-translate-y-0.5"
+                    >
+                      Rejouer
+                    </button>
+                  ) : (
+                    <p className="text-sm text-white/55 py-2">En attente de l’hôte pour rejouer…</p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPanel('log')}
+                    className="w-full min-h-[48px] rounded-xl font-medium text-white/70 bg-white/5 border border-white/10 transition hover:bg-white/10"
+                  >
+                    📜 Revoir les plis
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onLeave}
+                    className="w-full min-h-[48px] rounded-xl font-medium text-white/70 bg-white/5 border border-white/10 transition hover:bg-white/10"
+                  >
+                    Quitter le salon
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

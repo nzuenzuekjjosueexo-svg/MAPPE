@@ -1,0 +1,1256 @@
+import type {
+  Card,
+  DumpAllResult,
+  PlayCardResult,
+  ResolveTurnResult,
+  RoomState,
+  TurnState,
+} from '../types/game.js';
+import {
+  cardsEqual,
+  findCardInHand,
+  removeCardFromHand,
+} from './cards.js';
+import {
+  allHandsEmpty,
+  dealHands,
+  getActivePlayerIds,
+  getOtherPlayerIds,
+  isRoomFull,
+  removePlayerFromRoom,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+} from './room.js';
+import {
+  determineTrickWinner,
+  findLowestValidCard,
+  getValidPlays,
+} from './rules.js';
+import {
+  evaluateSpecialMove,
+  isUnbeatenThree,
+  recordUnbeatenThree,
+} from './specialMoves.js';
+import { serializeCard, serializePlays } from '../socket/serialize.js';
+import type { GameResultInput } from '../db/types.js';
+
+/** Global in-memory room registry keyed by room code */
+export const rooms: Record<string, RoomState> = {};
+
+/**
+ * Persists a finished game. Injected by the socket layer (which owns the DB) to
+ * keep the game engine decoupled from storage. No-op until wired.
+ */
+export type StatsRecorder = (result: GameResultInput) => void;
+
+let recordStats: StatsRecorder = () => {};
+
+export function setStatsRecorder(recorder: StatsRecorder): void {
+  recordStats = recorder;
+}
+
+/** Temps de réponse des joueurs : 40 s (10 s d'origine + 30 s). */
+export const TURN_RESPONSE_MS = 40_000;
+export const TIMER_TICK_MS = 1_000;
+
+/** Durée du compte à rebours de démarrage auto des salons publics / partie rapide. */
+export const AUTO_START_COUNTDOWN_MS = 10_000;
+
+/**
+ * Durée de la chorégraphie serveur entre la résolution d'un pli et l'ouverture
+ * du suivant. Budget PLANCHER : le client peut dépasser (mode Cinéma) — le
+ * dépassement est absorbé par l'affichage `lastTrick` côté client jusqu'au
+ * premier `card_played` du nouveau meneur.
+ * Découpage cible : 3 retournements × 350 ms + mise en avant 1200 ms + glissement banque 350 ms.
+ */
+export const TRICK_REVEAL_MS = 2_600;
+
+let trickRevealMs = TRICK_REVEAL_MS;
+
+/** Override de la durée de révélation (tests / script de smoke). */
+export function setTrickRevealMs(ms: number): void {
+  trickRevealMs = Math.max(0, ms);
+}
+
+/**
+ * Délai de grâce avant qu'un joueur déconnecté en pleine partie soit déclaré
+ * forfait (sa main part à la banque, il est éliminé, l'adversaire progresse).
+ *
+ * 40 s : assez long pour un passage sous tunnel ou une bascule Wi-Fi → 4G,
+ * assez court pour qu'une table à 4 ne reste pas suspendue à un joueur parti.
+ * La partie N'EST PAS interrompue pendant ce délai : les autres continuent, et
+ * le serveur joue la carte la plus basse à la place de l'absent si son tour
+ * arrive (voir `resolveTurn`).
+ */
+export const RECONNECT_GRACE_MS = 40_000;
+
+let reconnectGraceMs = RECONNECT_GRACE_MS;
+
+/** Override the reconnection grace duration (tests use a short value). */
+export function setReconnectGraceMs(ms: number): void {
+  reconnectGraceMs = ms;
+}
+
+/** Durée de grâce effective, en ms (lue par la couche socket pour l'affichage). */
+export function getReconnectGraceMs(): number {
+  return reconnectGraceMs;
+}
+
+interface GraceEntry {
+  timer: NodeJS.Timeout;
+  /** Epoch ms d'expiration — diffusé au client pour son compte à rebours. */
+  endsAt: number;
+}
+
+/**
+ * Per-player grace timers, keyed by `${roomCode}::${userId}`. A timer fires once
+ * if a mid-game player stays offline past the grace window; it's cancelled on
+ * reconnect, explicit leave, game end, or room removal so nothing leaks.
+ */
+const graceTimers = new Map<string, GraceEntry>();
+
+function graceKey(roomCode: string, userId: string): string {
+  return `${roomCode}::${userId}`;
+}
+
+function startGraceTimer(roomCode: string, userId: string): number {
+  clearGraceTimer(roomCode, userId);
+  const timer = setTimeout(() => {
+    handleGraceTimeout(roomCode, userId);
+  }, reconnectGraceMs);
+  // Don't keep the process alive solely for a pending grace timer.
+  if (typeof timer.unref === 'function') timer.unref();
+  const endsAt = Date.now() + reconnectGraceMs;
+  graceTimers.set(graceKey(roomCode, userId), { timer, endsAt });
+  return endsAt;
+}
+
+function clearGraceTimer(roomCode: string, userId: string): void {
+  const key = graceKey(roomCode, userId);
+  const entry = graceTimers.get(key);
+  if (entry) {
+    clearTimeout(entry.timer);
+    graceTimers.delete(key);
+  }
+}
+
+/**
+ * Échéance de grâce d'un joueur, ou `null` s'il n'est pas en fenêtre de
+ * reconnexion. Lue par le snapshot pour afficher « reconnexion… 27 s ».
+ */
+export function getGraceEndsAt(roomCode: string, userId: string): number | null {
+  return graceTimers.get(graceKey(roomCode, userId))?.endsAt ?? null;
+}
+
+/** Clears every pending grace timer for a room (game end / room removal). */
+function clearAllGraceTimersForRoom(roomCode: string): void {
+  const prefix = `${roomCode}::`;
+  for (const key of [...graceTimers.keys()]) {
+    if (key.startsWith(prefix)) {
+      clearTimeout(graceTimers.get(key)!.timer);
+      graceTimers.delete(key);
+    }
+  }
+}
+
+export type TurnEventEmitter = (roomCode: string, event: string, payload: unknown) => void;
+
+let emitTurnEvent: TurnEventEmitter = () => {};
+
+export function setTurnEventEmitter(emitter: TurnEventEmitter): void {
+  emitTurnEvent = emitter;
+}
+
+/** Optional hook after dealHands, before triple-7 check (bots may dump_all at game start). */
+export type PostDealHook = (roomCode: string) => void;
+
+let postDealHook: PostDealHook = () => {};
+
+export function setPostDealHook(hook: PostDealHook): void {
+  postDealHook = hook;
+}
+
+/**
+ * Reports a finished tournament match's winner. Injected by the tournament
+ * layer to keep the game engine decoupled. No-op until wired.
+ */
+export type TournamentResultReporter = (matchId: string, winnerUserId: string) => void;
+
+let reportTournamentResult: TournamentResultReporter = () => {};
+
+export function setTournamentResultReporter(reporter: TournamentResultReporter): void {
+  reportTournamentResult = reporter;
+}
+
+function getRoom(roomCode: string): RoomState | null {
+  return rooms[roomCode] ?? null;
+}
+
+function clearTurnTimers(turn: TurnState): void {
+  if (turn.responseTimer) {
+    clearTimeout(turn.responseTimer);
+    turn.responseTimer = null;
+  }
+  if (turn.tickTimer) {
+    clearInterval(turn.tickTimer);
+    turn.tickTimer = null;
+  }
+  if (turn.revealTimer) {
+    clearTimeout(turn.revealTimer);
+    turn.revealTimer = null;
+  }
+  turn.timerEndsAt = null;
+  turn.revealEndsAt = null;
+}
+
+/**
+ * Fully disposes a room: clears any turn + auto-start timers and removes it from
+ * the registry. Safe to call on a missing room. Used by the tournament layer to
+ * tear down a finished match room without leaking timers.
+ */
+export function removeRoom(roomCode: string): void {
+  const room = rooms[roomCode];
+  if (!room) return;
+  // Une révélation en attente doit être jouée AVANT la destruction, sinon
+  // finishGame/recordGameStats/report tournoi seraient perdus.
+  flushPendingReveal(room);
+  if (room.turn) clearTurnTimers(room.turn);
+  clearAutoStartTimers(room);
+  clearAllGraceTimersForRoom(roomCode);
+  delete rooms[roomCode];
+}
+
+/** Clears (and nulls) the auto-start countdown timers for a room. Safe to call when idle. */
+export function clearAutoStartTimers(room: RoomState): void {
+  if (!room.autoStart) return;
+  if (room.autoStart.tickTimer) clearInterval(room.autoStart.tickTimer);
+  if (room.autoStart.startTimer) clearTimeout(room.autoStart.startTimer);
+  room.autoStart = null;
+}
+
+function autoStartSecondsLeft(room: RoomState): number {
+  if (!room.autoStart) return 0;
+  return Math.max(0, Math.ceil((room.autoStart.endsAt - Date.now()) / 1000));
+}
+
+function broadcastCountdown(roomCode: string): void {
+  const room = getRoom(roomCode);
+  if (!room?.autoStart) return;
+  emitTurnEvent(roomCode, 'match_countdown', {
+    roomCode,
+    secondsLeft: autoStartSecondsLeft(room),
+  });
+}
+
+function startAutoStartCountdown(roomCode: string): void {
+  const room = getRoom(roomCode);
+  if (!room) return;
+
+  clearAutoStartTimers(room);
+  room.autoStart = {
+    endsAt: Date.now() + AUTO_START_COUNTDOWN_MS,
+    tickTimer: null,
+    startTimer: null,
+  };
+
+  room.autoStart.tickTimer = setInterval(() => {
+    const current = getRoom(roomCode);
+    if (!current?.autoStart || current.gamePhase !== 'lobby') {
+      if (current?.autoStart) clearAutoStartTimers(current);
+      return;
+    }
+    broadcastCountdown(roomCode);
+  }, TIMER_TICK_MS);
+
+  room.autoStart.startTimer = setTimeout(() => {
+    const current = getRoom(roomCode);
+    if (!current) return;
+    clearAutoStartTimers(current);
+    if (
+      current.visibility === 'public' &&
+      current.gamePhase === 'lobby' &&
+      current.playerOrder.length >= MIN_PLAYERS
+    ) {
+      const result = startGame(roomCode);
+      if (!result.ok) {
+        console.error(`[match] démarrage auto ${roomCode} échoué : ${result.error}`);
+      }
+    }
+  }, AUTO_START_COUNTDOWN_MS);
+
+  broadcastCountdown(roomCode);
+}
+
+/**
+ * Recomputes the auto-start countdown for a public lobby room after the roster
+ * changes. Starts the countdown at MIN_PLAYERS, starts the game immediately when
+ * full (MAX_PLAYERS), and cancels the countdown if the room drops below
+ * MIN_PLAYERS. No-op (and clears any stray timers) for private/non-lobby rooms.
+ * Guards against double-start: timers are cleared before startGame.
+ */
+export function evaluateAutoStart(roomCode: string): void {
+  const room = getRoom(roomCode);
+  if (!room) return;
+
+  if (room.visibility !== 'public' || room.gamePhase !== 'lobby') {
+    clearAutoStartTimers(room);
+    return;
+  }
+
+  const count = room.playerOrder.length;
+
+  if (isRoomFull(room)) {
+    clearAutoStartTimers(room);
+    const result = startGame(roomCode);
+    if (!result.ok) {
+      console.error(`[match] démarrage auto (salle pleine) ${roomCode} échoué : ${result.error}`);
+    }
+    return;
+  }
+
+  if (count >= MIN_PLAYERS) {
+    if (!room.autoStart) startAutoStartCountdown(roomCode);
+    return;
+  }
+
+  // Below the minimum — cancel any running countdown.
+  if (room.autoStart) {
+    clearAutoStartTimers(room);
+    emitTurnEvent(roomCode, 'match_countdown_cancelled', { roomCode });
+  }
+}
+
+function createInitialTurnState(leaderId: string, turnNumber: number): TurnState {
+  return {
+    phase: 'waiting_leader',
+    leaderId,
+    demandedSuit: null,
+    plays: {},
+    responseTimer: null,
+    tickTimer: null,
+    timerEndsAt: null,
+    turnNumber,
+    isResolving: false,
+    revealTimer: null,
+    revealEndsAt: null,
+    revealWinnerId: null,
+  };
+}
+
+function broadcastTimerTick(roomCode: string, turn: TurnState): void {
+  if (!turn.timerEndsAt) return;
+  const remainingMs = Math.max(0, turn.timerEndsAt - Date.now());
+  emitTurnEvent(roomCode, 'timer_tick', {
+    remainingMs,
+    turnNumber: turn.turnNumber,
+  });
+}
+
+function startResponseTimer(roomCode: string, room: RoomState): void {
+  const turn = room.turn;
+  if (!turn || turn.phase !== 'others_responding') return;
+
+  clearTurnTimers(turn);
+  turn.timerEndsAt = Date.now() + TURN_RESPONSE_MS;
+
+  turn.tickTimer = setInterval(() => {
+    const currentRoom = getRoom(roomCode);
+    const currentTurn = currentRoom?.turn;
+    if (!currentTurn || currentTurn.phase !== 'others_responding') {
+      if (currentTurn) clearTurnTimers(currentTurn);
+      return;
+    }
+    broadcastTimerTick(roomCode, currentTurn);
+  }, TIMER_TICK_MS);
+
+  turn.responseTimer = setTimeout(() => {
+    resolveTurn(roomCode);
+  }, TURN_RESPONSE_MS);
+
+  emitTurnEvent(roomCode, 'timer_started', {
+    durationMs: TURN_RESPONSE_MS,
+    endsAt: turn.timerEndsAt,
+    turnNumber: turn.turnNumber,
+  });
+  broadcastTimerTick(roomCode, turn);
+}
+
+function allOthersResponded(room: RoomState): boolean {
+  const turn = room.turn;
+  if (!turn || !turn.demandedSuit) return false;
+
+  const others = getOtherPlayerIds(room, turn.leaderId);
+  return others.every((id) => turn.plays[id] !== undefined);
+}
+
+/** Ordre de retournement : meneur d'abord, puis l'ordre de table à partir de lui. */
+function buildRevealOrder(
+  room: RoomState,
+  leaderId: string,
+  plays: Record<string, Card>,
+): string[] {
+  const order = room.playerOrder;
+  const start = order.indexOf(leaderId);
+  const rotated = start >= 0
+    ? [...order.slice(start), ...order.slice(0, start)]
+    : [...order];
+  return rotated.filter((id) => plays[id] !== undefined);
+}
+
+function finishGame(
+  room: RoomState,
+  winnerId: string,
+  reason: RoomState['winReason'],
+): void {
+  if (room.turn) {
+    clearTurnTimers(room.turn);
+    room.turn.phase = 'ended';
+  }
+  // The game is over — no player can be "absent" anymore; drop any grace timers.
+  clearAllGraceTimersForRoom(room.code);
+  room.gamePhase = 'finished';
+  room.winnerId = winnerId;
+  room.winReason = reason;
+
+  // Le coup spécial est décidé AVANT la persistance : ses transferts de
+  // trophées font partie du même enregistrement de fin de partie.
+  room.specialMove = evaluateSpecialMove(room, winnerId || null, reason);
+
+  recordGameStats(room, winnerId, reason);
+
+  // Diffusé avant `game_over` : le client empile la mise en scène du coup
+  // spécial puis l'écran de fin, dans cet ordre.
+  if (room.specialMove) {
+    emitTurnEvent(room.code, 'special_move', room.specialMove);
+  }
+
+  emitTurnEvent(room.code, 'game_over', {
+    winnerId,
+    reason,
+    specialMove: room.specialMove,
+  });
+
+  // Tournament hook: a match room reports its winner so the bracket/standings
+  // advance. Guarded downstream against double-report. Runs AFTER game_over so
+  // the final snapshot reaches players before the tournament tears the room down.
+  if (room.tournamentMatchId) {
+    try {
+      reportTournamentResult(room.tournamentMatchId, winnerId);
+    } catch (err) {
+      console.error('[tournoi] échec du report du résultat de match :', err);
+    }
+  }
+}
+
+/**
+ * Persists the just-finished game once. Guarded by `room.resultRecorded` so a
+ * game is never double-counted (e.g. if finishGame is reached twice). Records
+ * the result + per-participant rows and lets the recorder update aggregated
+ * stats. Tolerates incomplete data (empty winnerId, missing users).
+ */
+function recordGameStats(
+  room: RoomState,
+  winnerId: string,
+  reason: RoomState['winReason'],
+): void {
+  if (room.resultRecorded) return;
+  room.resultRecorded = true;
+
+  const participants = room.playerOrder.map((userId) => ({
+    userId,
+    placement: userId === winnerId ? 1 : null,
+    eliminated: room.players[userId]?.eliminated ?? false,
+  }));
+
+  // Nothing meaningful to record (no players) — skip silently.
+  if (participants.length === 0) return;
+
+  const result: GameResultInput = {
+    roomCode: room.code,
+    startedAt: room.startedAt,
+    endedAt: Date.now(),
+    winReason: reason,
+    winnerUserId: winnerId || null,
+    participants,
+    specialMove: room.specialMove,
+  };
+
+  try {
+    recordStats(result);
+  } catch (err) {
+    console.error('[stats] recordStats a échoué :', err);
+  }
+}
+
+/**
+ * Initializes a new trick for the current leader.
+ * Leader must play first; the 10s timer starts only after the leader's card is played.
+ */
+export function startTurn(roomCode: string): { ok: boolean; error?: string; room?: RoomState } {
+  const room = getRoom(roomCode);
+  if (!room) {
+    return { ok: false, error: 'Salle introuvable.' };
+  }
+  if (room.gamePhase !== 'playing') {
+    return { ok: false, error: 'La partie n\'est pas en cours.' };
+  }
+
+  const activeIds = getActivePlayerIds(room);
+  if (activeIds.length === 0) {
+    return { ok: false, error: 'Aucun joueur actif.' };
+  }
+  if (!activeIds.includes(room.leaderId)) {
+    room.leaderId = activeIds[0];
+  }
+
+  if (room.turn) {
+    clearTurnTimers(room.turn);
+  }
+
+  const turnNumber = (room.turn?.turnNumber ?? 0) + 1;
+  room.turn = createInitialTurnState(room.leaderId, turnNumber);
+
+  emitTurnEvent(roomCode, 'turn_started', {
+    leaderId: room.leaderId,
+    turnNumber,
+    phase: room.turn.phase,
+  });
+
+  return { ok: true, room };
+}
+
+/**
+ * Validates and records a card play.
+ * Leader play sets demanded suit and starts the 10s timer for other players.
+ */
+export function playerPlayCard(
+  roomCode: string,
+  playerId: string,
+  card: Card,
+): PlayCardResult {
+  const room = getRoom(roomCode);
+  if (!room) {
+    return { ok: false, error: 'Salle introuvable.' };
+  }
+  if (room.gamePhase !== 'playing') {
+    return { ok: false, error: 'La partie n\'est pas en cours.' };
+  }
+
+  const turn = room.turn;
+  if (!turn || turn.isResolving) {
+    return { ok: false, error: 'Aucun tour actif.' };
+  }
+  if (turn.phase === 'resolving' || turn.phase === 'revealing' || turn.phase === 'ended') {
+    return { ok: false, error: 'Révélation du pli en cours — patientez.' };
+  }
+
+  const player = room.players[playerId];
+  if (!player || player.eliminated) {
+    return { ok: false, error: 'Joueur invalide ou éliminé.' };
+  }
+
+  const cardIndex = findCardInHand(player.hand, card);
+  if (cardIndex === -1) {
+    return { ok: false, error: 'Carte absente de la main du joueur.' };
+  }
+
+  if (turn.plays[playerId]) {
+    return { ok: false, error: 'Ce joueur a déjà joué ce tour.' };
+  }
+
+  // Leader phase
+  if (playerId === turn.leaderId) {
+    if (turn.phase !== 'waiting_leader') {
+      return { ok: false, error: 'Le meneur a déjà joué ce tour.' };
+    }
+
+    player.hand = removeCardFromHand(player.hand, card);
+    turn.plays[playerId] = card;
+    turn.demandedSuit = card.suit;
+    turn.phase = 'others_responding';
+
+    emitTurnEvent(roomCode, 'card_played', {
+      playerId,
+      card: serializeCard(card),
+      isLeader: true,
+      demandedSuit: turn.demandedSuit,
+      turnNumber: turn.turnNumber,
+    });
+
+    const others = getOtherPlayerIds(room, turn.leaderId);
+    if (others.length === 0) {
+      const resolveResult = resolveTurn(roomCode);
+      return {
+        ok: true,
+        room: resolveResult.room,
+        turnResolved: resolveResult.ok,
+      };
+    }
+
+    startResponseTimer(roomCode, room);
+
+    if (allOthersResponded(room)) {
+      const resolveResult = resolveTurn(roomCode);
+      return {
+        ok: true,
+        room: resolveResult.room,
+        turnResolved: resolveResult.ok,
+      };
+    }
+
+    return { ok: true, room };
+  }
+
+  // Non-leader phase
+  if (turn.phase !== 'others_responding') {
+    return { ok: false, error: 'En attente du coup du meneur.' };
+  }
+  if (!turn.demandedSuit) {
+    return { ok: false, error: 'Couleur demandée non définie.' };
+  }
+
+  const validPlays = getValidPlays(player.hand, turn.demandedSuit);
+  const isValid = validPlays.some((c) => cardsEqual(c, card));
+  if (!isValid) {
+    return {
+      ok: false,
+      error: 'Coup illégal : vous devez suivre la couleur demandée si possible.',
+    };
+  }
+
+  player.hand = removeCardFromHand(player.hand, card);
+  turn.plays[playerId] = card;
+
+  emitTurnEvent(roomCode, 'card_played', {
+    playerId,
+    card: null, // ← masqué jusqu'à la révélation (anti-triche)
+    isLeader: false,
+    demandedSuit: turn.demandedSuit,
+    turnNumber: turn.turnNumber,
+    handSize: player.hand.length,
+  });
+
+  if (allOthersResponded(room)) {
+    const resolveResult = resolveTurn(roomCode);
+    return {
+      ok: true,
+      room: resolveResult.room,
+      turnResolved: resolveResult.ok,
+    };
+  }
+
+  return { ok: true, room };
+}
+
+/**
+ * Ends the current trick: AFK auto-plays, determines winner, moves cards to banque,
+ * starts next turn or declares final winner.
+ */
+export function resolveTurn(roomCode: string): ResolveTurnResult {
+  const room = getRoom(roomCode);
+  if (!room) {
+    return { ok: false, error: 'Salle introuvable.' };
+  }
+
+  const turn = room.turn;
+  if (!turn) {
+    return { ok: false, error: 'Aucun tour actif.' };
+  }
+
+  if (turn.isResolving) {
+    return { ok: false, error: 'Résolution déjà en cours.' };
+  }
+
+  if (turn.phase === 'waiting_leader') {
+    return { ok: false, error: 'Le meneur n\'a pas encore joué.' };
+  }
+
+  if (!turn.demandedSuit || !turn.plays[turn.leaderId]) {
+    return { ok: false, error: 'Tour incomplet : carte du meneur manquante.' };
+  }
+
+  turn.isResolving = true;
+  turn.phase = 'resolving';
+  clearTurnTimers(turn);
+
+  const demandedSuit = turn.demandedSuit;
+  const others = getOtherPlayerIds(room, turn.leaderId);
+
+  for (const otherId of others) {
+    if (turn.plays[otherId]) continue;
+
+    const other = room.players[otherId];
+    const autoCard = findLowestValidCard(other.hand, demandedSuit);
+    if (!autoCard) {
+      turn.isResolving = false;
+      turn.phase = 'others_responding';
+      return {
+        ok: false,
+        error: `Impossible d'auto-jouer pour le joueur ${otherId}.`,
+      };
+    }
+
+    other.hand = removeCardFromHand(other.hand, autoCard);
+    turn.plays[otherId] = autoCard;
+
+    emitTurnEvent(roomCode, 'card_auto_played', {
+      playerId: otherId,
+      card: null, // ← masqué : tout est révélé juste après par turn_resolved
+      demandedSuit,
+      turnNumber: turn.turnNumber,
+    });
+  }
+
+  const { winnerId, winningCard } = determineTrickWinner(
+    turn.plays,
+    demandedSuit,
+    turn.leaderId,
+  );
+
+  const playedCards = Object.values(turn.plays);
+  room.banque.push(...playedCards);
+
+  const previousLeaderId = turn.leaderId;
+  room.leaderId = winnerId;
+
+  // Coups spéciaux : un pli remporté au 3 PAR LE MENEUR est un « 3 imbattu ».
+  // On l'enregistre à chaque tour ; c'est la fin de partie qui décidera s'il
+  // ouvre une Kora, une Rafale ou un Carnage (voir game/specialMoves.ts).
+  if (isUnbeatenThree(winnerId, previousLeaderId, winningCard)) {
+    recordUnbeatenThree(room, winnerId, turn.turnNumber);
+  }
+
+  turn.isResolving = false;
+  turn.phase = 'revealing';
+  turn.revealWinnerId = winnerId;
+  turn.revealEndsAt = Date.now() + trickRevealMs;
+
+  const gameEnding = allHandsEmpty(room);
+
+  emitTurnEvent(roomCode, 'turn_resolved', {
+    trickWinnerId: winnerId,
+    winningCard: serializeCard(winningCard),
+    demandedSuit,
+    plays: serializePlays(turn.plays),
+    previousLeaderId,
+    turnNumber: turn.turnNumber,
+    banqueSize: room.banque.length,
+    // ── nouveaux champs (chorégraphie client) ──
+    revealOrder: buildRevealOrder(room, previousLeaderId, turn.plays),
+    revealMs: trickRevealMs,
+    revealEndsAt: turn.revealEndsAt,
+    nextLeaderId: winnerId,
+    gameEnding,
+  });
+
+  // Un émetteur d'événement peut avoir déclenché une fin de partie / une
+  // destruction de salle en cascade : ne planifier que si l'on est toujours en
+  // révélation sur ce même tour.
+  if (room.turn === turn && turn.phase === 'revealing') {
+    const scheduledTurnNumber = turn.turnNumber;
+    turn.revealTimer = setTimeout(() => {
+      finalizeTrick(roomCode, scheduledTurnNumber);
+    }, trickRevealMs);
+    if (typeof turn.revealTimer.unref === 'function') turn.revealTimer.unref();
+  }
+
+  return {
+    ok: true,
+    room,
+    trickWinnerId: winnerId,
+    gameOver: false, // ← plus jamais true : la fin est différée
+    revealing: true,
+    pendingGameOver: gameEnding,
+  };
+}
+
+/**
+ * Fin de la phase 'revealing' : enchaîne sur le pli suivant ou clôt la partie.
+ * Idempotente et garde-fou : ne fait rien si la salle a disparu, si la partie
+ * s'est terminée autrement (abandon, dump_all) ou si un autre tour a démarré.
+ */
+function finalizeTrick(roomCode: string, expectedTurnNumber: number): void {
+  const room = getRoom(roomCode);
+  if (!room) return;
+
+  const turn = room.turn;
+  if (!turn) return;
+  if (turn.phase !== 'revealing') return; // déjà finalisé / partie finie
+  if (turn.turnNumber !== expectedTurnNumber) return; // tour obsolète
+
+  if (turn.revealTimer) {
+    clearTimeout(turn.revealTimer);
+    turn.revealTimer = null;
+  }
+  turn.revealEndsAt = null;
+
+  if (room.gamePhase !== 'playing') return;
+
+  const winnerId = turn.revealWinnerId ?? room.leaderId;
+
+  // Recalculé ICI (et non au resolve) : un abandon pendant la révélation a pu
+  // vider une main supplémentaire (foldAndEliminate pousse la main en banque).
+  if (allHandsEmpty(room)) {
+    finishGame(room, winnerId, 'last_trick');
+    return;
+  }
+
+  const next = startTurn(roomCode);
+  if (!next.ok) {
+    console.error(`[pli] enchaînement impossible sur ${roomCode} : ${next.error}`);
+  }
+}
+
+/**
+ * Exécute immédiatement la fin de révélation en attente (si elle existe) avant
+ * une destruction de salle, pour que finishGame/recordGameStats/report tournoi
+ * ne soient jamais perdus.
+ */
+function flushPendingReveal(room: RoomState): void {
+  if (room.turn?.phase === 'revealing') {
+    finalizeTrick(room.code, room.turn.turnNumber);
+  }
+}
+
+/**
+ * "Tout déposer" — allowed at game start (before first turn) or when player is leader at turn start.
+ */
+export function playerDumpAll(roomCode: string, playerId: string): DumpAllResult {
+  const room = getRoom(roomCode);
+  if (!room) {
+    return { ok: false, error: 'Salle introuvable.' };
+  }
+  if (room.gamePhase !== 'playing') {
+    return { ok: false, error: 'La partie n\'est pas en cours.' };
+  }
+
+  const player = room.players[playerId];
+  if (!player || player.eliminated) {
+    return { ok: false, error: 'Joueur invalide ou éliminé.' };
+  }
+
+  if (room.turn?.phase === 'revealing' || room.turn?.phase === 'resolving') {
+    return { ok: false, error: 'Révélation du pli en cours — patientez.' };
+  }
+
+  const atGameStart = room.turn === null;
+  const atOwnTurnStart =
+    room.turn?.phase === 'waiting_leader' && room.turn.leaderId === playerId;
+
+  if (!atGameStart && !atOwnTurnStart) {
+    return {
+      ok: false,
+      error: 'Tout déposer uniquement au début de partie ou au début de votre tour.',
+    };
+  }
+
+  if (player.hand.length !== 5) {
+    return { ok: false, error: 'Tout déposer requiert exactement 5 cartes en main.' };
+  }
+
+  const sum = player.hand.reduce((s, c) => s + c.rank, 0);
+  room.banque.push(...player.hand);
+  player.hand = [];
+
+  if (sum <= 21) {
+    if (room.turn) clearTurnTimers(room.turn);
+    finishGame(room, playerId, 'dump_all');
+    emitTurnEvent(roomCode, 'dump_all', { playerId, sum, won: true });
+    return { ok: true, room, won: true };
+  }
+
+  player.eliminated = true;
+  emitTurnEvent(roomCode, 'dump_all', { playerId, sum, won: false, eliminated: true });
+
+  const active = getActivePlayerIds(room);
+  if (active.length === 0) {
+    finishGame(room, '', 'dump_all');
+    return { ok: true, room, eliminated: true };
+  }
+
+  if (room.leaderId === playerId) {
+    room.leaderId = active[0];
+  }
+
+  if (allHandsEmpty(room)) {
+    finishGame(room, room.leaderId, 'last_trick');
+    return { ok: true, room, eliminated: true };
+  }
+
+  if (atGameStart || (room.turn && room.turn.leaderId === playerId)) {
+    room.turn = null;
+    startTurn(roomCode);
+  }
+
+  return { ok: true, room, eliminated: true };
+}
+
+/**
+ * Check triple-7 at game start and declare winner if found.
+ * Call after dealHands, before startTurn.
+ */
+export function applyTriple7WinIfAny(roomCode: string): string | null {
+  const room = getRoom(roomCode);
+  if (!room) return null;
+
+  for (const playerId of getActivePlayerIds(room)) {
+    const sevens = room.players[playerId].hand.filter((c) => c.rank === 7);
+    if (sevens.length >= 3) {
+      finishGame(room, playerId, 'triple_7');
+      emitTurnEvent(roomCode, 'triple_7_win', { winnerId: playerId });
+      return playerId;
+    }
+  }
+  return null;
+}
+
+/**
+ * Folds an active mid-game player's hand into the banque, marks them eliminated,
+ * reassigns leadership if they held it, then resolves/continues the game so it
+ * never stalls. Shared end-of-game checks finish the game when ≤ 1 player remains
+ * (which also reports a tournament-match winner via finishGame). Assumes the room
+ * is in the 'playing' phase. No-op if the player is already gone/eliminated.
+ */
+function foldAndEliminate(room: RoomState, playerId: string): void {
+  const player = room.players[playerId];
+  if (!player || player.eliminated) return;
+
+  const turn = room.turn;
+  const wasWaitingLeader =
+    !!turn &&
+    !turn.isResolving &&
+    turn.phase === 'waiting_leader' &&
+    turn.leaderId === playerId;
+
+  player.eliminated = true;
+  player.connected = false;
+  if (player.hand.length > 0) {
+    room.banque.push(...player.hand);
+    player.hand = [];
+  }
+
+  const active = getActivePlayerIds(room);
+
+  // Everyone gone, or a single survivor — end the game (and report if a match).
+  if (active.length === 0) {
+    finishGame(room, '', 'last_trick');
+    return;
+  }
+  if (active.length === 1) {
+    finishGame(room, active[0], 'last_trick');
+    return;
+  }
+
+  // Hand the lead to the next active player if the abandoner held it.
+  if (room.leaderId === playerId) {
+    room.leaderId = active[0];
+  }
+
+  // Between turns: the next startTurn will pick up room.leaderId.
+  if (!turn) return;
+
+  if (wasWaitingLeader) {
+    // The leader vanished before opening the trick — start a fresh turn so the
+    // new leader can play and the game proceeds.
+    room.turn = null;
+    startTurn(room.code);
+    return;
+  }
+
+  // A trick is in progress: removing this player may complete the round of
+  // responses (they're no longer an awaited responder). Resolve if so; otherwise
+  // the existing response timer will resolve on time.
+  if (!turn.isResolving && turn.phase === 'others_responding' && allOthersResponded(room)) {
+    resolveTurn(room.code);
+  }
+}
+
+/**
+ * Grace-window expiry: a mid-game player stayed offline past RECONNECT_GRACE_MS.
+ * Treats them as having abandoned (fold + eliminate, reassign leader, continue
+ * or finish) and notifies the table. Guarded so a reconnect/leave/game-end that
+ * already happened makes this a safe no-op.
+ */
+function handleGraceTimeout(roomCode: string, userId: string): void {
+  clearGraceTimer(roomCode, userId);
+
+  const room = getRoom(roomCode);
+  if (!room) return;
+  if (room.gamePhase !== 'playing') return;
+
+  const player = room.players[userId];
+  if (!player) return;
+  if (player.connected) return; // reconnected within the grace window
+  if (player.eliminated) return; // already out via another path
+
+  const name = player.name;
+  foldAndEliminate(room, userId);
+
+  // Broadcast last so the room_state piggybacked on this event reflects the drop
+  // (safe no-op if the room was torn down, e.g. a finished tournament match).
+  // `reason: 'forfait'` distingue l'abandon réseau d'un départ volontaire : la
+  // déduction de trophées est celle d'une défaite, appliquée par recordGameStats
+  // lorsque la partie se termine juste après (voir finishGame).
+  emitTurnEvent(roomCode, 'player_timed_out', { userId, name, reason: 'forfait' });
+}
+
+/**
+ * Removes a player from the room (lobby/finished) or marks them out mid-game (playing).
+ * Used for explicit leave and socket disconnect.
+ */
+export function handlePlayerLeave(
+  roomCode: string,
+  playerId: string,
+): { updated: boolean; roomDeleted: boolean } {
+  const room = getRoom(roomCode);
+  if (!room || !room.players[playerId]) {
+    return { updated: false, roomDeleted: false };
+  }
+
+  // An explicit leave is final — drop any pending grace timer for this player.
+  clearGraceTimer(roomCode, playerId);
+
+  if (room.gamePhase === 'lobby' || room.gamePhase === 'finished') {
+    flushPendingReveal(room);
+    removePlayerFromRoom(room, playerId);
+    if (room.playerOrder.length === 0) {
+      if (room.turn) clearTurnTimers(room.turn);
+      clearAutoStartTimers(room);
+      clearAllGraceTimersForRoom(roomCode);
+      delete rooms[roomCode];
+      return { updated: true, roomDeleted: true };
+    }
+    // Public lobby: recompute the auto-start countdown (may cancel below MIN).
+    evaluateAutoStart(roomCode);
+    return { updated: true, roomDeleted: false };
+  }
+
+  const player = room.players[playerId];
+  player.connected = false;
+  // Départ volontaire en pleine partie : définitif, contrairement à une coupure.
+  player.left = true;
+
+  const turn = room.turn;
+  const awaitingResponse =
+    turn &&
+    !turn.isResolving &&
+    turn.phase === 'others_responding' &&
+    playerId !== turn.leaderId &&
+    !turn.plays[playerId];
+
+  if (awaitingResponse) {
+    resolveTurn(roomCode);
+    return { updated: true, roomDeleted: false };
+  }
+
+  if (
+    turn &&
+    !turn.isResolving &&
+    turn.phase === 'waiting_leader' &&
+    turn.leaderId === playerId
+  ) {
+    player.eliminated = true;
+    if (player.hand.length > 0) {
+      room.banque.push(...player.hand);
+      player.hand = [];
+    }
+    const active = getActivePlayerIds(room);
+    if (active.length === 0) {
+      finishGame(room, '', 'last_trick');
+      return { updated: true, roomDeleted: false };
+    }
+    room.leaderId = active[0];
+    turn.leaderId = room.leaderId;
+    return { updated: true, roomDeleted: false };
+  }
+
+  if (!player.eliminated) {
+    player.eliminated = true;
+    if (player.hand.length > 0) {
+      room.banque.push(...player.hand);
+      player.hand = [];
+    }
+    if (room.leaderId === playerId) {
+      const active = getActivePlayerIds(room);
+      if (active.length > 0) {
+        room.leaderId = active[0];
+      }
+    }
+    const active = getActivePlayerIds(room);
+    if (active.length === 1 && room.gamePhase === 'playing') {
+      finishGame(room, active[0], 'last_trick');
+    } else if (active.length === 0) {
+      finishGame(room, '', 'last_trick');
+    }
+  }
+
+  return { updated: true, roomDeleted: false };
+}
+
+/** Finds the room a userId currently belongs to (for reconnection), if any. */
+export function findRoomByUserId(userId: string): RoomState | null {
+  for (const code of Object.keys(rooms)) {
+    const player = rooms[code]?.players[userId];
+    // Un joueur parti volontairement n'est plus « en salle » : ni la
+    // reconnexion ni le matchmaking ne doivent le ramener à cette table.
+    if (player && !player.left) return rooms[code];
+  }
+  return null;
+}
+
+/**
+ * Socket-drop handler (NOT an explicit leave). Grants a grace period for
+ * reconnection: mid-game players are only marked offline (never eliminated),
+ * so they can reattach and recover their hand/turn position. Lobby/finished
+ * players are removed to free the slot (reasonable cleanup).
+ */
+export function handleSocketDisconnect(
+  roomCode: string,
+  userId: string,
+): { updated: boolean; roomDeleted: boolean; graceEndsAt?: number } {
+  const room = getRoom(roomCode);
+  if (!room || !room.players[userId]) {
+    return { updated: false, roomDeleted: false };
+  }
+
+  if (room.gamePhase === 'lobby' || room.gamePhase === 'finished') {
+    flushPendingReveal(room);
+    clearGraceTimer(roomCode, userId);
+    removePlayerFromRoom(room, userId);
+    if (room.playerOrder.length === 0) {
+      if (room.turn) clearTurnTimers(room.turn);
+      clearAutoStartTimers(room);
+      clearAllGraceTimersForRoom(roomCode);
+      delete rooms[roomCode];
+      return { updated: true, roomDeleted: true };
+    }
+    // Public lobby: recompute the auto-start countdown (may cancel below MIN).
+    evaluateAutoStart(roomCode);
+    return { updated: true, roomDeleted: false };
+  }
+
+  const player = room.players[userId];
+  player.connected = false;
+  player.socketId = null;
+  // Start the grace window: if they don't reconnect in time they're folded out
+  // so the game can't stall forever (waiting_leader pause, awaited response…).
+  const graceEndsAt = startGraceTimer(roomCode, userId);
+
+  // La table apprend qu'un joueur est en train de se reconnecter, et jusqu'à
+  // quand — sans cela, l'attente ressemble à un plantage.
+  emitTurnEvent(roomCode, 'player_disconnected', {
+    userId,
+    name: player.name,
+    graceEndsAt,
+    graceMs: reconnectGraceMs,
+  });
+
+  return { updated: true, roomDeleted: false, graceEndsAt };
+}
+
+/**
+ * Reattaches a returning user to their room after a drop: marks them online,
+ * updates their live socketId. Returns the room so the caller can re-join the
+ * Socket.io room and push a fresh snapshot.
+ */
+export function reattachPlayer(
+  roomCode: string,
+  userId: string,
+  socketId: string,
+): RoomState | null {
+  const room = getRoom(roomCode);
+  const player = room?.players[userId];
+  if (!room || !player) return null;
+
+  // Reconnected within the grace window — cancel the pending absence timeout.
+  clearGraceTimer(roomCode, userId);
+  player.connected = true;
+  player.socketId = socketId;
+  return room;
+}
+
+/** @deprecated Use handleSocketDisconnect — kept as alias for the disconnect handler */
+export const handlePlayerDisconnect = handleSocketDisconnect;
+
+/**
+ * Replays a finished game in the same room: new deal, same players and host.
+ */
+export function replayGame(roomCode: string): { ok: boolean; error?: string; room?: RoomState } {
+  const room = getRoom(roomCode);
+  if (!room) {
+    return { ok: false, error: 'Salle introuvable.' };
+  }
+  if (room.gamePhase !== 'finished') {
+    return { ok: false, error: 'La partie n\'est pas terminée.' };
+  }
+
+  if (room.turn) {
+    clearTurnTimers(room.turn);
+    room.turn = null;
+  }
+  clearAutoStartTimers(room);
+  clearAllGraceTimersForRoom(roomCode);
+
+  room.winnerId = null;
+  room.winReason = null;
+
+  for (const id of room.playerOrder) {
+    const player = room.players[id];
+    if (player) {
+      player.connected = true;
+      player.eliminated = false;
+      player.hand = [];
+    }
+  }
+
+  const dealResult = dealHands(room);
+  if (!dealResult.ok) {
+    return dealResult;
+  }
+
+  emitTurnEvent(roomCode, 'game_replayed', {});
+
+  postDealHook(roomCode);
+
+  if (room.gamePhase === 'finished') {
+    return { ok: true, room };
+  }
+
+  const tripleWinner = applyTriple7WinIfAny(roomCode);
+  if (tripleWinner) {
+    return { ok: true, room };
+  }
+
+  return startTurn(roomCode);
+}
+
+/**
+ * Starts a game: deal, check triple 7, then first turn.
+ */
+export function startGame(roomCode: string): { ok: boolean; error?: string; room?: RoomState } {
+  const room = getRoom(roomCode);
+  if (!room) {
+    return { ok: false, error: 'Salle introuvable.' };
+  }
+
+  // Any pending auto-start countdown is now moot — clear it to avoid a double start.
+  clearAutoStartTimers(room);
+
+  const dealResult = dealHands(room);
+  if (!dealResult.ok) {
+    return dealResult;
+  }
+
+  postDealHook(roomCode);
+
+  if (room.gamePhase === 'finished') {
+    return { ok: true, room };
+  }
+
+  const tripleWinner = applyTriple7WinIfAny(roomCode);
+  if (tripleWinner) {
+    return { ok: true, room };
+  }
+
+  return startTurn(roomCode);
+}

@@ -1,0 +1,195 @@
+/* ==========================================================================
+   SKINS — habillage par assets (plateau + dos et face des cartes)
+
+   Toutes les règles sont gardées par `[data-skin]` posé sur un ANCÊTRE (la
+   racine du jeu, ou une vignette d'aperçu). Sans cet attribut — c'est-à-dire
+   pour `skin = 'aucun'`, qui ne pose aucune variable — rien ici ne s'applique
+   et le rendu CSS d'origine de `styles.css` reste seul en piste.
+
+   Les variables `--skin-*` sont produites par `utils/skins.ts`. Chaque règle
+   utilise un repli `, none` / `, transparent` : si un fichier manque ou n'a pas
+   encore été livré, la couche du dessous réapparaît proprement au lieu de
+   laisser un aplat vide.
+   ========================================================================== */
+
+@layer components {
+  /* ── Dos de carte ──────────────────────────────────────────────────────── */
+
+  /*
+     L'image REMPLACE le lattice et le médaillon. Le liseré imprimé (la tranche
+     blanche) est conservé en `box-shadow` : c'est lui qui donne l'épaisseur de
+     carton, et un asset plat sans lui a l'air d'un autocollant.
+  */
+  [data-skin]:not([data-skin='aucun']) .card-back,
+  [data-skin]:not([data-skin='aucun']) .card__face--back {
+    background-color: #0b0d14;
+    background-image: var(--skin-card-back, none);
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: cover;
+  }
+
+  /* ── Face de carte ─────────────────────────────────────────────────────── */
+
+  /*
+     Le fond de la face passe SOUS les pips : `Card.tsx` dessine les enseignes
+     et les index par-dessus, en SVG. On garde donc le papier en repli et on
+     superpose l'asset, sans jamais toucher à la couleur d'encre (`color`), qui
+     porte le rouge/noir des enseignes.
+  */
+  [data-skin]:not([data-skin='aucun']) .card__face--front {
+    background-image: var(--skin-card-face, none);
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: cover;
+  }
+
+  /* ── Plateau ───────────────────────────────────────────────────────────── */
+
+  /*
+     Le drap de feutre garde sa forme (bords arrondis, ombres portées internes) :
+     seule la matière change. Le grain et le tissage (`::before` / `::after`)
+     sont neutralisés, sinon ils bavent sur une texture qui a déjà la sienne.
+  */
+  [data-skin]:not([data-skin='aucun']) .felt__surface,
+  [data-skin]:not([data-skin='aucun']) .table-surface {
+    background-image: var(--skin-table, none);
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: cover;
+  }
+
+  [data-skin]:not([data-skin='aucun']) .felt__surface::before,
+  [data-skin]:not([data-skin='aucun']) .table-surface::before,
+  [data-skin]:not([data-skin='aucun']) .felt__surface::after,
+  [data-skin]:not([data-skin='aucun']) .table-surface::after {
+    opacity: 0;
+  }
+
+  /* ── Galerie de skins ──────────────────────────────────────────────────── */
+
+  .skin-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+    gap: 0.75rem;
+  }
+
+  .skin-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.6rem;
+    border-radius: 0.9rem;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.03);
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 160ms ease, transform 160ms ease;
+  }
+
+  .skin-card:hover:not([aria-disabled='true']) {
+    transform: translateY(-2px);
+    border-color: color-mix(in oklab, var(--skin-accent, #22d3ee) 60%, transparent);
+  }
+
+  .skin-card[aria-pressed='true'] {
+    border-color: var(--skin-accent, #22d3ee);
+    box-shadow: 0 0 0 1px var(--skin-accent, #22d3ee), 0 0 22px -6px var(--skin-accent, #22d3ee);
+  }
+
+  /* Verrouillé : lisible mais clairement hors de portée. */
+  .skin-card[aria-disabled='true'] {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /*
+     L'aperçu utilise les MÊMES variables que la table : il ne peut pas mentir
+     sur ce que le joueur obtiendra. Le dos est posé en médaillon par-dessus le
+     plateau, comme une carte déposée au centre.
+  */
+  .skin-preview {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    border-radius: 0.6rem;
+    overflow: hidden;
+    background-color: #0e1116;
+    background-image: var(--skin-table, none);
+    background-size: cover;
+    background-position: center;
+  }
+
+  .skin-preview::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 30%;
+    aspect-ratio: 630 / 880;
+    transform: translate(-50%, -50%) rotate(-7deg);
+    border-radius: 0.28rem;
+    background-color: #0b0d14;
+    background-image: var(--skin-card-back, none);
+    background-size: cover;
+    background-position: center;
+    box-shadow: 0 0 0 1.5px #f4f6fa inset, 0 6px 14px -4px rgba(0, 0, 0, 0.8);
+  }
+
+  /* Aperçu de « sans skin » : pas d'image, on montre le feutre par défaut. */
+  .skin-preview[data-empty='true'] {
+    background-image: radial-gradient(120% 95% at 50% 22%, #2a7a52 0%, #175c3c 40%, #0c3925 100%);
+  }
+
+  .skin-preview[data-empty='true']::after {
+    background-image:
+      repeating-linear-gradient(45deg, rgba(34, 211, 238, 0.25) 0 1.5px, transparent 1.5px 9px),
+      linear-gradient(160deg, #141a2e 0%, #090d18 100%);
+  }
+
+  .skin-card__label {
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+
+  .skin-card__hint {
+    font-size: 0.75rem;
+    opacity: 0.65;
+    line-height: 1.3;
+  }
+
+  .skin-card__lock {
+    font-size: 0.72rem;
+    opacity: 0.8;
+  }
+
+  /* Bandeau « assets provisoires » — disparaît dès `placeholder: false`. */
+  .skin-placeholder-note {
+    display: flex;
+    gap: 0.5rem;
+    align-items: flex-start;
+    margin-bottom: 0.75rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 0.7rem;
+    border: 1px dashed rgba(251, 191, 36, 0.5);
+    background: rgba(251, 191, 36, 0.07);
+    color: #fde68a;
+    font-size: 0.78rem;
+    line-height: 1.4;
+  }
+
+  .skin-card__badge {
+    position: absolute;
+    top: 0.85rem;
+    right: 0.85rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.35rem;
+    background: rgba(251, 191, 36, 0.9);
+    color: #1a1205;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+}

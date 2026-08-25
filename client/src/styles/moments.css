@@ -1,0 +1,738 @@
+/* ============================================================================
+   LA MAPPE — Lot I : intro de partie + moments spéciaux
+   Feuille dédiée à MatchIntro.tsx et SpecialMoment.tsx.
+
+   PILOTAGE DES DURÉES — deux sources, volontairement redondantes :
+     • les variables `--intro-*` / `--moment-*` posées EN STYLE INLINE par les
+       composants : calculées à partir de `paceMult`, elles font autorité car
+       elles sont synchronisées au minuteur JS qui finit par appeler `onDone` ;
+     • les valeurs de REPLI définies ici, dérivées de `--card-speed` : elles
+       gardent la feuille cohérente si un jour un élément est rendu sans style
+       inline (et servent de documentation des durées nominales).
+
+   Aucun de ces deux composants ne doit passer AU-DESSUS de `.FxLayer`
+   (canvas de particules, z-index 80) : confettis et étincelles doivent
+   retomber DEVANT la mise en scène. D'où les z-index 74 et 78.
+   ========================================================================== */
+
+/* ==========================================================================
+   0. SOCLE COMMUN
+   ========================================================================== */
+
+.match-intro,
+.special-moment {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: calc(1rem + var(--sat)) calc(1rem + var(--sar)) calc(1rem + var(--sab))
+    calc(1rem + var(--sal));
+  overflow: hidden;
+  color: #fff;
+  pointer-events: none; /* purement décoratif : jamais un clic intercepté */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.moment-veil {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      70% 55% at 50% 46%,
+      color-mix(in srgb, var(--felt-base, #175c3c) 32%, transparent) 0%,
+      transparent 68%
+    ),
+    radial-gradient(120% 100% at 50% 50%, rgba(6, 9, 14, 0.82) 0%, rgba(2, 3, 6, 0.96) 78%);
+  backdrop-filter: blur(7px) saturate(115%);
+  -webkit-backdrop-filter: blur(7px) saturate(115%);
+}
+
+/* Halo de table qui « se dévoile » derrière la scène. */
+.moment-halo {
+  position: absolute;
+  left: 50%;
+  top: 47%;
+  width: min(160vmin, 1200px);
+  aspect-ratio: 1.7 / 1;
+  translate: -50% -50%;
+  border-radius: 46% / 38%;
+  background:
+    radial-gradient(
+      60% 60% at 50% 50%,
+      color-mix(in srgb, var(--felt-light, #2a7a52) 55%, transparent) 0%,
+      transparent 70%
+    );
+  box-shadow: 0 0 160px 40px var(--table-glow, rgba(34, 211, 238, 0.13));
+  opacity: 0;
+}
+
+/* ==========================================================================
+   1. INTRO DE PARTIE — MatchIntro.tsx
+   ========================================================================== */
+
+.match-intro {
+  z-index: 74;
+  /* Replis : mêmes valeurs nominales que le plan JS, exprimées en --card-speed. */
+  --intro-in-ms: calc(320ms * var(--card-speed));
+  --intro-out-ms: calc(380ms * var(--card-speed));
+  --intro-out-delay: 0ms;
+  --intro-roster-ms: calc(520ms * var(--card-speed));
+  --intro-title-ms: calc(760ms * var(--card-speed));
+  --intro-digit-ms: calc(540ms * var(--card-speed));
+  --intro-sweep-ms: calc(380ms * var(--card-speed));
+  --intro-sweep-delay: 0ms;
+  animation:
+    moment-veil-in var(--intro-in-ms) ease-out both,
+    moment-veil-out var(--intro-out-ms) ease-in var(--intro-out-delay) both;
+}
+
+.match-intro .moment-halo {
+  animation: intro-halo calc(var(--intro-in-ms) * 2.6) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.intro-stage {
+  position: relative;
+  width: min(100%, 62rem);
+  height: min(78vh, 34rem);
+}
+
+/* — Les joueurs entrent en scène depuis leur bord de table — */
+.intro-player {
+  position: absolute;
+  translate: -50% -50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 8.5rem;
+  animation: intro-player-in var(--intro-roster-ms) cubic-bezier(0.2, 0.9, 0.25, 1) both;
+  animation-delay: var(--intro-delay, 0ms);
+}
+
+.intro-player__disc {
+  display: grid;
+  place-items: center;
+  width: clamp(2.9rem, 7.2vmin, 3.9rem);
+  height: clamp(2.9rem, 7.2vmin, 3.9rem);
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: clamp(0.95rem, 2.4vmin, 1.3rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #f2f7ff;
+  background: linear-gradient(150deg, rgba(34, 211, 238, 0.3), rgba(168, 85, 247, 0.3));
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    0 0 0 4px rgba(255, 255, 255, 0.05),
+    0 12px 30px -12px rgba(0, 0, 0, 0.9),
+    0 0 26px -6px rgba(34, 211, 238, 0.55);
+}
+
+.intro-player[data-self='true'] .intro-player__disc {
+  background: linear-gradient(150deg, rgba(251, 191, 36, 0.42), rgba(168, 85, 247, 0.38));
+  border-color: rgba(251, 191, 36, 0.75);
+  box-shadow:
+    0 0 0 4px rgba(251, 191, 36, 0.12),
+    0 12px 30px -12px rgba(0, 0, 0, 0.9),
+    0 0 32px -4px rgba(251, 191, 36, 0.6);
+}
+
+.intro-player[data-bot='true'] .intro-player__disc {
+  background: linear-gradient(150deg, rgba(148, 163, 184, 0.28), rgba(100, 116, 139, 0.26));
+  border-color: rgba(226, 232, 240, 0.35);
+  box-shadow:
+    0 12px 30px -14px rgba(0, 0, 0, 0.9),
+    0 0 18px -8px rgba(226, 232, 240, 0.4);
+}
+
+.intro-player__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(0.72rem, 1.9vmin, 0.9rem);
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+}
+
+.intro-player__tag {
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.56rem;
+  letter-spacing: 0.18em;
+  color: rgba(226, 232, 240, 0.7);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* — Titre central — */
+.intro-title {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  text-align: center;
+  animation: intro-title var(--intro-title-ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--intro-delay, 0ms);
+}
+
+.intro-title__main {
+  font-family: var(--font-display);
+  font-size: clamp(2.6rem, 12vmin, 5.6rem);
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: 0.06em;
+  background: linear-gradient(180deg, #fff 0%, #fbbf24 55%, #a855f7 130%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 26px rgba(251, 191, 36, 0.4));
+}
+
+.intro-title__sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.28rem 0.85rem;
+  border-radius: 999px;
+  font-size: clamp(0.62rem, 1.7vmin, 0.75rem);
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+/* — Décompte 3 · 2 · 1 — */
+.intro-count {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+}
+
+.intro-count__digit {
+  grid-area: 1 / 1;
+  font-family: var(--font-display);
+  font-size: clamp(5rem, 26vmin, 12rem);
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  text-shadow:
+    0 0 40px rgba(34, 211, 238, 0.55),
+    0 0 90px rgba(168, 85, 247, 0.45);
+  animation: intro-digit var(--intro-digit-ms) cubic-bezier(0.2, 0.9, 0.25, 1) both;
+  animation-delay: var(--intro-delay, 0ms);
+}
+
+/* Anneau qui se referme autour du chiffre. */
+.intro-count__ring {
+  grid-area: 1 / 1;
+  width: clamp(7rem, 34vmin, 15rem);
+  height: clamp(7rem, 34vmin, 15rem);
+  border-radius: 999px;
+  border: 2px solid rgba(34, 211, 238, 0.55);
+  animation: intro-ring var(--intro-digit-ms) ease-out both;
+  animation-delay: var(--intro-delay, 0ms);
+}
+
+/* — Balayage lumineux de sortie — */
+.intro-sweep {
+  position: absolute;
+  inset: -25% -70%;
+  background: linear-gradient(
+    104deg,
+    transparent 40%,
+    rgba(255, 255, 255, 0.9) 50%,
+    transparent 60%
+  );
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: intro-sweep var(--intro-sweep-ms) cubic-bezier(0.4, 0, 0.2, 1) both;
+  animation-delay: var(--intro-sweep-delay, 0ms);
+}
+
+/* — Version « animations réduites » : un titre, rien de plus — */
+.match-intro--reduced .intro-title {
+  position: static;
+  translate: none;
+  animation: none;
+}
+
+/* ==========================================================================
+   2. MOMENTS SPÉCIAUX — SpecialMoment.tsx
+   ========================================================================== */
+
+.special-moment {
+  z-index: 78;
+  --moment-in-ms: calc(300ms * var(--card-speed));
+  --moment-out-ms: calc(420ms * var(--card-speed));
+  --moment-out-delay: 0ms;
+  --moment-rise-ms: calc(520ms * var(--card-speed));
+  --moment-spin-ms: calc(560ms * var(--card-speed));
+  --moment-spin-delay: 0ms;
+  --moment-title-ms: calc(620ms * var(--card-speed));
+  --moment-title-delay: 0ms;
+  --moment-flash-ms: calc(520ms * var(--card-speed));
+  --moment-flash-delay: 0ms;
+  --moment-collapse-ms: calc(620ms * var(--card-speed));
+  animation:
+    moment-veil-in var(--moment-in-ms) ease-out both,
+    moment-veil-out var(--moment-out-ms) ease-in var(--moment-out-delay) both;
+}
+
+.moment-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.9rem, 2.6vmin, 1.6rem);
+  width: min(100%, 40rem);
+  text-align: center;
+}
+
+/* Flash d'écran — réservé au Triple 7. */
+.moment-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(60% 50% at 50% 48%, rgba(255, 244, 214, 0.95), rgba(251, 191, 36, 0));
+  opacity: 0;
+  animation: moment-flash var(--moment-flash-ms) ease-out both;
+  animation-delay: var(--moment-flash-delay, 0ms);
+}
+
+/* — Éventail de cartes — */
+.moment-fan {
+  --fan-w: var(--cw-lg);
+  position: relative;
+  width: 100%;
+  height: calc(var(--cw-lg) * var(--card-ratio) * 1.16);
+}
+
+.moment-fan__slot {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: var(--fan-w);
+  transform: translateX(-50%) translateX(calc(var(--fan-i, 0) * var(--fan-w) * 0.68))
+    translateY(var(--fan-lift, 0px)) rotate(var(--fan-rot, 0deg));
+  transform-origin: 50% 125%;
+}
+
+/* Couche 2 : mise en scène propre au moment (rotation Triple 7, effondrement). */
+.moment-fan__act {
+  display: block;
+}
+
+/* Couche 3 : entrée de la carte — jamais mélangée aux deux autres transforms. */
+.moment-fan__rise {
+  display: block;
+  animation: moment-rise var(--moment-rise-ms) cubic-bezier(0.2, 0.9, 0.25, 1) both;
+  animation-delay: var(--moment-delay, 0ms);
+}
+
+.moment-fan[data-kind='triple7'] .moment-fan__act {
+  animation: moment-777 var(--moment-spin-ms) cubic-bezier(0.34, 1.28, 0.5, 1) both;
+  animation-delay: var(--moment-spin-delay, 0ms);
+}
+
+.moment-fan[data-kind='triple7'] .moment-fan__rise {
+  filter: drop-shadow(0 0 22px rgba(251, 191, 36, 0.55));
+}
+
+.moment-fan[data-collapsed='true'] .moment-fan__act {
+  animation: moment-collapse var(--moment-collapse-ms) cubic-bezier(0.45, 0, 0.75, 0.35) both;
+}
+
+/* — Titres — */
+.moment-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(2.2rem, 10vmin, 4.6rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.05em;
+  background: linear-gradient(180deg, #fff8e1 0%, #fbbf24 58%, #f97316 120%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 30px rgba(251, 191, 36, 0.55));
+  animation: moment-title var(--moment-title-ms) cubic-bezier(0.2, 0.9, 0.25, 1) both;
+  animation-delay: var(--moment-title-delay, 0ms);
+}
+
+.moment-subtitle {
+  margin: 0;
+  font-size: clamp(0.85rem, 2.4vmin, 1.05rem);
+  color: rgba(255, 255, 255, 0.82);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.8);
+  animation: moment-fade var(--moment-title-ms) ease-out both;
+  animation-delay: var(--moment-sub-delay, 0ms);
+}
+
+.moment-subtitle strong {
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+/* — Compteur de somme — */
+.moment-count {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.6rem;
+  font-family: var(--font-display);
+  line-height: 1;
+}
+
+.moment-count__value {
+  display: inline-block;
+  min-width: 2.2ch;
+  font-size: clamp(3.4rem, 17vmin, 7.5rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  text-shadow: 0 0 38px rgba(34, 211, 238, 0.4);
+  animation: moment-tick calc(260ms * var(--card-speed)) cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.moment-count__limit {
+  font-size: clamp(1rem, 4vmin, 1.6rem);
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.moment-count[data-state='ok'] .moment-count__value {
+  color: #bbf7d0;
+  text-shadow:
+    0 0 34px rgba(163, 230, 53, 0.75),
+    0 0 90px rgba(163, 230, 53, 0.35);
+}
+
+.moment-count[data-state='ko'] .moment-count__value {
+  color: #fecdd3;
+  text-shadow:
+    0 0 34px rgba(251, 113, 133, 0.8),
+    0 0 90px rgba(251, 113, 133, 0.4);
+}
+
+/* — Verdict — */
+.moment-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 1.2rem;
+  border-radius: 999px;
+  font-size: clamp(0.78rem, 2.4vmin, 1rem);
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  animation: moment-verdict calc(460ms * var(--card-speed)) cubic-bezier(0.2, 1.2, 0.4, 1) both;
+}
+
+.moment-verdict[data-tone='ok'] {
+  color: #ecfccb;
+  background: rgba(163, 230, 53, 0.16);
+  border: 1px solid rgba(163, 230, 53, 0.55);
+  box-shadow: 0 0 40px -8px rgba(163, 230, 53, 0.6);
+}
+
+.moment-verdict[data-tone='ko'] {
+  color: #ffe4e6;
+  background: rgba(251, 113, 133, 0.16);
+  border: 1px solid rgba(251, 113, 133, 0.6);
+  box-shadow: 0 0 40px -8px rgba(251, 113, 133, 0.65);
+}
+
+/* ==========================================================================
+   3. KEYFRAMES
+   ========================================================================== */
+
+@keyframes moment-veil-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes moment-veil-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes intro-halo {
+  0% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  55% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+}
+
+@keyframes intro-player-in {
+  0% {
+    opacity: 0;
+    transform: translate(var(--from-x, 0px), var(--from-y, 0px)) scale(0.72);
+    filter: blur(4px);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes intro-title {
+  0% {
+    opacity: 0;
+    transform: scale(1.35);
+    filter: blur(10px);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1);
+    filter: none;
+  }
+  72% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.88);
+    filter: blur(6px);
+  }
+}
+
+@keyframes intro-digit {
+  0% {
+    opacity: 0;
+    transform: scale(1.75);
+    filter: blur(8px);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1);
+    filter: none;
+  }
+  62% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+@keyframes intro-ring {
+  0% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+}
+
+@keyframes intro-sweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-60%);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(60%);
+  }
+}
+
+@keyframes moment-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(52px) scale(0.8);
+    filter: blur(3px);
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes moment-777 {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  40% {
+    transform: rotate(-7deg) scale(1.14);
+  }
+  70% {
+    transform: rotate(4deg) scale(1.08);
+  }
+  100% {
+    transform: rotate(0deg) scale(1.08);
+  }
+}
+
+@keyframes moment-collapse {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(96px) rotate(calc(var(--fan-i, 0) * 24deg)) scale(0.86);
+  }
+}
+
+@keyframes moment-title {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+    filter: blur(10px);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.08);
+    filter: none;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes moment-fade {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes moment-tick {
+  0% {
+    transform: translateY(-14px) scale(1.24);
+    opacity: 0.35;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes moment-verdict {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes moment-flash {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ==========================================================================
+   4. INTENSITÉ « SOBRE » — la table reste lisible, simplement calme.
+      (Les particules sont déjà coupées par `fxMult === 0` côté moteur.)
+   ========================================================================== */
+
+html[data-intensity='sober'] .moment-flash,
+html[data-intensity='sober'] .intro-sweep {
+  display: none;
+}
+
+html[data-intensity='sober'] .intro-title__main,
+html[data-intensity='sober'] .moment-title {
+  filter: none;
+}
+
+html[data-intensity='sober'] .moment-fan[data-kind='triple7'] .moment-fan__rise {
+  filter: none;
+}
+
+/* ==========================================================================
+   5. prefers-reduced-motion — dégradation propre.
+      Les composants basculent DÉJÀ sur une version courte (paceMult === 0) et
+      appellent `onDone` ; on neutralise ici ce qui pourrait encore bouger.
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .match-intro,
+  .special-moment,
+  .match-intro *,
+  .special-moment * {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .moment-veil {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .moment-halo,
+  .intro-sweep,
+  .moment-flash {
+    display: none;
+  }
+
+  .intro-player,
+  .intro-title,
+  .intro-count__digit,
+  .moment-fan__rise,
+  .moment-title,
+  .moment-subtitle,
+  .moment-verdict {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
