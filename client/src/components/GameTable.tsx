@@ -67,6 +67,12 @@ export interface GameTableProps {
   reconnectingPlayers?: Record<string, number>;
   /** Variation de trophées de la partie qui vient de finir, ou null. */
   trophyAward?: TrophyAward | null;
+  /** `false` quand NOTRE socket est tombé. */
+  connected?: boolean;
+  /** Instant (horloge client) de notre coupure, sinon null. */
+  disconnectedAt?: number | null;
+  /** Durée de la fenêtre de grâce, en ms. */
+  graceMs?: number;
 }
 
 type PanelId = 'none' | 'log' | 'rules' | 'settings';
@@ -92,6 +98,9 @@ export function GameTable({
   onJoinNextMatch,
   reconnectingPlayers = {},
   trophyAward = null,
+  connected = true,
+  disconnectedAt = null,
+  graceMs = 40_000,
 }: GameTableProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelId>('none');
@@ -237,12 +246,24 @@ export function GameTable({
   // Un tic par seconde, UNIQUEMENT quand quelqu'un est en train de revenir :
   // hors de ce cas, aucun minuteur ne tourne.
   const [, forceTick] = useState(0);
-  const hasReconnecting = reconnectingIds.length > 0;
+  const selfDropped = !connected && disconnectedAt !== null;
+  const needsTick = reconnectingIds.length > 0 || selfDropped;
   useEffect(() => {
-    if (!hasReconnecting) return undefined;
+    if (!needsTick) return undefined;
     const id = window.setInterval(() => forceTick((n) => n + 1), 1000);
     return () => window.clearInterval(id);
-  }, [hasReconnecting]);
+  }, [needsTick]);
+
+  /**
+   * Secondes restantes AVANT NOTRE forfait.
+   *
+   * Calculées localement : hors ligne, plus aucun événement serveur n'arrive,
+   * donc l'échéance ne peut venir que de l'instant de coupure + la durée de
+   * grâce annoncée. C'est une estimation — d'où l'arrondi prudent vers le bas.
+   */
+  const selfGraceLeft = selfDropped
+    ? Math.max(0, Math.floor((disconnectedAt + graceMs - Date.now()) / 1000))
+    : 0;
 
   /**
    * Le skin du joueur LOCAL habille toute sa table. Un skin est un confort
@@ -554,6 +575,32 @@ export function GameTable({
       />
       <RulesPanel open={panel === 'rules'} onClose={() => setPanel('none')} />
       <SettingsPanel open={panel === 'settings'} onClose={() => setPanel('none')} />
+
+      {/*
+        NOTRE connexion est tombée. Sans ce voile, le joueur voit une table
+        figée sans explication pendant que son délai de forfait s'écoule — le
+        pire moment possible pour ne rien dire. On annonce donc l'échéance ET
+        le fait que la reconnexion se fait toute seule.
+      */}
+      {selfDropped && (
+        <div className="reconnect-veil" role="alert">
+          <div className="reconnect-veil__panel">
+            <span className="reconnect-veil__spinner" aria-hidden />
+            <h2 className="reconnect-veil__title">Connexion perdue</h2>
+            <p className="reconnect-veil__body">
+              Reconnexion automatique en cours. Votre main et votre place vous attendent.
+            </p>
+            <p
+              className="reconnect-veil__count"
+              data-urgent={selfGraceLeft <= 10 ? 'true' : undefined}
+            >
+              {selfGraceLeft > 0
+                ? `${selfGraceLeft} s avant forfait`
+                : 'Délai dépassé — vérification…'}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* ── Coup spécial : Kora / Rafale / Carnage ───────────────────────── */}
       {showSpecialOverlay && specialMove && (

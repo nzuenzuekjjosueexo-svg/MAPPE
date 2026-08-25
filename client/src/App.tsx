@@ -205,6 +205,9 @@ export function App() {
         onJoinNextMatch={game.joinTournamentMatch}
         reconnectingPlayers={game.reconnectingPlayers}
         trophyAward={game.trophyAward}
+        connected={game.connected}
+        disconnectedAt={game.disconnectedAt}
+        graceMs={game.graceMs}
       />
     );
   }

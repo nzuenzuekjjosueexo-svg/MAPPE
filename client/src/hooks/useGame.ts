@@ -817,6 +817,19 @@ export interface GameState {
    * depuis le snapshot, qui fait autorité.
    */
   reconnectingPlayers: Record<string, number>;
+  /**
+   * Durée de la fenêtre de grâce annoncée par le serveur, en ms.
+   *
+   * Indispensable pour NOTRE PROPRE coupure : hors ligne, on ne reçoit plus
+   * rien, donc on ne peut pas connaître son échéance autrement qu'en la
+   * calculant localement à partir de cette durée.
+   */
+  graceMs: number;
+  /**
+   * Instant (horloge client) où NOTRE socket a lâché en pleine partie, sinon
+   * null. Pilote le compte à rebours « avant forfait » affiché à la table.
+   */
+  disconnectedAt: number | null;
 
   // ── Cosmétiques ──────────────────────────────────────────────────────────
   cosmetics: CosmeticCatalogueAck | null;
@@ -857,6 +870,8 @@ const initialState: GameState = {
   rankLadder: [],
   trophyAward: null,
   reconnectingPlayers: {},
+  graceMs: 40_000,
+  disconnectedAt: null,
   cosmetics: null,
 };
 
@@ -1237,12 +1252,50 @@ export function useGame() {
         wasDisconnected = false;
         hardResync('reconnect');
       }
-      applyState((s) => ({ ...s, connected: true, error: null, reconnecting: false }));
+      applyState((s) => ({
+        ...s,
+        connected: true,
+        error: null,
+        reconnecting: false,
+        disconnectedAt: null,
+      }));
+
+      /*
+        On croyait être à table : le serveur a-t-il toujours cette partie ?
+
+        Il envoie `game_state_sync` de lui-même quand il nous rattache — mais il
+        n'envoie RIEN quand la salle a disparu (redémarrage serveur, salle
+        détruite, forfait consommé). Sans cette question explicite, le client
+        resterait indéfiniment sur une table fantôme, à cliquer dans le vide.
+        `rejoin_game` est idempotent : le poser à chaque reconnexion ne coûte
+        qu'un aller-retour et tranche le cas dans les deux sens.
+      */
+      if (stateRef.current.room !== null) {
+        socket.emit('rejoin_game', {}, (res: RejoinGameAck | undefined) => {
+          if (res?.ok && res.active) return; // le sync fait le reste
+          roomRef.current = null;
+          roomCodeRef.current = null;
+          playerOrderRef.current = [];
+          appViewRef.current = 'home';
+          resetTable();
+          applyState((cur) => ({
+            ...resetToLobbyState(cur),
+            statusMessage: 'La partie précédente n’existe plus.',
+          }));
+        });
+      }
     });
 
     socket.on('disconnect', () => {
       wasDisconnected = true;
-      applyState((s) => ({ ...s, connected: false, reconnecting: s.room !== null }));
+      applyState((s) => ({
+        ...s,
+        connected: false,
+        reconnecting: s.room !== null,
+        // Horodaté UNIQUEMENT en pleine partie : hors table, aucun forfait ne
+        // court, et afficher un compte à rebours n'aurait aucun sens.
+        disconnectedAt: s.room !== null && s.room.gamePhase === 'playing' ? Date.now() : null,
+      }));
     });
 
     socket.on('authenticated', (payload: AuthenticatedEvent) => {
@@ -1626,7 +1679,11 @@ export function useGame() {
     socket.on('player_disconnected', (payload: PlayerDisconnectedEvent) => {
       applyState((s) =>
         withEvent(
-          { ...s, statusMessage: `${payload.name} s’est déconnecté — reconnexion possible` },
+          {
+            ...s,
+            graceMs: payload.graceMs || s.graceMs,
+            statusMessage: `${payload.name} s’est déconnecté — reconnexion possible`,
+          },
           'player_disconnected',
           payload,
         ),
@@ -1689,6 +1746,8 @@ export function useGame() {
             roomCode: room?.code ?? s.roomCode,
             appView: nextView,
             reconnecting: false,
+            disconnectedAt: null,
+            graceMs: payload.graceMs || s.graceMs,
             clockOffsetMs: clockOffsetRef.current,
             timerEndsAt: endsAt,
             timerRemainingMs: endsAt != null ? Math.max(0, endsAt - Date.now()) : null,

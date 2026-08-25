@@ -48,6 +48,16 @@
     --sm-title: clamp(2.6rem, 14vw, 8rem);
   }
 
+  /*
+     La secousse porte sur le PANNEAU, jamais sur le voile : faire trembler un
+     fond plein donne le mal de mer, faire trembler le titre donne de l'impact.
+     Amplitude volontairement faible (6 px) et brève — au-delà, c'est illisible.
+  */
+  .special-move[data-kind='carnage'] .special-move__panel {
+    animation: special-move-shake 520ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    animation-delay: 180ms;
+  }
+
   .special-move__veil {
     position: absolute;
     inset: 0;
@@ -228,6 +238,76 @@
     white-space: nowrap;
   }
 
+  /* ── Voile « connexion perdue » (notre propre coupure) ───────────────────── */
+
+  .reconnect-veil {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: grid;
+    place-items: center;
+    background: rgba(3, 5, 10, 0.82);
+    backdrop-filter: blur(3px);
+    /* Non cliquable : la partie continue côté serveur, rien à faire d'ici. */
+    pointer-events: none;
+  }
+
+  .reconnect-veil__panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: min(100%, 24rem);
+    padding: 1.5rem;
+    text-align: center;
+  }
+
+  .reconnect-veil__spinner {
+    width: 2.2rem;
+    height: 2.2rem;
+    margin-bottom: 0.3rem;
+    border-radius: 999px;
+    border: 3px solid rgba(251, 191, 36, 0.25);
+    border-top-color: #fbbf24;
+    animation: reconnect-spin 900ms linear infinite;
+  }
+
+  .reconnect-veil__title {
+    font-family: var(--font-display, Georgia, serif);
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: #fde68a;
+  }
+
+  .reconnect-veil__body {
+    font-size: 0.85rem;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.6);
+  }
+
+  .reconnect-veil__count {
+    margin-top: 0.4rem;
+    padding: 0.3rem 0.8rem;
+    border-radius: 999px;
+    border: 1px solid rgba(251, 191, 36, 0.45);
+    background: rgba(251, 191, 36, 0.12);
+    color: #fde68a;
+    font-size: 0.82rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /*
+     Dix dernières secondes : on change de COULEUR, pas de taille. Un texte qui
+     grossit sous un compte à rebours saute d'une frame à l'autre et devient
+     plus dur à lire au moment où il compte le plus.
+  */
+  .reconnect-veil__count[data-urgent='true'] {
+    border-color: rgba(251, 113, 133, 0.55);
+    background: rgba(251, 113, 133, 0.15);
+    color: #fecdd3;
+  }
+
   .reconnect-pill__dot {
     width: 0.4rem;
     height: 0.4rem;
@@ -295,6 +375,34 @@
   }
 }
 
+@keyframes special-move-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  12% {
+    transform: translate3d(-6px, 2px, 0);
+  }
+  28% {
+    transform: translate3d(5px, -3px, 0);
+  }
+  46% {
+    transform: translate3d(-4px, -2px, 0);
+  }
+  64% {
+    transform: translate3d(3px, 3px, 0);
+  }
+  82% {
+    transform: translate3d(-2px, -1px, 0);
+  }
+}
+
+@keyframes reconnect-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @keyframes reconnect-blink {
   0%,
   50% {
@@ -319,6 +427,8 @@
   .special-move__author,
   .special-move__hint,
   .special-move__stakes,
+  .special-move[data-kind='carnage'] .special-move__panel,
+  .reconnect-veil__spinner,
   .reconnect-pill__dot {
     animation: none !important;
     opacity: 1;

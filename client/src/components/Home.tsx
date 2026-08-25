@@ -324,7 +324,7 @@ export function Home({
               </div>
               <p className="text-xs text-white/45 leading-relaxed">
                 {visibility === 'private'
-                  ? 'Salon privé : partagez le code à 4 lettres pour inviter vos amis.'
+                  ? 'Salon privé : partagez le code du salon pour inviter vos amis.'
                   : 'Salon public : visible dans la partie rapide, démarrage automatique.'}
               </p>
               <button
@@ -418,7 +418,7 @@ export function Home({
         <p className="mt-6 text-center text-xs text-white/35 leading-relaxed">
           2 à 4 joueurs par salon. « Partie rapide » vous place avec d'autres joueurs en ligne ;
           « Jouer contre le robot » pour vous entraîner en solo ; sinon créez un salon privé et
-          partagez le code à 4 lettres.
+          partagez son code.
         </p>
       </div>
     </div>
