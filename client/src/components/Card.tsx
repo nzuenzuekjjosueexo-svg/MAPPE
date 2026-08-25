@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import type {
   AnimationEvent as ReactAnimationEvent,
   CSSProperties,
@@ -9,6 +9,7 @@ import type {
 import type { Card as CardType, Rank, Suit } from '../types';
 import { SUIT_LABELS } from '../utils/cards';
 import { PIP_LAYOUT, SUIT_PATHS, cardJitter, pipTransform } from '../utils/pips';
+import { SkinContext, cardFaceUrl } from '../utils/skins';
 
 /* ==========================================================================
    Carte réaliste — quatre couches de transform, jamais mélangées :
@@ -228,10 +229,25 @@ export function Card({
   const isDimmed = dimmed ?? disabled;
   const jitter = useMemo(() => cardJitter(card?.id ?? ''), [card?.id]);
 
+  /**
+   * Face illustrée du skin équipé, s'il en fournit une pour CETTE carte.
+   *
+   * Elle est posée en variable CSS et peinte par `.card__face--front::after`
+   * (voir `styles/skins.css`), donc PAR-DESSUS les enseignes SVG. Si le fichier
+   * manque ou renvoie 404, rien n'est peint et les enseignes réapparaissent
+   * intactes : un asset absent dégrade, il ne casse pas.
+   */
+  const skinId = useContext(SkinContext);
+  const faceImage = useMemo(
+    () => (card ? cardFaceUrl(skinId, card.id) : null),
+    [skinId, card],
+  );
+
   const slotStyle = useMemo(() => {
     const s: Record<string, string | number | undefined> = {
       '--land-rot': `${jitter.rot}deg`,
     };
+    if (faceImage) s['--card-face-image'] = `url("${faceImage}")`;
     if (placement) {
       s['--tx'] = `${placement.x}px`;
       s['--ty'] = `${placement.y}px`;
@@ -257,7 +273,7 @@ export function Card({
       s['--from-rot'] = `${motionFrom.rotate ?? 0}deg`;
     }
     return { ...s, ...style } as CSSProperties;
-  }, [jitter.rot, placement, motionDelayMs, collectTo, motionFrom, style]);
+  }, [jitter.rot, faceImage, placement, motionDelayMs, collectTo, motionFrom, style]);
 
   const label = ariaLabel ?? cardLabel(card, faceDown && !flipping);
 

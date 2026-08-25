@@ -1,20 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Placeholder PLATEAU blueprint">
-  <title>PLACEHOLDER — blueprint — PLATEAU</title>
-  <rect width="1600" height="1000" fill="#f4f6f8"/>
-  <g stroke="#8fa3b8" stroke-width="1" opacity=".35">
-    <line x1="0" y1="0" x2="0" y2="1000"/><line x1="64" y1="0" x2="64" y2="1000"/><line x1="128" y1="0" x2="128" y2="1000"/><line x1="192" y1="0" x2="192" y2="1000"/><line x1="256" y1="0" x2="256" y2="1000"/><line x1="320" y1="0" x2="320" y2="1000"/><line x1="384" y1="0" x2="384" y2="1000"/><line x1="448" y1="0" x2="448" y2="1000"/><line x1="512" y1="0" x2="512" y2="1000"/><line x1="576" y1="0" x2="576" y2="1000"/><line x1="640" y1="0" x2="640" y2="1000"/><line x1="704" y1="0" x2="704" y2="1000"/><line x1="768" y1="0" x2="768" y2="1000"/><line x1="832" y1="0" x2="832" y2="1000"/><line x1="896" y1="0" x2="896" y2="1000"/><line x1="960" y1="0" x2="960" y2="1000"/><line x1="1024" y1="0" x2="1024" y2="1000"/><line x1="1088" y1="0" x2="1088" y2="1000"/><line x1="1152" y1="0" x2="1152" y2="1000"/><line x1="1216" y1="0" x2="1216" y2="1000"/><line x1="1280" y1="0" x2="1280" y2="1000"/><line x1="1344" y1="0" x2="1344" y2="1000"/><line x1="1408" y1="0" x2="1408" y2="1000"/><line x1="1472" y1="0" x2="1472" y2="1000"/><line x1="1536" y1="0" x2="1536" y2="1000"/>
-    <line x1="0" y1="0" x2="1600" y2="0"/><line x1="0" y1="64" x2="1600" y2="64"/><line x1="0" y1="128" x2="1600" y2="128"/><line x1="0" y1="192" x2="1600" y2="192"/><line x1="0" y1="256" x2="1600" y2="256"/><line x1="0" y1="320" x2="1600" y2="320"/><line x1="0" y1="384" x2="1600" y2="384"/><line x1="0" y1="448" x2="1600" y2="448"/><line x1="0" y1="512" x2="1600" y2="512"/><line x1="0" y1="576" x2="1600" y2="576"/><line x1="0" y1="640" x2="1600" y2="640"/><line x1="0" y1="704" x2="1600" y2="704"/><line x1="0" y1="768" x2="1600" y2="768"/><line x1="0" y1="832" x2="1600" y2="832"/><line x1="0" y1="896" x2="1600" y2="896"/><line x1="0" y1="960" x2="1600" y2="960"/>
-  </g>
-  <g fill="none" stroke="#8fa3b8" stroke-width="2" opacity=".85">
-    <circle cx="800.0" cy="440.0" r="260.0"/>
-    <circle cx="800.0" cy="440.0" r="161.2"/>
-    <rect x="618.0" y="258.0" width="364.0" height="364.0" transform="rotate(45 800.0 440.0)"/>
-    <line x1="475.0" y1="440.0" x2="1125.0" y2="440.0" stroke-dasharray="10 7"/>
-    <line x1="800.0" y1="115.0" x2="800.0" y2="765.0" stroke-dasharray="10 7"/>
-  </g>
-  <g font-family="monospace" text-anchor="middle" fill="#14161d" opacity=".5">
-    <text x="800.0" y="771.2" font-size="79.2" letter-spacing="14.08">PLACEHOLDER</text>
-    <text x="800.0" y="881.2" font-size="68.64">PLATEAU · BLUEPRINT</text>
-    <text x="800.0" y="973.6" font-size="54.56" opacity=".75">table.svg — 1600x1000</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Placeholder plateau blueprint">
+  <title>PLACEHOLDER — plateau blueprint</title>
+  <rect width="1600" height="1000" fill="#dfe5ea"/>
+  <g stroke="#8fa3b8" stroke-width="1" opacity=".45"><line x1="0" y1="0" x2="0" y2="1000"/><line x1="64" y1="0" x2="64" y2="1000"/><line x1="128" y1="0" x2="128" y2="1000"/><line x1="192" y1="0" x2="192" y2="1000"/><line x1="256" y1="0" x2="256" y2="1000"/><line x1="320" y1="0" x2="320" y2="1000"/><line x1="384" y1="0" x2="384" y2="1000"/><line x1="448" y1="0" x2="448" y2="1000"/><line x1="512" y1="0" x2="512" y2="1000"/><line x1="576" y1="0" x2="576" y2="1000"/><line x1="640" y1="0" x2="640" y2="1000"/><line x1="704" y1="0" x2="704" y2="1000"/><line x1="768" y1="0" x2="768" y2="1000"/><line x1="832" y1="0" x2="832" y2="1000"/><line x1="896" y1="0" x2="896" y2="1000"/><line x1="960" y1="0" x2="960" y2="1000"/><line x1="1024" y1="0" x2="1024" y2="1000"/><line x1="1088" y1="0" x2="1088" y2="1000"/><line x1="1152" y1="0" x2="1152" y2="1000"/><line x1="1216" y1="0" x2="1216" y2="1000"/><line x1="1280" y1="0" x2="1280" y2="1000"/><line x1="1344" y1="0" x2="1344" y2="1000"/><line x1="1408" y1="0" x2="1408" y2="1000"/><line x1="1472" y1="0" x2="1472" y2="1000"/><line x1="1536" y1="0" x2="1536" y2="1000"/><line x1="0" y1="0" x2="1600" y2="0"/><line x1="0" y1="64" x2="1600" y2="64"/><line x1="0" y1="128" x2="1600" y2="128"/><line x1="0" y1="192" x2="1600" y2="192"/><line x1="0" y1="256" x2="1600" y2="256"/><line x1="0" y1="320" x2="1600" y2="320"/><line x1="0" y1="384" x2="1600" y2="384"/><line x1="0" y1="448" x2="1600" y2="448"/><line x1="0" y1="512" x2="1600" y2="512"/><line x1="0" y1="576" x2="1600" y2="576"/><line x1="0" y1="640" x2="1600" y2="640"/><line x1="0" y1="704" x2="1600" y2="704"/><line x1="0" y1="768" x2="1600" y2="768"/><line x1="0" y1="832" x2="1600" y2="832"/><line x1="0" y1="896" x2="1600" y2="896"/><line x1="0" y1="960" x2="1600" y2="960"/></g>
+  <ellipse cx="800.0" cy="500.0" rx="608.0" ry="360.0" fill="none" stroke="#8fa3b8" stroke-width="3" stroke-dasharray="14 10"/>
+  <g font-family="monospace" text-anchor="middle" fill="#14161d" opacity=".5"><text x="800.0" y="892.0" font-size="57.6" letter-spacing="10.080000000000002">PLACEHOLDER</text><text x="800.0" y="974.8" font-size="44.64">PLATEAU · BLUEPRINT</text></g>
 </svg>

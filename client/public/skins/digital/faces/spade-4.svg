@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 880" width="630" height="880" role="img" aria-label="Placeholder spade 4 digital">
+  <title>PLACEHOLDER — spade 4 digital</title>
+  <rect width="630" height="880" rx="30" fill="#05060a"/>
+  <g><rect x="210.2" y="230.9" width="209.7" height="42.6" rx="8.2" fill="#0f2a33" opacity=".13"/><rect x="400.2" y="270.2" width="42.6" height="180.2" rx="8.2" fill="#22d3ee" opacity="1"/><rect x="400.2" y="512.6" width="42.6" height="180.2" rx="8.2" fill="#22d3ee" opacity="1"/><rect x="210.2" y="702.6" width="209.7" height="42.6" rx="8.2" fill="#0f2a33" opacity=".13"/><rect x="187.2" y="512.6" width="42.6" height="180.2" rx="8.2" fill="#0f2a33" opacity=".13"/><rect x="187.2" y="270.2" width="42.6" height="180.2" rx="8.2" fill="#22d3ee" opacity="1"/><rect x="210.2" y="466.7" width="209.7" height="42.6" rx="8.2" fill="#22d3ee" opacity="1"/></g>
+  <text x="315.0" y="686.4" text-anchor="middle" font-size="126.0" fill="#22d3ee" font-family="monospace">♠</text>
+  <text x="63.0" y="96.8" font-size="56.699999999999996" fill="#22d3ee" font-family="monospace">4</text>
+  <rect x="7" y="7" width="616" height="866" rx="26" fill="none" stroke="#22d3ee" stroke-width="3" opacity=".85"/>
+  <g font-family="monospace" text-anchor="middle" fill="#22d3ee" opacity=".45"><text x="315.0" y="837.475" font-size="22.68" letter-spacing="3.969">PLACEHOLDER</text><text x="315.0" y="870.0775" font-size="17.576999999999998">spade-4 · DIGITAL</text></g>
+</svg>

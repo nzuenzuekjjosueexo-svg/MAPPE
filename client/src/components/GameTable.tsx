@@ -25,7 +25,7 @@ import {
   type SeatAnchor,
 } from '../utils/seat';
 import { formatTrophyDelta, rankStyle } from '../utils/rank';
-import { skinProps } from '../utils/skins';
+import { SkinContext, resolveSkin, skinProps } from '../utils/skins';
 import { Card, CardBack } from './Card';
 import { SpecialMoveOverlay, SpecialMoveRecap } from './SpecialMoveOverlay';
 import { HandFan } from './HandFan';
@@ -279,6 +279,9 @@ export function GameTable({
   );
 
   return (
+    // Le contexte descend le skin jusqu'à chaque `Card`, qui résout elle-même
+    // sa face illustrée. Aucun appelant intermédiaire n'a à le transporter.
+    <SkinContext.Provider value={resolveSkin(mySkin).id}>
     <div className="game-root" data-table-theme={room.tableTheme} {...skinProps(mySkin)}>
       {showDeal && (
         <DealAnimation playerCount={room.playerOrder.length} onDone={handleDealDone} />
@@ -763,5 +766,6 @@ export function GameTable({
         </div>
       )}
     </div>
+    </SkinContext.Provider>
   );
 }

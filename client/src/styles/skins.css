@@ -32,16 +32,30 @@
   /* ── Face de carte ─────────────────────────────────────────────────────── */
 
   /*
-     Le fond de la face passe SOUS les pips : `Card.tsx` dessine les enseignes
-     et les index par-dessus, en SVG. On garde donc le papier en repli et on
-     superpose l'asset, sans jamais toucher à la couleur d'encre (`color`), qui
-     porte le rouge/noir des enseignes.
+     Face illustrée : UNE image par carte.
+
+     Elle est peinte par un `::after`, et non en `background-image`, pour une
+     raison précise : un fond passe SOUS le contenu, donc sous les enseignes SVG
+     que `Card.tsx` dessine — elles resteraient visibles par-dessus l'illustration.
+     `::after` est le dernier enfant généré : il peint AU-DESSUS et masque les
+     enseignes.
+
+     Corollaire heureux : si le fichier manque ou renvoie 404, `::after` ne peint
+     rien et les enseignes réapparaissent. Un asset absent dégrade proprement au
+     lieu de laisser une carte blanche.
+
+     La variable est posée par `Card.tsx` sur chaque carte ; elle n'est donc
+     définie que pour les skins qui habillent les faces.
   */
-  [data-skin]:not([data-skin='aucun']) .card__face--front {
-    background-image: var(--skin-card-face, none);
+  .card__face--front::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: var(--card-face-image, none);
     background-repeat: no-repeat;
     background-position: center;
     background-size: cover;
+    pointer-events: none;
   }
 
   /* ── Plateau ───────────────────────────────────────────────────────────── */

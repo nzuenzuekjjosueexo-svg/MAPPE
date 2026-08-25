@@ -13,17 +13,27 @@
  * skin suffit à tout retrouver, et un fichier manquant dégrade proprement vers
  * la couche CSS au lieu de laisser une carte vide.
  *
+ * ─── Une image PAR CARTE ─────────────────────────────────────────────────────
+ * Un skin fournit 30 fichiers dans `client/public/skins/<id>/` :
+ *
+ *   faces/<couleur>-<rang>.<ext>   28 faces, une par carte du paquet
+ *   back.<ext>                     le dos, commun à toutes
+ *   table.<ext>                    la surface du plateau
+ *
+ * Le nom d'une face est EXACTEMENT l'identifiant serveur de la carte
+ * (`cardId()` renvoie `${suit}-${rank}`, ex. `heart-7`). Aucune table de
+ * correspondance à maintenir : renommer une carte côté serveur renommerait
+ * mécaniquement son fichier.
+ *
  * ─── Substituer les vrais assets ─────────────────────────────────────────────
- * Les fichiers vivent dans `client/public/skins/<id>/` et sont servis en local
- * (`/skins/<id>/card-back.svg`). Pour livrer les visuels définitifs :
- *   1. déposer les fichiers sous le même nom de base ;
+ *   1. déposer les fichiers sous les mêmes noms ;
  *   2. si ce sont des PNG, changer `ext` ci-dessous ;
  *   3. passer `placeholder: false`.
  * AUCUNE autre ligne de code n'est à toucher — ni ici, ni dans les composants.
  * Voir `client/public/skins/README.md` pour les contraintes de cadrage.
  */
 
-import type { CSSProperties } from 'react';
+import { createContext, type CSSProperties } from 'react';
 
 /** Miroir exact de `SKINS` dans `server/src/types/game.ts`. */
 export const SKIN_IDS = [
@@ -38,8 +48,8 @@ export type SkinId = (typeof SKIN_IDS)[number];
 
 export const DEFAULT_SKIN_ID: SkinId = 'aucun';
 
-/** Les trois rôles d'image d'un skin. Le nom de base est figé, l'extension non. */
-export type SkinAssetRole = 'card-back' | 'card-face' | 'table';
+/** Images COMMUNES d'un skin (les faces, elles, sont indexées par carte). */
+export type SkinAssetRole = 'back' | 'table';
 
 export interface SkinDef {
   id: SkinId;
@@ -58,6 +68,14 @@ export interface SkinDef {
    * identique dans les deux cas.
    */
   placeholder: boolean;
+  /**
+   * Le skin fournit-il les 28 faces individuelles ?
+   *
+   * `false` laisse les enseignes dessinées en SVG par `Card.tsx` — c'est le
+   * repli, et c'est aussi ce qui se passe si un fichier manque : la carte reste
+   * lisible au lieu d'apparaître vide.
+   */
+  faces: boolean;
   /**
    * Clarté de la FACE de carte.
    *
@@ -82,6 +100,7 @@ export const SKINS: readonly SkinDef[] = [
     accent: '#22d3ee',
     ext: null,
     placeholder: false,
+    faces: false,
   },
   {
     id: 'blueprint',
@@ -91,6 +110,7 @@ export const SKINS: readonly SkinDef[] = [
     accent: '#5b7a99',
     ext: 'svg',
     placeholder: true,
+    faces: true,
   },
   {
     id: 'classique',
@@ -100,6 +120,7 @@ export const SKINS: readonly SkinDef[] = [
     accent: '#c1121f',
     ext: 'svg',
     placeholder: true,
+    faces: true,
   },
   {
     id: 'losange',
@@ -109,6 +130,7 @@ export const SKINS: readonly SkinDef[] = [
     accent: '#e02020',
     ext: 'svg',
     placeholder: true,
+    faces: true,
   },
   {
     id: 'digital',
@@ -119,6 +141,7 @@ export const SKINS: readonly SkinDef[] = [
     accent: '#22d3ee',
     ext: 'svg',
     placeholder: true,
+    faces: true,
   },
   {
     id: 'neon-cyberpunk',
@@ -129,6 +152,7 @@ export const SKINS: readonly SkinDef[] = [
     accent: '#f0abfc',
     ext: 'svg',
     placeholder: true,
+    faces: true,
   },
 ];
 
@@ -140,12 +164,34 @@ export function resolveSkin(id?: string | null): SkinDef {
   return BY_ID.get(id) ?? BY_ID.get(DEFAULT_SKIN_ID)!;
 }
 
-/** URL locale d'un asset de skin, ou `null` pour un skin sans asset. */
+/** URL locale d'un asset commun (dos, plateau), ou `null` pour un skin sans asset. */
 export function skinAssetUrl(id: string | null | undefined, role: SkinAssetRole): string | null {
   const skin = resolveSkin(id);
   if (!skin.ext) return null;
   return `/skins/${skin.id}/${role}.${skin.ext}`;
 }
+
+/**
+ * URL de la face d'UNE carte donnée, ou `null` si le skin n'habille pas les
+ * faces. `cardId` est l'identifiant serveur (`heart-7`, `club-3`…), qui sert
+ * directement de nom de fichier.
+ */
+export function cardFaceUrl(id: string | null | undefined, cardId: string): string | null {
+  const skin = resolveSkin(id);
+  if (!skin.ext || !skin.faces || !cardId) return null;
+  return `/skins/${skin.id}/faces/${cardId}.${skin.ext}`;
+}
+
+/**
+ * Contexte du skin ÉQUIPÉ.
+ *
+ * Pourquoi un contexte plutôt qu'une prop : `Card` est rendue depuis une
+ * douzaine d'endroits (éventail, pli, aperçus, animations). Faire descendre le
+ * skin en prop imposerait de modifier chacun d'eux et de le maintenir à chaque
+ * nouvel appel. Le contexte laisse `Card` se servir elle-même, sans toucher à
+ * aucun appelant.
+ */
+export const SkinContext = createContext<SkinId>(DEFAULT_SKIN_ID);
 
 /**
  * Variables CSS d'un skin, à poser en style inline.
@@ -159,8 +205,7 @@ export function skinStyle(id?: string | null): CSSProperties {
   const skin = resolveSkin(id);
   if (!skin.ext) return {};
   const vars: Record<string, string> = {
-    '--skin-card-back': `url("${skinAssetUrl(skin.id, 'card-back')}")`,
-    '--skin-card-face': `url("${skinAssetUrl(skin.id, 'card-face')}")`,
+    '--skin-card-back': `url("${skinAssetUrl(skin.id, 'back')}")`,
     '--skin-table': `url("${skinAssetUrl(skin.id, 'table')}")`,
     '--skin-accent': skin.accent,
   };
@@ -203,7 +248,10 @@ export function preloadSkin(id?: string | null): void {
   if (typeof window === 'undefined') return;
   const skin = resolveSkin(id);
   if (!skin.ext) return;
-  for (const role of ['card-back', 'card-face', 'table'] as const) {
+  // Dos et plateau seulement : ils sont visibles en permanence. Précharger les
+  // 28 faces saturerait la connexion d'un téléphone pour des cartes que le
+  // joueur ne verra peut-être jamais de la partie.
+  for (const role of ['back', 'table'] as const) {
     const url = skinAssetUrl(skin.id, role);
     if (url) new Image().src = url;
   }

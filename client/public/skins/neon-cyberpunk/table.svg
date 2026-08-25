@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Placeholder PLATEAU neon-cyberpunk">
-  <title>PLACEHOLDER — neon-cyberpunk — PLATEAU</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Placeholder plateau neon-cyberpunk">
+  <title>PLACEHOLDER — plateau neon-cyberpunk</title>
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#1a0b2e"/><stop offset="1" stop-color="#08040f"/>
@@ -11,9 +11,5 @@
   <rect width="1600" height="1000" rx="0" fill="url(#sky)"/>
   <circle cx="800.0" cy="420.0" r="200.0" fill="none" stroke="#f0abfc" stroke-width="3" opacity=".55"/>
   <g stroke="#67e8f9" stroke-width="2" opacity=".5"><line x1="-432" y1="420.0" x2="-6144" y2="1000"/><line x1="-256" y1="420.0" x2="-5152" y2="1000"/><line x1="-80" y1="420.0" x2="-4160" y2="1000"/><line x1="96" y1="420.0" x2="-3168" y2="1000"/><line x1="272" y1="420.0" x2="-2176" y2="1000"/><line x1="448" y1="420.0" x2="-1184" y2="1000"/><line x1="624" y1="420.0" x2="-192" y2="1000"/><line x1="800" y1="420.0" x2="800" y2="1000"/><line x1="976" y1="420.0" x2="1792" y2="1000"/><line x1="1152" y1="420.0" x2="2784" y2="1000"/><line x1="1328" y1="420.0" x2="3776" y2="1000"/><line x1="1504" y1="420.0" x2="4768" y2="1000"/><line x1="1680" y1="420.0" x2="5760" y2="1000"/><line x1="1856" y1="420.0" x2="6752" y2="1000"/><line x1="2032" y1="420.0" x2="7744" y2="1000"/><line x1="0" y1="420" x2="1600" y2="420"/><line x1="0" y1="452" x2="1600" y2="452"/><line x1="0" y1="497" x2="1600" y2="497"/><line x1="0" y1="562" x2="1600" y2="562"/><line x1="0" y1="653" x2="1600" y2="653"/><line x1="0" y1="783" x2="1600" y2="783"/><line x1="0" y1="967" x2="1600" y2="967"/></g>
-  <g font-family="Outfit, system-ui, sans-serif" text-anchor="middle" fill="#67e8f9" opacity=".6">
-    <text x="800.0" y="771.2" font-size="79.2" letter-spacing="14.08">PLACEHOLDER</text>
-    <text x="800.0" y="881.2" font-size="68.64">PLATEAU · CYBERPUNK</text>
-    <text x="800.0" y="973.6" font-size="54.56" opacity=".75">table.svg — 1600x1000</text>
-  </g>
+  <g font-family="Outfit, system-ui, sans-serif" text-anchor="middle" fill="#67e8f9" opacity=".55"><text x="800.0" y="892.0" font-size="57.6" letter-spacing="10.080000000000002">PLACEHOLDER</text><text x="800.0" y="974.8" font-size="44.64">PLATEAU · CYBERPUNK</text></g>
 </svg>
