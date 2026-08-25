@@ -23,7 +23,13 @@
     <meta name="apple-mobile-web-app-title" content="La Mappe" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="format-detection" content="telephone=no" />
-    <title>La Mappe — Aperçu</title>
+    <title>La Mappe — jeu de cartes multijoueur</title>
+
+    <!-- PWA : installable sur l'écran d'accueil, ouverture sans barre d'adresse. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <!-- iOS ignore le manifeste : il lui faut son propre lien d'icône. -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
