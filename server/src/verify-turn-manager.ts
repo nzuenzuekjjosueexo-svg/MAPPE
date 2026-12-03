@@ -5,6 +5,9 @@
  * Uses an in-memory SQLite DB (`:memory:`) so it never touches the real data
  * file and leaves no artifacts.
  */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createCard } from './game/cards.js';
 import { createEmptyRoom, addPlayerToRoom, findBestJoinablePublicRoom } from './game/room.js';
 import {
@@ -32,6 +35,7 @@ import {
   streakEndingAtLastTurn,
 } from './game/specialMoves.js';
 import { initStore } from './db/index.js';
+import { SqliteStore } from './db/sqliteStore.js';
 import {
   createTournament,
   joinTournament,
@@ -40,6 +44,7 @@ import {
   reportMatchResult,
   restartMatch,
   setTournamentEmitter,
+  setTournamentEntryTimeoutMs,
   resetTournamentsForTest,
 } from './tournament/tournamentManager.js';
 import {
@@ -124,6 +129,9 @@ console.assert(rooms[code].players['p1'].socketId === 'socket-p1', 'player track
 
 const started = startPlayableGame(code);
 console.assert(started.ok, `startGame: ${started.error}`);
+// C3: calling startGame again while already playing must fail cleanly.
+const doubleStart = startGame(code);
+console.assert(!doubleStart.ok, 'C3: startGame rejects already-playing room');
 const room = rooms[code];
 console.assert(room.turn?.phase === 'waiting_leader', 'waiting for leader');
 
@@ -339,14 +347,17 @@ console.assert(seStart.ok, `single_elim start: ${seStart.error}`);
   console.assert(eliminated === 3, `single_elim: 3 eliminated (got ${eliminated})`);
 }
 
-// Round-robin: 4 players, 2 per match → multi-round schedule, champion by points.
+// Round-robin: 4 players, 2 per match → Berger pairings: all 6 distinct pairs across 3 rounds.
 const rrId = buildTournament('round_robin', 'rr', 4, 2);
 const rrStart = startTournament(rrId, 'rr1');
 console.assert(rrStart.ok, `round_robin start: ${rrStart.error}`);
 {
   const snap = getSnapshot(rrId)!;
   const rounds = new Set(snap.matches.map((m) => m.round));
-  console.assert(rounds.size >= 2, 'round_robin: at least 2 rounds scheduled');
+  console.assert(rounds.size === 3, `round_robin: 3 Berger rounds (got ${rounds.size})`);
+  console.assert(snap.matches.length === 6, `round_robin: 6 distinct pairings (got ${snap.matches.length})`);
+  const pairs = new Set(snap.matches.map((m) => [...m.players].sort().join(':')));
+  console.assert(pairs.size === 6, 'round_robin: all 6 opponent pairs meet once');
   console.assert(snap.matches.some((m) => m.round === 1 && m.status === 'active'), 'round_robin: round 1 active');
   drive(rrId);
   const done = getSnapshot(rrId)!;
@@ -783,6 +794,76 @@ async function playScriptedGame(
   const after = store.getStats('u-alice').trophies;
   console.assert(after === before + 15, `Kora persistée : +15 (obtenu ${after - before})`);
   console.assert(store.getStats('u-bob').trophies === 0, 'cible en Bois : plancher respecté');
+}
+
+// C2: handlePlayerLeave during an active 2-player game folds and ends the match cleanly.
+{
+  const c2Code = 'C2TEST';
+  rooms[c2Code] = createEmptyRoom(c2Code);
+  addPlayerToRoom(rooms[c2Code], 'c2a', 'C2A', 's-c2a');
+  addPlayerToRoom(rooms[c2Code], 'c2b', 'C2B', 's-c2b');
+  const c2Start = startPlayableGame(c2Code);
+  console.assert(c2Start.ok && rooms[c2Code].gamePhase === 'playing', 'c2: started');
+  const leaveRes = handlePlayerLeave(c2Code, 'c2a');
+  console.assert(!leaveRes.roomDeleted, 'c2: room kept in finished state for survivor');
+  console.assert(rooms[c2Code].gamePhase === 'finished', 'c2: match finished after leaver folds');
+  console.assert(rooms[c2Code].winnerId === 'c2b', 'c2: survivor wins');
+  removeRoom(c2Code);
+}
+
+// Tournament 90s entry timeout (accelerated): 1 connected player wins by forfeit when opponent doesn't enter.
+{
+  setTournamentEntryTimeoutMs(25);
+  const toId = buildTournament('single_elim', 'to', 2, 2);
+  const toStart = startTournament(toId, 'to1');
+  console.assert(toStart.ok, 'timeout tourney started');
+  const snapBefore = getSnapshot(toId)!;
+  const activeMatch = snapBefore.matches.find((m) => m.status === 'active')!;
+  const roomTo = rooms[activeMatch.roomCode!];
+  roomTo.players['to1'].connected = true;
+  await delay(80);
+  const snapAfter = getSnapshot(toId)!;
+  console.assert(snapAfter.tournament.status === 'completed', 'tournament completes on entry timeout forfeit');
+  console.assert(snapAfter.tournament.championUserId === 'to1', 'connected entrant wins by forfeit');
+  setTournamentEntryTimeoutMs(90_000);
+  resetTournamentsForTest();
+}
+
+// Disk SQLite persistence check (survives close + reopen, cleaned up in finally).
+{
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'la-mappe-verify-'));
+  const dbPath = path.join(tmpDir, 'test.sqlite');
+  try {
+    const disk1 = new SqliteStore({ filename: dbPath });
+    disk1.createGuestUser({ userId: 'u-disk-1', deviceToken: 'tok-disk-1', displayName: 'DiskOne' });
+    disk1.setCredentials('u-disk-1', 'diskone', 'hashed-pw-placeholder');
+    disk1.createGuestUser({ userId: 'u-disk-2', deviceToken: 'tok-disk-2', displayName: 'DiskTwo' });
+    disk1.recordGameResult({
+      roomCode: 'DISK01',
+      startedAt: Date.now() - 1000,
+      endedAt: Date.now(),
+      winReason: 'dump_all',
+      winnerUserId: 'u-disk-1',
+      specialMove: null,
+      participants: [
+        { userId: 'u-disk-1', placement: 1, eliminated: false },
+        { userId: 'u-disk-2', placement: null, eliminated: false },
+      ],
+    });
+    const xpBeforeClose = disk1.getStats('u-disk-1').xp;
+    console.assert(xpBeforeClose > 0, 'disk1: XP recorded');
+    disk1.close();
+
+    const disk2 = new SqliteStore({ filename: dbPath });
+    const loaded = disk2.getUserByUsername('DISKONE');
+    console.assert(loaded?.userId === 'u-disk-1', 'disk2: user survived close/reopen');
+    const loadedStats = disk2.getStats('u-disk-1');
+    console.assert(loadedStats.wins === 1 && loadedStats.dumpAllWins === 1, 'disk2: stats survived close/reopen');
+    console.assert(loadedStats.xp === xpBeforeClose, 'disk2: XP survived close/reopen');
+    disk2.close();
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 store.close();

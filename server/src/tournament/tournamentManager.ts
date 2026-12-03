@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type {
   CreateTournamentInput,
   PersistenceStore,
@@ -13,8 +13,9 @@ import {
   createEmptyRoom,
   generateUniqueRoomCode,
   MAX_PLAYERS,
+  removePlayerFromRoom,
 } from '../game/room.js';
-import { removeRoom, rooms } from '../game/turnManager.js';
+import { removeRoom, rooms, startGame } from '../game/turnManager.js';
 
 /**
  * In-memory orchestration of tournaments, write-through to the SQLite store
@@ -66,12 +67,44 @@ function store(): PersistenceStore {
   return getStore();
 }
 
+/** Délai d'entrée dans une salle de match de tournoi avant forfait / lancement auto (90 s). */
+export const DEFAULT_MATCH_ENTRY_TIMEOUT_MS = 90_000;
+let matchEntryTimeoutMs = DEFAULT_MATCH_ENTRY_TIMEOUT_MS;
+
+export function setTournamentEntryTimeoutMs(ms: number): void {
+  matchEntryTimeoutMs = Math.max(0, ms);
+}
+
+const matchEntryTimers = new Map<string, NodeJS.Timeout>();
+
+export type MatchAutoStartListener = (roomCode: string) => void;
+let onMatchAutoStarted: MatchAutoStartListener = () => {};
+
+export function setOnTournamentMatchStarted(listener: MatchAutoStartListener): void {
+  onMatchAutoStarted = listener;
+}
+
+export function clearMatchEntryTimer(matchId: string): void {
+  const timer = matchEntryTimers.get(matchId);
+  if (timer) {
+    clearTimeout(timer);
+    matchEntryTimers.delete(matchId);
+  }
+}
+
+export function clearMatchEntryTimerForRoom(roomCode: string): void {
+  const room = rooms[roomCode];
+  if (room?.tournamentMatchId) {
+    clearMatchEntryTimer(room.tournamentMatchId);
+  }
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 function shuffle<T>(items: T[]): T[] {
   const arr = [...items];
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = randomInt(0, i + 1);
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
@@ -90,10 +123,55 @@ function groupPlayers(ids: string[], perMatch: number): string[][] {
   return groups;
 }
 
-/** How many rounds a round-robin schedule runs (everyone plays each round). */
-function computeRoundRobinRounds(numPlayers: number, perMatch: number): number {
+/**
+ * Balanced round-robin schedule:
+ * - For duels (perMatch === 2), uses Berger circle-method so opponents never repeat
+ *   and byes rotate evenly across all players.
+ * - For multi-player pods (perMatch >= 3), rotates players with a coprime stride
+ *   per round so tablemates and any leftover bye shift fairly.
+ */
+function buildBalancedRoundRobinGroups(ids: string[], perMatch: number): string[][][] {
   const size = Math.max(2, Math.min(MAX_PLAYERS, perMatch));
-  return Math.min(6, Math.max(2, Math.ceil(numPlayers / size) + 1));
+  const shuffled = shuffle(ids);
+
+  if (size === 2) {
+    const participants: Array<string | null> =
+      shuffled.length % 2 === 1 ? [...shuffled, null] : [...shuffled];
+    const n = participants.length;
+    const totalRounds = Math.min(7, n - 1);
+    const fixed = participants[0];
+    const rotating = participants.slice(1);
+    const schedule: string[][][] = [];
+
+    for (let r = 0; r < totalRounds; r++) {
+      const roundOrder = [fixed, ...rotating];
+      const roundGroups: string[][] = [];
+      for (let i = 0; i < n / 2; i++) {
+        const a = roundOrder[i];
+        const b = roundOrder[n - 1 - i];
+        if (a !== null && b !== null) {
+          roundGroups.push([a, b]);
+        } else {
+          const solo = a ?? b;
+          if (solo !== null) roundGroups.push([solo]);
+        }
+      }
+      schedule.push(roundGroups);
+      const last = rotating.pop();
+      if (last !== undefined) rotating.unshift(last);
+    }
+    return schedule;
+  }
+
+  const n = shuffled.length;
+  const totalRounds = Math.min(6, Math.max(2, Math.ceil(n / size) + 1));
+  const schedule: string[][][] = [];
+
+  for (let r = 0; r < totalRounds; r++) {
+    const rotated = shuffled.map((_, idx) => shuffled[(idx + r * (size - 1)) % n]);
+    schedule.push(groupPlayers(rotated, size));
+  }
+  return schedule;
 }
 
 function findPlayer(rt: TournamentRuntime, userId: string): StoredTournamentPlayer | undefined {
@@ -357,6 +435,7 @@ export function cancelTournament(
   });
 
   for (const match of rt.matches) {
+    clearMatchEntryTimer(match.id);
     if (match.roomCode) {
       removeRoom(match.roomCode);
       match.roomCode = null;
@@ -449,10 +528,10 @@ function seedRound(rt: TournamentRuntime, round: number, playerIds: string[]): v
 /** Round-robin: builds the full schedule up front; activates round 1. */
 function generateRoundRobin(rt: TournamentRuntime): void {
   const ids = rt.players.map((p) => p.userId);
-  const rounds = computeRoundRobinRounds(ids.length, rt.tournament.playersPerMatch);
+  const schedule = buildBalancedRoundRobinGroups(ids, rt.tournament.playersPerMatch);
 
-  for (let r = 1; r <= rounds; r++) {
-    const groups = groupPlayers(shuffle(ids), rt.tournament.playersPerMatch);
+  schedule.forEach((groups, roundIndex) => {
+    const r = roundIndex + 1;
     let slot = 0;
     for (const group of groups) {
       const match = newMatch(rt, r, slot, group);
@@ -466,7 +545,7 @@ function generateRoundRobin(rt: TournamentRuntime): void {
       store().saveMatch(match);
       slot++;
     }
-  }
+  });
   activateRoundRobinRound(rt, 1);
 }
 
@@ -479,8 +558,43 @@ function activateRoundRobinRound(rt: TournamentRuntime, round: number): void {
   }
 }
 
+function handleMatchEntryTimeout(tournamentId: string, matchId: string): void {
+  clearMatchEntryTimer(matchId);
+  const rt = tournaments.get(tournamentId);
+  if (!rt || rt.tournament.status !== 'in_progress') return;
+  const match = rt.matches.find((m) => m.id === matchId);
+  if (!match || match.status !== 'active' || !match.roomCode) return;
+
+  const room = rooms[match.roomCode];
+  if (!room || room.gamePhase !== 'lobby') return;
+
+  const presentIds = room.playerOrder.filter((id) => room.players[id]?.connected);
+  if (presentIds.length >= 2) {
+    for (const id of [...room.playerOrder]) {
+      if (!room.players[id]?.connected) {
+        removePlayerFromRoom(room, id);
+      }
+    }
+    const started = startGame(room.code);
+    if (started.ok) {
+      onMatchAutoStarted(room.code);
+      broadcast(rt);
+      return;
+    }
+  }
+
+  if (presentIds.length === 1) {
+    reportMatchResult(match.id, presentIds[0]);
+    return;
+  }
+
+  // Zero players entered before timeout: advance round_robin or leave single_elim restartable.
+  reportMatchResult(match.id, '');
+}
+
 /** Creates a real La Mappe room for a match and invites its players in. */
 function createMatchRoom(rt: TournamentRuntime, match: StoredMatch): void {
+  clearMatchEntryTimer(match.id);
   const code = generateUniqueRoomCode(rooms);
   const room = createEmptyRoom(code, 'private');
   room.tournamentId = rt.tournament.id;
@@ -502,6 +616,14 @@ function createMatchRoom(rt: TournamentRuntime, match: StoredMatch): void {
   match.status = 'active';
   store().updateMatch(match);
 
+  if (matchEntryTimeoutMs > 0) {
+    const timer = setTimeout(() => {
+      handleMatchEntryTimeout(rt.tournament.id, match.id);
+    }, matchEntryTimeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    matchEntryTimers.set(match.id, timer);
+  }
+
   emit(match.players, 'tournament_match_ready', {
     tournamentId: rt.tournament.id,
     matchId: match.id,
@@ -516,6 +638,7 @@ function createMatchRoom(rt: TournamentRuntime, match: StoredMatch): void {
  * ends. Idempotent: a match already 'reported' is ignored (double-report guard).
  */
 export function reportMatchResult(matchId: string, winnerUserId: string): void {
+  clearMatchEntryTimer(matchId);
   const tournamentId = matchToTournament.get(matchId);
   if (!tournamentId) return;
   const rt = tournaments.get(tournamentId);
@@ -647,6 +770,7 @@ export function restartMatch(
     return { ok: false, error: 'Match invalide (joueurs insuffisants).' };
   }
 
+  clearMatchEntryTimer(match.id);
   if (match.roomCode) removeRoom(match.roomCode);
   match.status = 'pending';
   match.roomCode = null;
@@ -686,6 +810,10 @@ export function recover(): { tournaments: number; matchesReset: number } {
 
 /** Test/maintenance helper: drops all in-memory tournament state. */
 export function resetTournamentsForTest(): void {
+  for (const timer of matchEntryTimers.values()) {
+    clearTimeout(timer);
+  }
+  matchEntryTimers.clear();
   tournaments.clear();
   matchToTournament.clear();
 }

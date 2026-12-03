@@ -1,8 +1,16 @@
 import { usePrefs } from '../prefs/PrefsContext';
-import { PACES, PACE_LABELS, type Pace } from '../prefs/prefs';
+import {
+  INTENSITIES,
+  INTENSITY_LABELS,
+  PACES,
+  PACE_LABELS,
+  type Intensity,
+  type Pace,
+} from '../prefs/prefs';
 import { haptics } from '../utils/haptics';
 import { sfx } from '../audio/sfx';
 import { SidePanel } from './SidePanel';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export interface SettingsPanelProps {
   open: boolean;
@@ -13,6 +21,12 @@ const PACE_HINT: Record<Pace, string> = {
   fast: 'Résolution nerveuse, environ 1,5 s par pli.',
   normal: 'Rythme d’une vraie table, environ 3 s par pli.',
   cinema: 'Chaque retournement respire, environ 5 s par pli.',
+};
+
+const INTENSITY_HINT: Record<Intensity, string> = {
+  sober: 'Aucune particule ni secousse : lecture calme et épurée.',
+  normal: 'Particules et retours visuels équilibrés.',
+  festive: 'Confettis, secousses et éclats renforcés.',
 };
 
 function Row({
@@ -27,10 +41,10 @@ function Row({
   return (
     <div className="py-4 border-b border-white/8 last:border-b-0">
       <div className="flex items-center justify-between gap-4">
-        <span className="font-semibold text-white/90">{label}</span>
+        <span className="font-semibold text-slate-100 text-sm">{label}</span>
         {children}
       </div>
-      {hint && <p className="mt-1.5 text-xs text-white/45 leading-relaxed">{hint}</p>}
+      {hint && <p className="mt-1.5 text-xs text-[#8D98A8] leading-relaxed">{hint}</p>}
     </div>
   );
 }
@@ -56,9 +70,7 @@ function Toggle({
       onClick={() => onChange(!checked)}
       className={[
         'relative w-14 h-8 shrink-0 rounded-full border transition-colors',
-        checked
-          ? 'bg-cyan-500/35 border-cyan-400/60'
-          : 'bg-white/5 border-white/15',
+        checked ? 'bg-[#00D4FF]/25 border-[#00D4FF]/60' : 'bg-[#1E212C] border-white/15',
         disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer',
       ].join(' ')}
     >
@@ -72,10 +84,6 @@ function Toggle({
   );
 }
 
-/**
- * Réglages du joueur : rythme de la chorégraphie, sons, vibration.
- * Chaque changement s'applique immédiatement — pas de bouton « Enregistrer ».
- */
 export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const { prefs, setPrefs, resetPrefs, reducedMotion } = usePrefs();
   const canVibrate = haptics.supported;
@@ -91,25 +99,38 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
         label="Rythme du pli"
         hint={
           reducedMotion
-            ? 'Votre système demande de réduire les animations : la chorégraphie est raccourcie au maximum, quel que soit ce réglage.'
+            ? 'Votre système demande de réduire les animations : la chorégraphie est raccourcie au maximum.'
             : PACE_HINT[prefs.pace]
         }
       >
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-white/5 border border-white/10">
+        <div className="grid grid-cols-3 gap-1 seg-track">
           {PACES.map((p) => (
             <button
               key={p}
               type="button"
+              data-active={prefs.pace === p}
               onClick={() => setPrefs({ pace: p })}
               aria-pressed={prefs.pace === p}
-              className={[
-                'px-3 py-2 rounded-xl text-xs font-semibold transition-all min-w-[4.5rem]',
-                prefs.pace === p
-                  ? 'bg-gradient-to-br from-violet-500/90 to-cyan-500/80 text-white shadow-lg shadow-violet-500/25'
-                  : 'text-white/55 hover:text-white/85',
-              ].join(' ')}
+              className="seg-btn min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs"
             >
               {PACE_LABELS[p]}
+            </button>
+          ))}
+        </div>
+      </Row>
+
+      <Row label="Intensité des effets" hint={INTENSITY_HINT[prefs.intensity]}>
+        <div className="grid grid-cols-3 gap-1 seg-track">
+          {INTENSITIES.map((lvl) => (
+            <button
+              key={lvl}
+              type="button"
+              data-active={prefs.intensity === lvl}
+              onClick={() => setPrefs({ intensity: lvl })}
+              aria-pressed={prefs.intensity === lvl}
+              className="seg-btn min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs"
+            >
+              {INTENSITY_LABELS[lvl]}
             </button>
           ))}
         </div>
@@ -140,7 +161,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             onChange={(e) => setPrefs({ volume: Number(e.target.value) / 100 })}
             onPointerUp={() => sfx.play('card-flip')}
             aria-label="Volume des effets sonores"
-            className="w-40 accent-cyan-400"
+            className="w-40 accent-[#00D4FF]"
           />
         </Row>
       )}
@@ -164,13 +185,16 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
         />
       </Row>
 
-      <button
-        type="button"
-        onClick={resetPrefs}
-        className="mt-6 w-full py-3 rounded-xl text-sm font-medium text-white/60 bg-white/5 border border-white/10 transition hover:bg-white/10 hover:text-white/85"
-      >
-        Rétablir les réglages par défaut
-      </button>
+      <div className="mt-5 flex flex-col gap-2.5">
+        <PWAInstallButton />
+        <button
+          type="button"
+          onClick={resetPrefs}
+          className="btn-secondary w-full min-h-[44px] py-2.5 rounded-xl text-xs"
+        >
+          Rétablir les réglages par défaut
+        </button>
+      </div>
     </SidePanel>
   );
 }

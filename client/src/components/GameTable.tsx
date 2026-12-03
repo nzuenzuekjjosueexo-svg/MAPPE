@@ -6,7 +6,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import type { Card as CardType, RoomView, TrophyAward } from '../types';
+import type { Card as CardType, RoomView, TrophyAward, XpAward } from '../types';
 import type { TableDisplayView, TrickRecord } from '../hooks/useGame';
 import { useTurnTimer } from '../hooks/useTurnTimer';
 import {
@@ -29,13 +29,24 @@ import { SkinContext, resolveSkin, skinProps } from '../utils/skins';
 import { Card, CardBack } from './Card';
 import { SpecialMoveOverlay, SpecialMoveRecap } from './SpecialMoveOverlay';
 import { HandFan } from './HandFan';
-import { SeatBadge } from './SeatBadge';
+import { SeatBadge, type SeatEmote } from './SeatBadge';
 import { BankPile, DeckStub } from './BankPile';
 import { Timer } from './Timer';
 import { DealAnimation } from './DealAnimation';
 import { TrickLogPanel } from './TrickLogPanel';
 import { RulesPanel } from './RulesPanel';
 import { SettingsPanel } from './SettingsPanel';
+import { DEFAULT_EMOTES, EmoteWheel } from './EmoteWheel';
+import { XpBar } from './XpBar';
+import {
+  IconBolt,
+  IconCards,
+  IconCrown,
+  IconHelp,
+  IconLog,
+  IconSliders,
+  IconTrophy,
+} from './Icons';
 
 export interface GameTableProps {
   room: RoomView;
@@ -67,6 +78,12 @@ export interface GameTableProps {
   reconnectingPlayers?: Record<string, number>;
   /** Variation de trophées de la partie qui vient de finir, ou null. */
   trophyAward?: TrophyAward | null;
+  /** Gain d'XP et déblocages de la partie qui vient de finir, ou null. */
+  xpAward?: XpAward | null;
+  /** Emotes actives affichées sur les sièges. */
+  seatEmotes?: Record<string, SeatEmote>;
+  /** Envoi d'une emote via la roue radiale. */
+  onSendEmote?: (id: string) => void;
   /** `false` quand NOTRE socket est tombé. */
   connected?: boolean;
   /** Instant (horloge client) de notre coupure, sinon null. */
@@ -76,6 +93,20 @@ export interface GameTableProps {
 }
 
 type PanelId = 'none' | 'log' | 'rules' | 'settings';
+
+const MAX_LEVEL = 60;
+function xpForLevel(n: number): number {
+  const level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(n)));
+  const k = level - 1;
+  return 50 * k + 25 * k * k;
+}
+function levelBounds(level: number): { min: number; max: number } {
+  const lv = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level)));
+  if (lv >= MAX_LEVEL) {
+    return { min: xpForLevel(MAX_LEVEL - 1), max: xpForLevel(MAX_LEVEL) };
+  }
+  return { min: xpForLevel(lv), max: xpForLevel(lv + 1) };
+}
 
 export function GameTable({
   room,
@@ -98,6 +129,9 @@ export function GameTable({
   onJoinNextMatch,
   reconnectingPlayers = {},
   trophyAward = null,
+  xpAward = null,
+  seatEmotes = {},
+  onSendEmote,
   connected = true,
   disconnectedAt = null,
   graceMs = 40_000,
@@ -105,7 +139,8 @@ export function GameTable({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelId>('none');
   const [dropActive, setDropActive] = useState(false);
-  const [showDeal, setShowDeal] = useState(() => room.gamePhase === 'playing');
+  const [showDeal, setShowDeal] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
   const trickZoneRef = useRef<HTMLDivElement | null>(null);
   const bankRef = useRef<HTMLDivElement | null>(null);
@@ -278,20 +313,35 @@ export function GameTable({
     [room.playerOrder, room.players],
   );
 
+  const handleQuitClick = useCallback(() => {
+    if (room.gamePhase === 'playing' && !display.gameOver) {
+      setConfirmLeave(true);
+      return;
+    }
+    onLeave();
+  }, [room.gamePhase, display.gameOver, onLeave]);
+
   return (
     // Le contexte descend le skin jusqu'à chaque `Card`, qui résout elle-même
     // sa face illustrée. Aucun appelant intermédiaire n'a à le transporter.
     <SkinContext.Provider value={resolveSkin(mySkin).id}>
-    <div className="game-root" data-table-theme={room.tableTheme} {...skinProps(mySkin)}>
+    <div
+      className="game-root"
+      data-table-theme={room.tableTheme}
+      data-card-back={room.players[playerId]?.cardBack || undefined}
+      {...skinProps(mySkin)}
+    >
       {showDeal && (
         <DealAnimation playerCount={room.playerOrder.length} onDone={handleDealDone} />
       )}
 
       {/* ── En-tête ──────────────────────────────────────────────────────── */}
       <header className="game-hud">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-display font-bold text-glow text-lg sm:text-xl">La Mappe</span>
-          <span className="px-2 py-0.5 rounded-full text-[0.68rem] glass tracking-[0.2em] font-semibold">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="font-display font-bold text-[#f8fafc] tracking-tight text-lg sm:text-xl">
+            La Mappe
+          </span>
+          <span className="px-2 py-0.5 rounded-md text-[0.68rem] bg-[#1e212c] border border-white/10 font-mono tracking-[0.18em] font-semibold text-[#9aa4b2]">
             {room.code}
           </span>
         </div>
@@ -302,11 +352,11 @@ export function GameTable({
             onClick={() => setPanel('log')}
             title="Journal des plis"
             aria-label="Journal des plis"
-            className="min-w-[38px] min-h-[38px] px-2 rounded-xl text-sm bg-white/5 border border-white/10 text-white/70 transition hover:bg-white/10 hover:text-white"
+            className="min-w-[38px] min-h-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1 bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
           >
-            📜
+            <IconLog className="w-4 h-4" />
             {display.tricks.length > 0 && (
-              <span className="ml-1 text-[0.62rem] text-white/45">{display.tricks.length}</span>
+              <span className="text-[0.68rem] font-mono text-[#9aa4b2]">{display.tricks.length}</span>
             )}
           </button>
           <button
@@ -314,23 +364,23 @@ export function GameTable({
             onClick={() => setPanel('rules')}
             title="Les règles"
             aria-label="Les règles"
-            className="min-w-[38px] min-h-[38px] px-2 rounded-xl text-sm bg-white/5 border border-white/10 text-white/70 transition hover:bg-white/10 hover:text-white"
+            className="min-w-[38px] min-h-[38px] px-2 rounded-xl flex items-center justify-center bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
           >
-            ？
+            <IconHelp className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => setPanel('settings')}
             title="Réglages"
             aria-label="Réglages"
-            className="min-w-[38px] min-h-[38px] px-2 rounded-xl text-sm bg-white/5 border border-white/10 text-white/70 transition hover:bg-white/10 hover:text-white"
+            className="min-w-[38px] min-h-[38px] px-2 rounded-xl flex items-center justify-center bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
           >
-            ⚙
+            <IconSliders className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={onLeave}
-            className="min-h-[38px] px-3 rounded-xl text-xs bg-white/5 border border-white/10 text-white/60 transition hover:text-white/90"
+            onClick={handleQuitClick}
+            className="min-h-[38px] px-3 rounded-xl text-xs font-medium bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
           >
             Quitter
           </button>
@@ -395,6 +445,12 @@ export function GameTable({
               const pos = positions[k];
               const player = room.players[id];
               if (!player || !pos || pos.hidden) return null;
+              const mood =
+                display.winnerId === id
+                  ? 'winner'
+                  : isAwaited(id) && player.isBot
+                    ? 'thinking'
+                    : 'idle';
               return (
                 <SeatBadge
                   key={id}
@@ -407,6 +463,8 @@ export function GameTable({
                   handSize={display.handSizes[id] ?? player.handSize}
                   timerProgress={timerActive ? clock.progress : 0}
                   urgent={clock.urgent}
+                  mood={mood}
+                  emote={seatEmotes[id] ?? null}
                 />
               );
             })}
@@ -455,15 +513,22 @@ export function GameTable({
                       <Card
                         card={slot.card}
                         size="md"
+                        cardBack={room.players[slot.playerId]?.cardBack}
                         flipping={slot.motion === 'flipping'}
                         winner={slot.isWinner}
                       />
                     ) : (
-                      <CardBack size="md" ariaLabel={null} />
+                      <CardBack
+                        size="md"
+                        cardBack={room.players[slot.playerId]?.cardBack}
+                        ariaLabel={null}
+                      />
                     )}
                     {(!isMobile || slot.isWinner) && (
-                      <span className="trick-owner">
-                        {slot.isWinner && '🏆 '}
+                      <span className="trick-owner inline-flex items-center gap-1">
+                        {slot.isWinner && (
+                          <IconTrophy className="w-3 h-3 text-amber-300 shrink-0" />
+                        )}
                         {room.players[slot.playerId]?.name ?? '—'}
                       </span>
                     )}
@@ -509,15 +574,21 @@ export function GameTable({
       </main>
 
       {/* ── Main ─────────────────────────────────────────────────────────── */}
-      <footer className="hand-bar" data-awaited={isMyTurn ? 'true' : undefined}>
+      <footer
+        className="hand-bar"
+        data-awaited={isMyTurn ? 'true' : undefined}
+        data-urgent={isMyTurn && timerActive && clock.urgent ? 'true' : undefined}
+      >
         <div className="hand-meta">
           <span className="flex items-center gap-1.5 font-semibold">
-            {room.leaderId === playerId && <span title="Meneur">👑</span>}
+            {room.leaderId === playerId && (
+              <IconCrown className="w-3.5 h-3.5 text-amber-300" aria-hidden />
+            )}
             Votre main
-            <span className="text-white/40 font-normal">({handCards.length})</span>
+            <span className="text-[#9aa4b2] font-normal">({handCards.length})</span>
           </span>
           {isMyTurn && (
-            <span className="text-cyan-300 animate-fade-in">
+            <span className="text-[#00d4ff] font-medium animate-fade-in">
               {turn?.phase === 'waiting_leader' ? 'À vous de mener' : 'À vous de suivre'}
             </span>
           )}
@@ -560,13 +631,19 @@ export function GameTable({
               type="button"
               onClick={() => selectedCard && handlePlay(selectedCard)}
               disabled={!selectedCard}
-              className="min-h-[44px] px-7 rounded-xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition-all hover:shadow-cyan-500/40 hover:-translate-y-0.5 disabled:opacity-40 disabled:hover:translate-y-0 disabled:cursor-not-allowed"
+              className="btn-primary min-h-[44px] px-7 text-sm"
             >
               Jouer la carte
             </button>
           )}
         </div>
       </footer>
+
+      <EmoteWheel
+        emotes={DEFAULT_EMOTES}
+        onSend={(id) => onSendEmote?.(id)}
+        disabled={!connected || Boolean(display.gameOver)}
+      />
 
       {/* ── Panneaux ─────────────────────────────────────────────────────── */}
       <TrickLogPanel
@@ -578,6 +655,43 @@ export function GameTable({
       />
       <RulesPanel open={panel === 'rules'} onClose={() => setPanel('none')} />
       <SettingsPanel open={panel === 'settings'} onClose={() => setPanel('none')} />
+
+      {confirmLeave && !display.gameOver && (
+        <div
+          className="game-over-overlay animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-leave-title"
+        >
+          <div className="studio-card rounded-2xl p-6 max-w-xs w-full text-center animate-pop-in">
+            <h2 id="confirm-leave-title" className="text-lg font-display font-bold text-[#f8fafc]">
+              Quitter la partie en cours ?
+            </h2>
+            <p className="mt-2 text-xs text-[#9aa4b2] leading-relaxed">
+              Vos cartes seront défaussées et vous quitterez immédiatement la table.
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmLeave(false)}
+                className="btn-secondary flex-1 min-h-[44px] text-sm"
+              >
+                Rester
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmLeave(false);
+                  onLeave();
+                }}
+                className="flex-1 min-h-[44px] rounded-xl font-semibold text-sm text-white bg-rose-600 border border-rose-500/60 hover:bg-rose-500 transition"
+              >
+                Quitter
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/*
         NOTRE connexion est tombée. Sans ce voile, le joueur voit une table
@@ -617,16 +731,22 @@ export function GameTable({
       {/* ── Fin de partie ────────────────────────────────────────────────── */}
       {display.gameOver && (
         <div className="game-over-overlay animate-fade-in">
-          <div className="glass-strong rounded-3xl p-8 max-w-sm w-full text-center animate-pop-in">
-            <div className="text-5xl mb-3">{iWon ? '🏆' : '🎴'}</div>
-            <h2 className="text-3xl font-display font-bold text-glow">
+          <div className="studio-card rounded-2xl p-6 sm:p-7 max-w-sm w-full max-h-[90dvh] overflow-y-auto no-scrollbar text-center animate-pop-in">
+            <div className="mx-auto mb-3 w-12 h-12 rounded-xl bg-[#1e212c] border border-white/10 flex items-center justify-center">
+              {iWon ? (
+                <IconTrophy className="w-6 h-6 text-amber-300" />
+              ) : (
+                <IconCards className="w-6 h-6 text-[#00d4ff]" />
+              )}
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#f8fafc] tracking-tight">
               {iWon ? 'Vous gagnez !' : 'Partie terminée'}
             </h2>
-            <p className="mt-3 text-white/80">
-              Victoire de <strong className="text-cyan-200">{winnerName}</strong>
+            <p className="mt-2.5 text-sm text-[#9aa4b2]">
+              Victoire de <strong className="text-[#f8fafc]">{winnerName}</strong>
             </p>
             {display.gameOver.reason && (
-              <span className="inline-block mt-2 px-3 py-1 rounded-full text-xs bg-amber-400/15 border border-amber-400/40 text-amber-200">
+              <span className="inline-block mt-2.5 px-2.5 py-1 rounded-md text-xs bg-amber-500/10 border border-amber-400/30 text-amber-200">
                 {WIN_REASON_LABELS[display.gameOver.reason] ?? display.gameOver.reason}
               </span>
             )}
@@ -650,7 +770,7 @@ export function GameTable({
               qui ne comptent pas au classement — et on le dit.
             */}
             {trophyAward ? (
-              <div className="mt-4 rounded-2xl border border-white/12 bg-white/5 px-4 py-3">
+              <div className="mt-4 studio-subcard rounded-xl px-4 py-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[0.7rem] uppercase tracking-wider text-white/50">
                     Trophées
@@ -670,8 +790,8 @@ export function GameTable({
                 </div>
 
                 <div className="mt-1 flex items-center justify-between gap-3 text-xs text-white/55">
-                  <span>
-                    {rankStyle(trophyAward.rank).icon} {trophyAward.rank.label}
+                  <span className={`font-semibold ${rankStyle(trophyAward.rank).textClass}`}>
+                    {trophyAward.rank.label}
                   </span>
                   <span className="tabular-nums">
                     {trophyAward.previousTrophies} → {trophyAward.trophies}
@@ -707,29 +827,63 @@ export function GameTable({
               )
             )}
 
-            <div className="mt-6 flex flex-col gap-3">
+            {xpAward && (
+              <div className="mt-4 studio-subcard rounded-xl border-[#00d4ff]/25 px-4 py-3 text-left">
+                <XpBar
+                  fromXp={xpAward.previousXp}
+                  toXp={xpAward.xp}
+                  fromLevel={xpAward.previousLevel}
+                  toLevel={xpAward.level}
+                  levelBounds={levelBounds}
+                />
+                {xpAward.leveledUp && (
+                  <p className="mt-2 text-xs font-semibold text-cyan-200 text-center">
+                    Niveau supérieur atteint : Niv. {xpAward.level} !
+                  </p>
+                )}
+                {xpAward.unlocked.length > 0 && (
+                  <div className="mt-2.5 pt-2.5 border-t border-white/10">
+                    <div className="text-[0.65rem] uppercase tracking-wider text-amber-200/80 font-semibold text-center mb-1.5">
+                      Débloqué
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {xpAward.unlocked.map((item) => (
+                        <span
+                          key={`${item.kind}-${item.id}`}
+                          className="px-2.5 py-1 rounded-lg text-[0.7rem] bg-amber-400/15 border border-amber-400/40 text-amber-100"
+                        >
+                          {item.label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-col gap-2.5">
               {isTournamentMatch ? (
                 <>
                   {nextMatchRoomCode && onJoinNextMatch && (
                     <button
                       type="button"
                       onClick={() => onJoinNextMatch(nextMatchRoomCode)}
-                      className="w-full min-h-[48px] rounded-xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition hover:-translate-y-0.5"
+                      className="btn-primary w-full min-h-[46px] flex items-center justify-center gap-2 text-sm"
                     >
-                      ⚡ Match suivant
+                      <IconBolt className="w-4 h-4" />
+                      Match suivant
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={onReturnToTournament}
                     className={[
-                      'w-full min-h-[48px] rounded-xl font-semibold transition hover:-translate-y-0.5',
-                      nextMatchRoomCode
-                        ? 'text-white/70 bg-white/5 border border-white/10 hover:bg-white/10'
-                        : 'text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20',
+                      'w-full min-h-[46px] flex items-center justify-center gap-2 text-sm',
+                      nextMatchRoomCode ? 'btn-secondary' : 'btn-primary',
                     ].join(' ')}
                   >
-                    🏆 Retour au tournoi
+                    <IconTrophy className="w-4 h-4" />
+                    Retour au tournoi
                   </button>
                 </>
               ) : (
@@ -738,24 +892,25 @@ export function GameTable({
                     <button
                       type="button"
                       onClick={onReplay}
-                      className="w-full min-h-[48px] rounded-xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition hover:-translate-y-0.5"
+                      className="btn-primary w-full min-h-[46px] text-sm"
                     >
                       Rejouer
                     </button>
                   ) : (
-                    <p className="text-sm text-white/55 py-2">En attente de l’hôte pour rejouer…</p>
+                    <p className="text-sm text-[#9aa4b2] py-2">En attente de l’hôte pour rejouer…</p>
                   )}
                   <button
                     type="button"
                     onClick={() => setPanel('log')}
-                    className="w-full min-h-[48px] rounded-xl font-medium text-white/70 bg-white/5 border border-white/10 transition hover:bg-white/10"
+                    className="btn-secondary w-full min-h-[44px] flex items-center justify-center gap-2 text-sm"
                   >
-                    📜 Revoir les plis
+                    <IconLog className="w-4 h-4" />
+                    Revoir les plis
                   </button>
                   <button
                     type="button"
                     onClick={onLeave}
-                    className="w-full min-h-[48px] rounded-xl font-medium text-white/70 bg-white/5 border border-white/10 transition hover:bg-white/10"
+                    className="btn-secondary w-full min-h-[44px] text-sm"
                   >
                     Quitter le salon
                   </button>

@@ -134,11 +134,11 @@ export interface ClaimResult {
  * guests keep working with zero friction. Validates format + uniqueness and
  * stores only a bcrypt hash (never the plaintext).
  */
-export function claimAccount(
+export async function claimAccount(
   userId: string,
   username: string,
   password: string,
-): ClaimResult {
+): Promise<ClaimResult> {
   const store = getStore();
   const trimmed = username.trim();
 
@@ -148,8 +148,11 @@ export function claimAccount(
       error: "Nom d'utilisateur invalide (3–20 caractères : lettres, chiffres, . _ -).",
     };
   }
-  if (password.length < 4) {
-    return { ok: false, error: 'Mot de passe trop court (4 caractères minimum).' };
+  if (password.length < 8) {
+    return { ok: false, error: 'Mot de passe trop court (8 caractères minimum).' };
+  }
+  if (password.length > 128) {
+    return { ok: false, error: 'Mot de passe trop long (128 caractères maximum).' };
   }
 
   const current = store.getUserById(userId);
@@ -165,7 +168,7 @@ export function claimAccount(
     return { ok: false, error: "Ce nom d'utilisateur est déjà pris." };
   }
 
-  const passwordHash = bcrypt.hashSync(password, BCRYPT_ROUNDS);
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   try {
     store.setCredentials(userId, trimmed, passwordHash);
   } catch {
@@ -192,13 +195,20 @@ export interface LoginResult {
  * (account recovery on a new device). Returns the userId + deviceToken so the
  * client can persist them and keep the identity across reloads.
  */
-export function loginAccount(username: string, password: string): LoginResult {
+export async function loginAccount(
+  username: string,
+  password: string,
+): Promise<LoginResult> {
+  if (password.length > 128) {
+    return { ok: false, error: 'Identifiants incorrects.' };
+  }
+
   const store = getStore();
   const user = store.getUserByUsername(username.trim());
 
   // Constant-ish path: always run a hash compare to avoid trivial user enumeration.
   const hash = user?.passwordHash ?? '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinv';
-  const valid = bcrypt.compareSync(password, hash);
+  const valid = await bcrypt.compare(password, hash);
 
   if (!user || !user.passwordHash || !valid) {
     return { ok: false, error: 'Identifiants incorrects.' };

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { PlayerView } from '../types';
 import { EmoteBubble } from './EmoteBubble';
+import { IconBot, IconCheck, IconCrown } from './Icons';
 
 /**
  * Humeur affichée par l'avatar.
@@ -62,11 +63,11 @@ const MOOD_LABELS: Partial<Record<SeatMood, string>> = {
 };
 
 /** Dos de carte miniature en éventail, purement décoratif. */
-function MiniHand({ count }: { count: number }) {
+function MiniHand({ count, cardBack }: { count: number; cardBack?: string }) {
   const n = Math.min(Math.max(count, 0), 5);
   if (n === 0) {
     return (
-      <div className="seat-hand" aria-hidden>
+      <div className="seat-hand" data-card-back={cardBack || undefined} aria-hidden>
         <span className="text-[0.6rem] text-white/30 absolute left-1/2 -translate-x-1/2 bottom-0">
           —
         </span>
@@ -75,7 +76,12 @@ function MiniHand({ count }: { count: number }) {
   }
   const mid = (n - 1) / 2;
   return (
-    <div className="seat-hand" role="img" aria-label={`${n} carte${n > 1 ? 's' : ''}`}>
+    <div
+      className="seat-hand"
+      data-card-back={cardBack || undefined}
+      role="img"
+      aria-label={`${n} carte${n > 1 ? 's' : ''}`}
+    >
       {Array.from({ length: n }, (_, i) => (
         <span
           key={i}
@@ -155,24 +161,24 @@ export function SeatBadge({
                 strokeDasharray={RING_C}
                 strokeDashoffset={RING_C * (1 - timerProgress)}
                 style={
-                  { '--ring-color': urgent ? '#fb7185' : '#22d3ee' } as CSSProperties
+                  { '--ring-color': urgent ? '#fb7185' : '#00d4ff' } as CSSProperties
                 }
               />
             </svg>
           )}
           {isLeader && (
             <span className="seat-badge badge--leader" title="Meneur" aria-hidden>
-              👑
+              <IconCrown className="w-2.5 h-2.5 text-amber-300" />
             </span>
           )}
           {player.isBot && (
             <span className="seat-badge badge--bot" title="Robot" aria-hidden>
-              🤖
+              <IconBot className="w-2.5 h-2.5 text-[#00d4ff]" />
             </span>
           )}
           {hasPlayed && (
             <span className="seat-badge badge--played" title="A joué" aria-hidden>
-              ✓
+              <IconCheck className="w-2.5 h-2.5 text-emerald-300" />
             </span>
           )}
           {mood === 'thinking' && (
@@ -198,7 +204,7 @@ export function SeatBadge({
           </div>
         </div>
 
-        {!player.eliminated && <MiniHand count={handSize} />}
+        {!player.eliminated && <MiniHand count={handSize} cardBack={player.cardBack} />}
 
         {offline && (
           <span

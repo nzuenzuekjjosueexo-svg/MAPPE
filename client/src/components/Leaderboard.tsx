@@ -1,5 +1,6 @@
 import type { LeaderboardEntry } from '../types';
 import { rankStyle } from '../utils/rank';
+import { IconArrowLeft, IconMedal, IconRefresh } from './Icons';
 
 interface LeaderboardProps {
   connected: boolean;
@@ -9,7 +10,12 @@ interface LeaderboardProps {
   onBack: () => void;
 }
 
-const MEDALS = ['🥇', '🥈', '🥉'];
+function positionTone(index: number): string {
+  if (index === 0) return 'text-amber-300 bg-amber-500/15 border-amber-400/35';
+  if (index === 1) return 'text-slate-200 bg-slate-400/15 border-slate-300/35';
+  if (index === 2) return 'text-orange-300 bg-orange-500/15 border-orange-400/35';
+  return 'text-[#8D98A8] bg-[#11131B] border-white/8';
+}
 
 export function Leaderboard({
   connected,
@@ -19,38 +25,52 @@ export function Leaderboard({
   onBack,
 }: LeaderboardProps) {
   return (
-    <div className="min-h-screen flex items-center justify-center p-5">
-      <div className="w-full max-w-md animate-fade-in">
-        <div className="flex items-center justify-between mb-6">
+    <div className="app-shell">
+      <div className="w-full max-w-3xl mx-auto px-1 sm:px-4 py-3 sm:py-6 animate-fade-in min-w-0">
+        <header className="flex items-center justify-between gap-2 mb-5">
           <button
             type="button"
             onClick={onBack}
-            className="text-sm text-white/55 hover:text-white/90 transition flex items-center gap-1.5"
+            className="btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm shrink-0"
           >
-            ← Retour
+            <IconArrowLeft className="w-4 h-4" />
+            <span>Accueil</span>
           </button>
+          <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 truncate">
+            Classement général
+          </h1>
           <button
             type="button"
             onClick={onRefresh}
             disabled={!connected}
-            className="text-xs text-white/60 hover:text-white/90 underline disabled:opacity-40 disabled:cursor-not-allowed"
+            aria-label="Actualiser le classement"
+            className="btn-secondary min-h-[42px] min-w-[42px] px-3 rounded-xl text-sm shrink-0"
           >
-            Actualiser
+            <IconRefresh className="w-4 h-4" />
           </button>
-        </div>
+        </header>
 
-        <div className="glass-strong rounded-3xl p-6 shadow-2xl shadow-black/50">
-          <div className="flex items-center gap-3 mb-5">
-            <span className="text-3xl">🏅</span>
-            <div>
-              <h1 className="text-2xl font-display font-bold text-glow">Classement</h1>
-              <p className="text-xs text-white/45">Meilleurs joueurs par trophées</p>
+        <div className="studio-card p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-3 mb-4 pb-4 border-b border-white/8">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#1E212C] border border-white/10 grid place-items-center text-emerald-400 shrink-0">
+                <IconMedal className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-display font-bold text-slate-50">
+                  Meilleurs joueurs
+                </h2>
+                <p className="text-xs text-[#8D98A8]">Classés par nombre de trophées</p>
+              </div>
             </div>
+            <span className="text-xs font-mono text-[#8D98A8] hidden sm:inline">
+              {entries.length} joueur{entries.length > 1 ? 's' : ''}
+            </span>
           </div>
 
           {entries.length === 0 ? (
-            <p className="py-8 text-center text-sm text-white/45">
-              Aucun classement pour l'instant. Jouez une partie pour apparaître ici !
+            <p className="py-10 text-center text-sm text-[#8D98A8]">
+              Aucun classement pour l’instant. Jouez une partie en ligne pour apparaître ici.
             </p>
           ) : (
             <ol className="flex flex-col gap-2">
@@ -61,42 +81,42 @@ export function Leaderboard({
                   <li
                     key={entry.userId}
                     className={[
-                      'flex items-center gap-3 px-3 py-2.5 rounded-xl border transition',
+                      'flex items-center gap-3 px-3.5 py-3 rounded-xl border transition',
                       isSelf
-                        ? 'bg-gradient-to-br from-violet-500/25 to-cyan-500/10 border-cyan-400/40'
-                        : 'bg-white/5 border-white/10',
+                        ? 'bg-[#00D4FF]/10 border-[#00D4FF]/45'
+                        : 'bg-[#1E212C] border-white/8',
                     ].join(' ')}
                   >
-                    <span className="w-7 text-center text-sm font-display font-bold text-white/70">
-                      {MEDALS[index] ?? index + 1}
+                    <span
+                      className={`w-8 h-8 rounded-lg border grid place-items-center font-mono text-xs font-bold shrink-0 ${positionTone(index)}`}
+                    >
+                      {index + 1}
                     </span>
-                    <span className="grid place-items-center w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500/40 to-cyan-500/30 border border-white/15 text-sm font-display font-bold shrink-0">
+                    <span className="grid place-items-center w-9 h-9 rounded-lg bg-[#11131B] border border-white/10 text-sm font-display font-bold text-slate-100 shrink-0">
                       {(entry.displayName || 'I').charAt(0).toUpperCase()}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold truncate">
+                      <p className="text-sm font-semibold text-slate-50 truncate">
                         {entry.displayName || 'Invité'}
-                        {isSelf && <span className="ml-1.5 text-[0.65rem] text-cyan-200">(vous)</span>}
+                        {isSelf && (
+                          <span className="ml-1.5 text-xs font-normal text-[#00D4FF]">(vous)</span>
+                        )}
                       </p>
-                      <span
-                        className={[
-                          'inline-block mt-0.5 text-[0.6rem] uppercase tracking-wider px-1.5 py-0.5 rounded-full border',
-                          badge.badgeClass,
-                        ].join(' ')}
-                      >
-                        {badge.icon} {badge.label} · {entry.wins} V / {entry.gamesPlayed} P
-                      </span>
+                      <p className="text-xs text-[#8D98A8] truncate mt-0.5">
+                        <span className={badge.textClass}>{badge.label}</span>
+                        <span> · </span>
+                        <span className="font-mono tabular-nums">
+                          {entry.wins} V / {entry.gamesPlayed} P
+                        </span>
+                      </p>
                     </div>
-                    {/* Les trophées classent ; l'ELO reste en second plan, en
-                        gris, pour qui veut suivre sa force réelle. */}
                     <div className="text-right shrink-0">
-                      <div className="text-lg font-display font-bold leading-none text-amber-200">
+                      <div className="text-lg font-display font-extrabold leading-none text-amber-300 tabular-nums">
                         {entry.trophies ?? 0}
                       </div>
-                      <div className="text-[0.6rem] uppercase tracking-wider text-white/45 mt-0.5">
-                        Trophées
+                      <div className="text-[0.65rem] text-[#8D98A8] font-mono mt-1">
+                        ELO {entry.elo}
                       </div>
-                      <div className="text-[0.58rem] text-white/30 mt-0.5">ELO {entry.elo}</div>
                     </div>
                   </li>
                 );

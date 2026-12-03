@@ -1,8 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react';
 import type { TournamentFormat, TournamentSummary } from '../types';
+import { IconArrowLeft, IconRefresh, IconTrophy } from './Icons';
 
 interface TournamentsProps {
   tournaments: TournamentSummary[];
+  displayName?: string;
+  onSaveDisplayName?: (name: string) => Promise<boolean>;
   error: string | null;
   onRefresh: () => void;
   onCreate: (
@@ -24,6 +27,8 @@ const FORMAT_LABELS: Record<TournamentFormat, string> = {
 
 export function Tournaments({
   tournaments,
+  displayName = '',
+  onSaveDisplayName,
   error,
   onRefresh,
   onCreate,
@@ -33,6 +38,7 @@ export function Tournaments({
   onClearError,
 }: TournamentsProps) {
   const [showCreate, setShowCreate] = useState(false);
+  const [pseudoDraft, setPseudoDraft] = useState(displayName);
   const [name, setName] = useState('');
   const [format, setFormat] = useState<TournamentFormat>('single_elim');
   const [maxPlayers, setMaxPlayers] = useState(8);
@@ -40,16 +46,27 @@ export function Tournaments({
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (displayName) setPseudoDraft(displayName);
+  }, [displayName]);
+
+  useEffect(() => {
     onRefresh();
-    // Refresh occasionally while browsing so new tournaments appear.
     const id = setInterval(onRefresh, 5000);
     return () => clearInterval(id);
   }, [onRefresh]);
+
+  const ensurePseudo = async () => {
+    const trimmed = pseudoDraft.trim();
+    if (onSaveDisplayName && trimmed && trimmed !== displayName) {
+      await onSaveDisplayName(trimmed);
+    }
+  };
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim() || busy) return;
     setBusy(true);
+    await ensurePseudo();
     const ok = await onCreate(name.trim(), format, maxPlayers, playersPerMatch);
     setBusy(false);
     if (ok) {
@@ -61,183 +78,222 @@ export function Tournaments({
   const handleJoin = async (id: string) => {
     if (busy) return;
     setBusy(true);
+    await ensurePseudo();
     await onJoin(id);
     setBusy(false);
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-5">
-      <div className="w-full max-w-lg animate-fade-in">
-        <div className="flex items-center justify-between mb-6">
+    <div className="app-shell">
+      <div className="w-full max-w-4xl mx-auto px-1 sm:px-4 py-3 sm:py-6 animate-fade-in min-w-0">
+        <header className="flex items-center justify-between gap-2 mb-5">
           <button
             type="button"
             onClick={onBack}
-            className="px-3 py-2 rounded-xl text-sm text-white/70 bg-white/5 border border-white/10 transition hover:bg-white/10"
+            className="btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm shrink-0"
           >
-            ← Accueil
+            <IconArrowLeft className="w-4 h-4" />
+            <span>Accueil</span>
           </button>
-          <h1 className="text-3xl font-display font-bold text-glow">🏆 Tournois</h1>
-          <span className="w-[72px]" />
-        </div>
-
-        <div className="glass-strong rounded-3xl p-6 shadow-2xl shadow-black/50">
+          <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 truncate">
+            Tournois
+          </h1>
           <button
             type="button"
-            onClick={() => {
-              onClearError();
-              setShowCreate((v) => !v);
-            }}
-            className="w-full py-3.5 rounded-xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition-all hover:-translate-y-0.5"
+            onClick={onRefresh}
+            aria-label="Actualiser les tournois"
+            className="btn-secondary min-h-[42px] min-w-[42px] px-3 rounded-xl text-sm shrink-0"
           >
-            {showCreate ? 'Fermer' : '+ Créer un tournoi'}
+            <IconRefresh className="w-4 h-4" />
           </button>
+        </header>
 
-          {showCreate && (
-            <form onSubmit={handleCreate} className="mt-4 flex flex-col gap-4 animate-fade-in">
-              <label className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium uppercase tracking-wider text-white/45">
-                  Nom du tournoi
+        <div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr] items-start">
+          {/* Colonne gauche : Pseudo & création */}
+          <section className="studio-card p-5">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-9 h-9 rounded-xl bg-[#1E212C] border border-white/10 grid place-items-center text-amber-400 shrink-0">
+                <IconTrophy className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-base font-display font-bold text-slate-50">Organiser</h2>
+                <p className="text-xs text-[#8D98A8]">Tableaux à élimination ou championnats</p>
+              </div>
+            </div>
+
+            {onSaveDisplayName && (
+              <label className="flex flex-col gap-1.5 mb-4">
+                <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
+                  Votre pseudo en tournoi
                 </span>
                 <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ex. Coupe du salon"
-                  maxLength={40}
-                  className="px-4 py-3 rounded-xl bg-black/30 border border-white/10 text-white placeholder:text-white/30 outline-none transition focus:border-cyan-400/60"
+                  value={pseudoDraft}
+                  onChange={(e) => setPseudoDraft(e.target.value)}
+                  onBlur={() => void ensurePseudo()}
+                  placeholder="Ex. Simon"
+                  maxLength={20}
+                  className="px-4 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
                 />
               </label>
+            )}
 
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium uppercase tracking-wider text-white/45">
-                  Format
-                </span>
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-white/5 border border-white/10">
-                  {(['single_elim', 'round_robin'] as const).map((f) => (
-                    <button
-                      key={f}
-                      type="button"
-                      onClick={() => setFormat(f)}
-                      className={[
-                        'py-2.5 rounded-xl text-sm font-semibold transition-all',
-                        format === f
-                          ? 'bg-gradient-to-br from-violet-500/90 to-cyan-500/80 text-white shadow-lg shadow-violet-500/25'
-                          : 'text-white/55 hover:text-white/80',
-                      ].join(' ')}
-                    >
-                      {FORMAT_LABELS[f]}
-                    </button>
-                  ))}
-                </div>
-                <p className="text-xs text-white/45 leading-relaxed">
-                  {format === 'single_elim'
-                    ? 'Bracket à élimination directe : le gagnant de chaque table avance.'
-                    : 'Championnat : plusieurs manches, points au vainqueur, classement final.'}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs font-medium uppercase tracking-wider text-white/45">
-                    Joueurs max
-                  </span>
-                  <select
-                    value={maxPlayers}
-                    onChange={(e) => setMaxPlayers(Number(e.target.value))}
-                    className="px-4 py-3 rounded-xl bg-black/30 border border-white/10 text-white outline-none transition focus:border-cyan-400/60"
-                  >
-                    {[4, 6, 8, 12, 16, 24, 32].map((n) => (
-                      <option key={n} value={n} className="bg-slate-900">
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs font-medium uppercase tracking-wider text-white/45">
-                    Joueurs / table
-                  </span>
-                  <select
-                    value={playersPerMatch}
-                    onChange={(e) => setPlayersPerMatch(Number(e.target.value))}
-                    className="px-4 py-3 rounded-xl bg-black/30 border border-white/10 text-white outline-none transition focus:border-cyan-400/60"
-                  >
-                    {[2, 3, 4].map((n) => (
-                      <option key={n} value={n} className="bg-slate-900">
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-
-              <button
-                type="submit"
-                disabled={!name.trim() || busy}
-                className="py-3 rounded-xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition-all hover:-translate-y-0.5 disabled:opacity-40 disabled:hover:translate-y-0 disabled:cursor-not-allowed"
-              >
-                {busy ? 'Création…' : 'Créer et ouvrir les inscriptions'}
-              </button>
-            </form>
-          )}
-
-          {error && (
-            <div
-              role="alert"
-              className="mt-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm bg-rose-500/15 border border-rose-500/40 text-rose-100 animate-pop-in"
-            >
-              <span>{error}</span>
-              <button type="button" onClick={onClearError} className="text-rose-200/70 text-lg leading-none">
-                ×
-              </button>
-            </div>
-          )}
-
-          <div className="mt-6 flex items-center justify-between mb-3">
-            <h2 className="text-lg font-semibold">Tournois ouverts</h2>
             <button
               type="button"
-              onClick={onRefresh}
-              className="text-xs text-cyan-300/80 hover:text-cyan-200 underline"
+              onClick={() => {
+                onClearError();
+                setShowCreate((v) => !v);
+              }}
+              className="btn-primary w-full min-h-[46px] rounded-xl text-sm"
             >
-              Actualiser
+              {showCreate ? 'Fermer le formulaire' : 'Créer un tournoi'}
             </button>
-          </div>
 
-          {tournaments.length === 0 ? (
-            <p className="text-sm text-white/40 py-8 text-center">
-              Aucun tournoi pour le moment. Créez-en un !
-            </p>
-          ) : (
-            <ul className="grid gap-2.5">
-              {tournaments.map((t) => {
-                const full = t.playerCount >= t.maxPlayers;
-                const open = t.status === 'registration';
-                return (
-                  <li
-                    key={t.id}
-                    className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3.5 animate-pop-in"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold truncate">{t.name}</p>
-                      <p className="text-xs text-white/45">
-                        {FORMAT_LABELS[t.format]} · {t.playerCount}/{t.maxPlayers} joueurs ·{' '}
-                        {t.playersPerMatch}/table
-                        {!open && ' · en cours'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => (open ? handleJoin(t.id) : onView(t.id))}
-                      disabled={busy || (open && full)}
-                      className="shrink-0 px-4 py-2 rounded-xl text-sm font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition hover:-translate-y-0.5 disabled:opacity-40 disabled:hover:translate-y-0 disabled:cursor-not-allowed"
+            {showCreate && (
+              <form onSubmit={handleCreate} className="mt-4 pt-4 border-t border-white/8 flex flex-col gap-3.5 animate-fade-in">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
+                    Nom du tournoi
+                  </span>
+                  <input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Ex. Coupe du salon"
+                    maxLength={40}
+                    className="px-4 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
+                  />
+                </label>
+
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
+                    Format
+                  </span>
+                  <div className="grid grid-cols-2 gap-1 seg-track">
+                    {(['single_elim', 'round_robin'] as const).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        data-active={format === f}
+                        onClick={() => setFormat(f)}
+                        className="seg-btn py-2 text-xs font-semibold"
+                      >
+                        {FORMAT_LABELS[f]}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-[#8D98A8] leading-relaxed">
+                    {format === 'single_elim'
+                      ? 'Tableau à élimination directe : le gagnant de chaque table avance.'
+                      : 'Championnat : plusieurs manches, classement aux points.'}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
+                      Joueurs max
+                    </span>
+                    <select
+                      value={maxPlayers}
+                      onChange={(e) => setMaxPlayers(Number(e.target.value))}
+                      className="px-3.5 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-slate-50 outline-none focus:border-[#00D4FF]"
                     >
-                      {open ? (full ? 'Complet' : 'Rejoindre') : 'Voir'}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                      {[4, 6, 8, 12, 16, 24, 32].map((n) => (
+                        <option key={n} value={n} className="bg-[#171922]">
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
+                      Joueurs / table
+                    </span>
+                    <select
+                      value={playersPerMatch}
+                      onChange={(e) => setPlayersPerMatch(Number(e.target.value))}
+                      className="px-3.5 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-slate-50 outline-none focus:border-[#00D4FF]"
+                    >
+                      {[2, 3, 4].map((n) => (
+                        <option key={n} value={n} className="bg-[#171922]">
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={!name.trim() || busy}
+                  className="btn-primary min-h-[44px] rounded-xl text-sm"
+                >
+                  {busy ? 'Création…' : 'Ouvrir les inscriptions'}
+                </button>
+              </form>
+            )}
+
+            {error && (
+              <div
+                role="alert"
+                className="mt-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-xs bg-rose-500/12 border border-rose-500/35 text-rose-200 animate-pop-in"
+              >
+                <span>{error}</span>
+                <button
+                  type="button"
+                  onClick={onClearError}
+                  className="shrink-0 underline hover:text-white"
+                >
+                  Fermer
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* Colonne droite : Liste */}
+          <section className="studio-card p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-base font-display font-bold text-slate-50">
+                Tournois ouverts
+              </h2>
+              <span className="text-xs font-mono text-[#8D98A8]">{tournaments.length}</span>
+            </div>
+
+            {tournaments.length === 0 ? (
+              <p className="text-sm text-[#8D98A8] py-10 text-center">
+                Aucun tournoi actif pour le moment.
+              </p>
+            ) : (
+              <ul className="grid gap-2.5">
+                {tournaments.map((t) => {
+                  const full = t.playerCount >= t.maxPlayers;
+                  const open = t.status === 'registration';
+                  return (
+                    <li
+                      key={t.id}
+                      className="studio-subcard flex items-center gap-3 p-3.5 animate-pop-in"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-slate-50 truncate">{t.name}</p>
+                        <p className="text-xs text-[#8D98A8] mt-0.5">
+                          {FORMAT_LABELS[t.format]} · {t.playerCount}/{t.maxPlayers} joueurs ·{' '}
+                          {t.playersPerMatch}/table
+                          {!open && ' · en cours'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => (open ? handleJoin(t.id) : onView(t.id))}
+                        disabled={busy || (open && full)}
+                        className="btn-primary shrink-0 px-4 min-h-[40px] rounded-xl text-xs"
+                      >
+                        {open ? (full ? 'Complet' : 'Rejoindre') : 'Voir'}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </div>
       </div>
     </div>

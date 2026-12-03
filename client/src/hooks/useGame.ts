@@ -7,6 +7,8 @@ import type {
   Card,
   CardPlayedEvent,
   CosmeticCatalogueAck,
+  EmoteBroadcast,
+  EmoteId,
   GameOverEvent,
   GameStateSyncEvent,
   JoinRandomRoomAck,
@@ -40,17 +42,24 @@ import type {
   TurnResolvedEvent,
   UserStats,
   WinReason,
+  XpAward,
+  XpProgress,
 } from '../types';
 import { sfx } from '../audio/sfx';
 import { haptics } from '../utils/haptics';
 import { usePrefs } from '../prefs/PrefsContext';
 import { SUIT_LABELS, getValidPlays, serializeCardForSocket } from '../utils/cards';
 import { preloadSkin } from '../utils/skins';
+import { DEFAULT_EMOTES } from '../components/EmoteWheel';
+import type { SeatEmote } from '../components/SeatBadge';
+
+const EMOTE_META = new Map(DEFAULT_EMOTES.map((e) => [e.id, { glyph: e.glyph, label: e.label }]));
+const EMOTE_DISPLAY_MS = 2400;
 
 /** Same origin for tunnel (ngrok/localtunnel); override via VITE_SERVER_URL for split dev ports. */
 const SERVER_URL =
   import.meta.env.VITE_SERVER_URL ??
-  (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3001');
+  (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
 
 /** localStorage keys for the persistent guest identity (Phase 0). */
 const DEVICE_TOKEN_KEY = 'lamappe_device_token';
@@ -831,8 +840,12 @@ export interface GameState {
    */
   disconnectedAt: number | null;
 
-  // ── Cosmétiques ──────────────────────────────────────────────────────────
+  // ── Cosmétiques & progression XP ─────────────────────────────────────────
   cosmetics: CosmeticCatalogueAck | null;
+  progression: XpProgress | null;
+  xpAward: XpAward | null;
+  /** Emotes actives par siège (`userId -> SeatEmote`). */
+  seatEmotes: Record<string, SeatEmote>;
 }
 
 const initialState: GameState = {
@@ -873,6 +886,9 @@ const initialState: GameState = {
   graceMs: 40_000,
   disconnectedAt: null,
   cosmetics: null,
+  progression: null,
+  xpAward: null,
+  seatEmotes: {},
 };
 
 /** Marque un événement serveur : nom + compteur + payload (audit §5.9). */
@@ -902,9 +918,11 @@ function resetToLobbyState(s: GameState): GameState {
     rank: s.rank,
     rankLadder: s.rankLadder,
     cosmetics: s.cosmetics,
+    progression: s.progression,
     // Le gain de la dernière partie survit à la sortie de table : c'est
     // justement au retour au menu qu'on l'anime.
     trophyAward: s.trophyAward,
+    xpAward: s.xpAward,
   };
 }
 
@@ -934,6 +952,7 @@ export function useGame() {
   const currentTournamentIdRef = useRef<string | null>(null);
   const clockOffsetRef = useRef<number>(0);
   const lastDealAtRef = useRef<number>(0);
+  const emoteSeqRef = useRef<number>(0);
   const timeoutsRef = useRef<number[]>([]);
 
   // ── Préférences (rythme, sons, vibration) lues via des refs dans le moteur ──
@@ -1308,6 +1327,9 @@ export function useGame() {
         playerId: payload.userId,
         account: payload.account,
         stats: payload.stats,
+        progression: payload.progression ?? s.progression,
+        rank: payload.rank ?? s.rank,
+        rankLadder: payload.rankLadder ?? s.rankLadder,
       }));
     });
 
@@ -1316,6 +1338,7 @@ export function useGame() {
         ...s,
         account: payload.account ?? s.account,
         stats: payload.stats ?? s.stats,
+        progression: payload.progression ?? s.progression,
         rank: payload.rank ?? s.rank,
         rankLadder: payload.rankLadder ?? s.rankLadder,
       }));
@@ -1611,6 +1634,8 @@ export function useGame() {
             gameOver: null,
             lastTrick: null,
             trophyAward: null,
+            xpAward: null,
+            seatEmotes: {},
             statusMessage: 'Nouvelle partie',
             timerRemainingMs: null,
             timerEndsAt: null,
@@ -1666,6 +1691,51 @@ export function useGame() {
           payload,
         ),
       );
+    });
+
+    // Gain d'XP & niveaux débloqués en fin de partie (lot H).
+    socket.on('xp_awarded', (payload: XpAward) => {
+      if (payload.leveledUp) sfx.play('level-up');
+      applyState((s) =>
+        withEvent(
+          {
+            ...s,
+            xpAward: payload,
+            progression: payload.progression,
+            cosmetics: payload.unlocked.length > 0 ? null : s.cosmetics,
+            stats: s.stats ? { ...s.stats, xp: payload.xp, level: payload.level } : s.stats,
+          },
+          'xp_awarded',
+          payload,
+        ),
+      );
+    });
+
+    // Emotes reçues en direct autour de la table.
+    socket.on('emote_received', (payload: EmoteBroadcast) => {
+      if (roomCodeRef.current !== payload.roomCode) return;
+      const meta = EMOTE_META.get(payload.emote);
+      if (!meta) return;
+      emoteSeqRef.current += 1;
+      const seq = emoteSeqRef.current;
+      if (payload.userId !== playerIdRef.current) sfx.play('emote');
+      applyState((s) => ({
+        ...s,
+        seatEmotes: {
+          ...s.seatEmotes,
+          [payload.userId]: { glyph: meta.glyph, label: meta.label, seq },
+        },
+      }));
+      const timerId = window.setTimeout(() => {
+        applyState((s) => {
+          const cur = s.seatEmotes[payload.userId];
+          if (!cur || cur.seq !== seq) return s;
+          const next = { ...s.seatEmotes };
+          delete next[payload.userId];
+          return { ...s, seatEmotes: next };
+        });
+      }, EMOTE_DISPLAY_MS);
+      timeoutsRef.current.push(timerId);
     });
 
     /**
@@ -1921,6 +1991,8 @@ export function useGame() {
         gameOver: null,
         lastTrick: null,
         trophyAward: null,
+        xpAward: null,
+        seatEmotes: {},
       }));
     },
     [applyState, resetTable, setSnapshot],
@@ -2205,6 +2277,7 @@ export function useGame() {
       ok: boolean;
       account?: AccountStatus | null;
       stats?: UserStats | null;
+      progression?: XpProgress;
       rank?: RankInfo;
       rankLadder?: RankTierSummary[];
     }>('get_profile', {});
@@ -2213,6 +2286,7 @@ export function useGame() {
         ...s,
         account: res.account ?? s.account,
         stats: res.stats ?? s.stats,
+        progression: res.progression ?? s.progression,
         rank: res.rank ?? s.rank,
         rankLadder: res.rankLadder ?? s.rankLadder,
       }));
@@ -2264,7 +2338,13 @@ export function useGame() {
 
   const getCosmetics = useCallback(async (): Promise<void> => {
     const res = await emit<CosmeticCatalogueAck>('get_cosmetics', {});
-    if (res.ok) applyState((s) => ({ ...s, cosmetics: res }));
+    if (res.ok) {
+      applyState((s) => ({
+        ...s,
+        cosmetics: res,
+        progression: res.progression ?? s.progression,
+      }));
+    }
   }, [applyState, emit]);
 
   /**
@@ -2282,11 +2362,43 @@ export function useGame() {
         applyState((s) => ({ ...s, error: res.error ?? 'Cosmétique indisponible.' }));
         return false;
       }
-      applyState((s) => ({ ...s, cosmetics: res, error: null }));
+      applyState((s) => ({
+        ...s,
+        cosmetics: res,
+        progression: res.progression ?? s.progression,
+        error: null,
+      }));
       return true;
     },
     [applyState, emit],
   );
+
+  const addBotToRoom = useCallback(async (): Promise<boolean> => {
+    const roomCode = roomCodeRef.current;
+    if (!roomCode) return false;
+    sfx.unlock();
+    const res = await emit<{ ok: boolean; error?: string }>('add_bot_to_room', { roomCode });
+    if (!res.ok) {
+      applyState((s) => ({ ...s, error: res.error ?? 'Impossible d’ajouter un robot.' }));
+      return false;
+    }
+    return true;
+  }, [applyState, emit]);
+
+  const sendEmote = useCallback((emote: EmoteId | string) => {
+    const socket = socketRef.current;
+    const roomCode = roomCodeRef.current;
+    if (!socket || !roomCode) return;
+    socket.emit('send_emote', { roomCode, emote });
+  }, []);
+
+  const clearXpAward = useCallback(() => {
+    applyState((s) => (s.xpAward === null ? s : { ...s, xpAward: null }));
+  }, [applyState]);
+
+  const clearTrophyAward = useCallback(() => {
+    applyState((s) => (s.trophyAward === null ? s : { ...s, trophyAward: null }));
+  }, [applyState]);
 
   const setDisplayName = useCallback(
     async (displayName: string): Promise<boolean> => {
@@ -2317,6 +2429,9 @@ export function useGame() {
         error?: string;
         account?: AccountStatus | null;
         stats?: UserStats | null;
+        progression?: XpProgress;
+        rank?: RankInfo;
+        rankLadder?: RankTierSummary[];
       }>('claim_account', { username, password });
       if (!res.ok) {
         applyState((s) => ({ ...s, error: res.error ?? 'Impossible de créer le compte.' }));
@@ -2326,6 +2441,9 @@ export function useGame() {
         ...s,
         account: res.account ?? s.account,
         stats: res.stats ?? s.stats,
+        progression: res.progression ?? s.progression,
+        rank: res.rank ?? s.rank,
+        rankLadder: res.rankLadder ?? s.rankLadder,
         error: null,
       }));
       return true;
@@ -2343,19 +2461,21 @@ export function useGame() {
         displayName?: string;
         account?: AccountStatus | null;
         stats?: UserStats | null;
+        progression?: XpProgress;
+        rank?: RankInfo;
+        rankLadder?: RankTierSummary[];
       }>('login_account', { username, password });
       if (!res.ok || !res.userId || !res.deviceToken) {
         applyState((s) => ({ ...s, error: res.error ?? 'Connexion impossible.' }));
         return false;
       }
 
-      // Adopt the recovered identity: persist its token/userId, then reconnect
-      // so every subsequent frame routes through the recovered userId server-side.
+      // Le serveur réattache déjà le socket en direct (rebindSocket + game_state_sync) :
+      // on met à jour `socket.auth` pour d'éventuelles reconnexions futures sans couper le lien actif.
       persistIdentity(res.deviceToken, res.userId);
       const socket = socketRef.current;
       if (socket) {
         socket.auth = { token: res.deviceToken };
-        socket.disconnect().connect();
       }
       playerIdRef.current = res.userId;
       applyState((s) => ({
@@ -2363,6 +2483,10 @@ export function useGame() {
         playerId: res.userId ?? s.playerId,
         account: res.account ?? s.account,
         stats: res.stats ?? s.stats,
+        progression: res.progression ?? s.progression,
+        rank: res.rank ?? s.rank,
+        rankLadder: res.rankLadder ?? s.rankLadder,
+        cosmetics: null,
         error: null,
       }));
       return true;
@@ -2567,6 +2691,8 @@ export function useGame() {
         joinedViaQuickMatch: false,
         gameOver: null,
         lastTrick: null,
+        xpAward: null,
+        seatEmotes: {},
         appView: 'waiting',
       }));
     },
@@ -2587,6 +2713,8 @@ export function useGame() {
       roomCode: null,
       gameOver: null,
       lastTrick: null,
+      xpAward: null,
+      seatEmotes: {},
       appView: 'tournaments',
     }));
     if (tournamentId) void getTournament(tournamentId);
@@ -2690,6 +2818,8 @@ export function useGame() {
     joinRoom,
     quickMatch,
     playVsBots,
+    addBotToRoom,
+    sendEmote,
     cancelQuickMatch,
     setAppView,
     listLeaderboard,
@@ -2698,6 +2828,8 @@ export function useGame() {
     playCard,
     dumpAll,
     clearError,
+    clearXpAward,
+    clearTrophyAward,
     leaveRoom,
     replayGame,
     refreshProfile,

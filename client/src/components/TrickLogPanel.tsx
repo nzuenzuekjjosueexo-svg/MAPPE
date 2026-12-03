@@ -2,11 +2,8 @@ import type { Card, PlayerView, Suit } from '../types';
 import { SUIT_COLORS_ON_DARK, SUIT_LABELS, SUIT_SYMBOLS } from '../utils/cards';
 import { MiniCard } from './MiniCard';
 import { SidePanel } from './SidePanel';
+import { IconCrown, IconLog, IconTrophy } from './Icons';
 
-/**
- * Un pli résolu, tel que la file d'animation du lot G l'archive.
- * `plays` est ordonné : le meneur d'abord, puis l'ordre de table.
- */
 export interface TrickRecord {
   turnNumber: number;
   demandedSuit: Suit;
@@ -19,16 +16,10 @@ export interface TrickLogPanelProps {
   onClose: () => void;
   tricks: TrickRecord[];
   players: Record<string, PlayerView>;
-  /** Permet d'écrire « Vous » à la place du pseudo. Facultatif. */
   selfId?: string | null;
 }
 
-/**
- * Journal des plis de la partie en cours — le plus récent en haut.
- * Vue pure : aucune accumulation ici, le lot G fournit `tricks`.
- */
 export function TrickLogPanel({ open, onClose, tricks, players, selfId }: TrickLogPanelProps) {
-  // Tri défensif : l'ordre d'arrivée de la source n'est pas garanti.
   const ordered = [...tricks].sort((a, b) => b.turnNumber - a.turnNumber);
 
   return (
@@ -44,12 +35,10 @@ export function TrickLogPanel({ open, onClose, tricks, players, selfId }: TrickL
     >
       {ordered.length === 0 ? (
         <div className="py-12 text-center">
-          <p className="text-4xl mb-3" aria-hidden="true">
-            📜
-          </p>
-          <p className="font-display text-lg text-white/70">Le journal est vierge</p>
-          <p className="mt-1.5 text-sm text-white/40 leading-relaxed">
-            Chaque pli résolu viendra s'inscrire ici, avec les cartes de tout le monde.
+          <IconLog className="w-8 h-8 mx-auto mb-3 text-[#8D98A8]" />
+          <p className="font-display text-base font-bold text-slate-200">Le journal est vierge</p>
+          <p className="mt-1.5 text-sm text-[#8D98A8] leading-relaxed">
+            Chaque pli résolu viendra s’inscrire ici, avec les cartes de tout le monde.
           </p>
         </div>
       ) : (
@@ -62,14 +51,14 @@ export function TrickLogPanel({ open, onClose, tricks, players, selfId }: TrickL
             return (
               <li
                 key={trick.turnNumber}
-                className="rounded-2xl bg-white/[0.04] border border-white/10 p-3"
+                className="rounded-xl bg-[#1E212C] border border-white/8 p-3"
               >
                 <div className="flex items-center justify-between gap-2 mb-2.5">
-                  <span className="text-[0.65rem] uppercase tracking-[0.18em] text-white/40">
+                  <span className="text-[0.68rem] font-mono uppercase tracking-wider text-[#8D98A8]">
                     Tour {trick.turnNumber}
                   </span>
                   <span
-                    className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-black/30 border border-white/10"
+                    className="flex items-center gap-1 text-xs font-semibold"
                     style={{ color: SUIT_COLORS_ON_DARK[trick.demandedSuit] }}
                   >
                     <span aria-hidden="true">{SUIT_SYMBOLS[trick.demandedSuit]}</span>
@@ -94,29 +83,29 @@ export function TrickLogPanel({ open, onClose, tricks, players, selfId }: TrickL
                         </span>
                         <span
                           className={[
-                            'text-sm truncate flex-1 min-w-0',
-                            isWinner ? 'text-amber-200 font-semibold' : 'text-white/70',
+                            'text-sm truncate flex-1 min-w-0 inline-flex items-center gap-1.5',
+                            isWinner ? 'text-amber-300 font-semibold' : 'text-slate-200',
                           ].join(' ')}
                         >
-                          {name}
+                          <span className="truncate">{name}</span>
                           {isLeader && (
-                            <span className="ml-1 text-white/35" title="A mené le pli">
-                              <span aria-hidden="true">👑</span>
+                            <span className="text-amber-300/80 shrink-0" title="A mené le pli">
+                              <IconCrown className="w-3.5 h-3.5" />
                               <span className="sr-only">meneur</span>
                             </span>
                           )}
                         </span>
                         {!followed && (
                           <span
-                            className="shrink-0 text-[0.6rem] uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-white/5 text-white/40"
+                            className="shrink-0 text-[0.65rem] uppercase tracking-wider text-[#8D98A8]"
                             title="N'a pas suivi la couleur demandée"
                           >
                             dort
                           </span>
                         )}
                         {isWinner && (
-                          <span className="shrink-0 text-sm" title="Remporte le pli">
-                            <span aria-hidden="true">🏆</span>
+                          <span className="shrink-0 text-amber-300" title="Remporte le pli">
+                            <IconTrophy className="w-3.5 h-3.5" />
                             <span className="sr-only">remporte le pli</span>
                           </span>
                         )}

@@ -21,7 +21,7 @@
  * ce qui purge les anciens caches dans `activate` — sans lui, un vieux cache
  * survivrait indéfiniment.
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = `lamappe-shell-${VERSION}`;
 const ASSET_CACHE = `lamappe-assets-${VERSION}`;
 const SKIN_CACHE = `lamappe-skins-${VERSION}`;
@@ -31,13 +31,19 @@ const CACHES = [SHELL_CACHE, ASSET_CACHE, SKIN_CACHE, FONT_CACHE];
 
 /**
  * Minimum vital préchargé à l'installation.
- *
- * Les bundles JS/CSS n'y figurent PAS : Vite leur donne un nom haché à chaque
- * build, impossible à connaître d'ici. Ils sont mis en cache à la volée au
- * premier chargement — ce qui suffit, puisque la première visite se fait
- * forcément en ligne.
  */
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
+const SHELL = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/favicon.svg',
+  '/favicon-32.png',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-192.png',
+  '/icon-maskable-512.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

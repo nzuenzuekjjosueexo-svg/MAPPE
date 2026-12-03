@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import type { Card, Rank, Suit } from '../types/game.js';
 import { RANKS, SUITS } from '../types/game.js';
 
@@ -53,7 +54,7 @@ export function compareCardsOfSuit(a: Card, b: Card, demandedSuit: Suit): number
 export function shuffleDeck(deck: Card[]): Card[] {
   const copy = [...deck];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = randomInt(0, i + 1);
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;

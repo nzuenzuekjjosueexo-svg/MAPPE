@@ -9,15 +9,14 @@ export interface RulesPanelProps {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mb-6 last:mb-1">
-      <h3 className="text-[0.7rem] font-semibold uppercase tracking-[0.2em] text-cyan-200/75 mb-2">
+      <h3 className="text-[0.7rem] font-semibold uppercase tracking-[0.16em] text-[#00D4FF] mb-2">
         {title}
       </h3>
-      <div className="text-sm text-white/70 leading-relaxed space-y-2.5">{children}</div>
+      <div className="text-sm text-[#B4BECB] leading-relaxed space-y-2.5">{children}</div>
     </section>
   );
 }
 
-/** Met en valeur une des trois façons de gagner. */
 function WinCard({
   index,
   title,
@@ -30,27 +29,23 @@ function WinCard({
   children: ReactNode;
 }) {
   return (
-    <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3">
+    <div className="rounded-xl bg-[#1E212C] border border-white/8 p-3.5">
       <p className="flex items-baseline gap-2 mb-1">
         <span
-          className="font-display font-bold text-base leading-none tabular-nums"
+          className="font-mono font-bold text-sm leading-none tabular-nums"
           style={{ color: accent }}
         >
-          {index}
+          {index}.
         </span>
-        <strong className="font-display text-base font-semibold" style={{ color: accent }}>
+        <strong className="font-display text-sm font-bold" style={{ color: accent }}>
           {title}
         </strong>
       </p>
-      <p className="text-sm text-white/65 leading-relaxed">{children}</p>
+      <p className="text-xs sm:text-sm text-[#B4BECB] leading-relaxed">{children}</p>
     </div>
   );
 }
 
-/**
- * Aide-mémoire des règles de La Mappe.
- * Écran de lecture : hiérarchie nette, phrases courtes, valeurs exactes du serveur.
- */
 export function RulesPanel({ open, onClose }: RulesPanelProps) {
   return (
     <SidePanel
@@ -59,36 +54,36 @@ export function RulesPanel({ open, onClose }: RulesPanelProps) {
       title="Les règles"
       subtitle="Tout tient en une page"
     >
-      <p className="mb-6 font-display text-lg leading-snug text-white/85">
-        Un pli, une couleur demandée, la plus forte l'emporte. Celui qui remporte le dernier pli
-        remporte la partie — sauf si quelqu'un a gagné avant.
+      <p className="mb-6 text-base font-medium leading-snug text-slate-100">
+        Un pli, une couleur demandée, la plus forte l’emporte. Celui qui remporte le dernier pli
+        remporte la partie — sauf si quelqu’un a gagné avant.
       </p>
 
       <Section title="Le paquet">
         <p>
-          <strong className="text-white/90">28 cartes</strong> : quatre couleurs — ♥ Cœur,
+          <strong className="text-slate-100">28 cartes</strong> : quatre couleurs — ♥ Cœur,
           ♦ Carreau, ♣ Trèfle, ♠ Pique — et sept rangs, du{' '}
-          <strong className="text-white/90">3 au 9</strong>. Ni figure, ni as, ni atout.
+          <strong className="text-slate-100">3 au 9</strong>. Ni figure, ni as, ni atout.
         </p>
         <p>
-          De <strong className="text-white/90">2 à 4 joueurs</strong>. Chacun reçoit{' '}
-          <strong className="text-white/90">5 cartes</strong>. Le reste du paquet dort : il ne
+          De <strong className="text-slate-100">2 à 4 joueurs</strong>. Chacun reçoit{' '}
+          <strong className="text-slate-100">5 cartes</strong>. Le reste du paquet dort : il ne
           rentrera pas en jeu.
         </p>
       </Section>
 
       <Section title="Les trois façons de gagner">
-        <WinCard index={1} title="Tout déposer" accent="#a3e635">
-          Avant de mener, avec vos 5 cartes encore en main, vous pouvez tout déposer d'un coup. Si
-          leur somme est <strong className="text-white/90">inférieure ou égale à 21</strong>, la
+        <WinCard index={1} title="Tout déposer" accent="#4ade80">
+          Avant de mener, avec vos 5 cartes encore en main, vous pouvez tout déposer d’un coup. Si
+          leur somme est <strong className="text-slate-100">inférieure ou égale à 21</strong>, la
           partie est à vous, immédiatement. Si elle dépasse 21,{' '}
-          <strong className="text-white/90">vous êtes éliminé</strong>. À ne tenter qu'à coup sûr.
+          <strong className="text-slate-100">vous êtes éliminé</strong>. À ne tenter qu’à coup sûr.
         </WinCard>
-        <WinCard index={2} title="Triple 7" accent="#fbbf24">
+        <WinCard index={2} title="Triple 7" accent="#f59e0b">
           Trois 7 dans votre main de départ : victoire immédiate, avant même le premier pli. Rien
-          à jouer, rien à annoncer — c'est automatique.
+          à jouer, rien à annoncer — c’est automatique.
         </WinCard>
-        <WinCard index={3} title="Dernier pli" accent="#22d3ee">
+        <WinCard index={3} title="Dernier pli" accent="#00d4ff">
           La fin normale. Quand toutes les mains sont vides, celui qui a remporté le dernier pli
           remporte la partie.
         </WinCard>

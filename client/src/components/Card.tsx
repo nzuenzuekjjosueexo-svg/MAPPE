@@ -71,6 +71,8 @@ export interface CardProps {
   /* — état visuel — */
   /** Dos visible : pilote `--face-deg` (0deg | 180deg). */
   faceDown?: boolean;
+  /** Motif de dos de carte équipé par le propriétaire. */
+  cardBack?: string;
   /** Lance le retournement dos → face. */
   flipping?: boolean;
   size?: CardSize;
@@ -193,6 +195,7 @@ function CornerIndex({
 export function Card({
   card,
   faceDown = false,
+  cardBack,
   flipping = false,
   size = 'md',
   selected = false,
@@ -324,6 +327,7 @@ export function Card({
       data-suit={card?.suit}
       data-rank={card?.rank}
       data-face={faceDown ? 'down' : 'up'}
+      data-card-back={cardBack || undefined}
       data-absolute={placement ? 'true' : undefined}
       data-interactive={isInteractive ? 'true' : undefined}
       data-selected={selected ? 'true' : undefined}
@@ -369,6 +373,7 @@ export function Card({
 
 export interface CardBackProps {
   size?: CardSize;
+  cardBack?: string;
   placement?: CardPlacement;
   className?: string;
   style?: CSSProperties;
@@ -384,6 +389,7 @@ export interface CardBackProps {
  */
 export function CardBack({
   size = 'md',
+  cardBack,
   placement,
   className = '',
   style,
@@ -410,6 +416,7 @@ export function CardBack({
       data-card-id={domId}
       data-size={size}
       data-face="down"
+      data-card-back={cardBack || undefined}
       data-absolute={placement ? 'true' : undefined}
       className={['card', className].filter(Boolean).join(' ')}
       style={slotStyle}

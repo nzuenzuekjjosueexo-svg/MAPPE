@@ -4,6 +4,7 @@ import type {
   TournamentMatchView,
   TournamentSnapshot,
 } from '../types';
+import { IconArrowLeft, IconBolt, IconCrown, IconTrophy } from './Icons';
 
 interface TournamentBracketProps {
   snapshot: TournamentSnapshot;
@@ -12,7 +13,6 @@ interface TournamentBracketProps {
   error: string | null;
   onJoinMatch: (roomCode: string) => void;
   onRestartMatch: (tournamentId: string, matchId: string) => void;
-  /** Annulation par l'organisateur, tournoi déjà démarré compris. */
   onCancel: (tournamentId: string) => Promise<boolean>;
   onBack: () => void;
   onClearError: () => void;
@@ -38,7 +38,6 @@ export function TournamentBracket({
   const { tournament, players, matches, standings } = snapshot;
   const isCreator = tournament.createdBy === playerId;
   const completed = tournament.status === 'completed';
-  // Confirmation en deux temps : l'annulation interrompt les matchs des autres.
   const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   const nameOf = useMemo(() => {
@@ -58,7 +57,6 @@ export function TournamentBracket({
       .map(([round, list]) => ({ round, list: list.sort((a, b) => a.slot - b.slot) }));
   }, [matches]);
 
-  // The user's currently joinable match (active, has a room, includes them).
   const myActiveMatch = matches.find(
     (m) => m.status === 'active' && m.roomCode && m.players.includes(playerId),
   );
@@ -71,22 +69,22 @@ export function TournamentBracket({
       <div
         key={m.id}
         className={[
-          'rounded-2xl border p-3 transition',
-          mine ? 'border-cyan-400/50 bg-cyan-500/10' : 'border-white/10 bg-white/5',
+          'studio-subcard p-3.5 transition',
+          mine ? 'border-[#00D4FF]/50 bg-[#00D4FF]/8' : '',
         ].join(' ')}
       >
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[0.7rem] uppercase tracking-wider text-white/40">
+          <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
             Table {m.slot + 1}
           </span>
           <span
             className={[
-              'text-[0.7rem] px-2 py-0.5 rounded-full',
+              'text-[0.7rem] font-semibold',
               m.status === 'active'
-                ? 'bg-cyan-500/15 border border-cyan-400/40 text-cyan-200'
+                ? 'text-[#00D4FF]'
                 : m.status === 'reported'
-                  ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-200'
-                  : 'bg-white/5 border border-white/10 text-white/50',
+                  ? 'text-emerald-400'
+                  : 'text-[#8D98A8]',
             ].join(' ')}
           >
             {STATUS_LABELS[m.status]}
@@ -99,13 +97,13 @@ export function TournamentBracket({
               <li
                 key={id}
                 className={[
-                  'flex items-center gap-2 text-sm px-2 py-1 rounded-lg',
-                  isWinner ? 'bg-amber-400/15 text-amber-100 font-semibold' : 'text-white/75',
+                  'flex items-center gap-2 text-sm px-2.5 py-1.5 rounded-lg',
+                  isWinner ? 'bg-amber-400/12 text-amber-200 font-semibold' : 'text-slate-200',
                 ].join(' ')}
               >
-                {isWinner && <span>🏆</span>}
+                {isWinner && <IconTrophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                 <span className="truncate">{nameOf(id)}</span>
-                {id === playerId && <span className="text-white/40 text-xs">(vous)</span>}
+                {id === playerId && <span className="text-[#8D98A8] text-xs">(vous)</span>}
               </li>
             );
           })}
@@ -114,24 +112,24 @@ export function TournamentBracket({
           <button
             type="button"
             onClick={() => onJoinMatch(m.roomCode!)}
-            className="mt-2 w-full py-2 rounded-xl text-sm font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition hover:-translate-y-0.5"
+            className="btn-primary mt-2.5 w-full min-h-[40px] rounded-xl text-xs"
           >
             Rejoindre ma table
           </button>
         )}
         {needsRestart && (
-          <div className="mt-2">
-            <p className="text-xs text-amber-200/80 mb-1.5">Match interrompu.</p>
+          <div className="mt-2.5">
+            <p className="text-xs text-amber-200 mb-1.5">Match interrompu.</p>
             {isCreator ? (
               <button
                 type="button"
                 onClick={() => onRestartMatch(tournament.id, m.id)}
-                className="w-full py-2 rounded-xl text-sm font-semibold text-amber-100 bg-amber-500/15 border border-amber-400/40 transition hover:bg-amber-500/25"
+                className="w-full py-2 rounded-xl text-xs font-semibold text-amber-100 bg-amber-500/15 border border-amber-400/40 transition hover:bg-amber-500/25"
               >
                 Relancer ce match
               </button>
             ) : (
-              <p className="text-xs text-white/45">En attente du créateur…</p>
+              <p className="text-xs text-[#8D98A8]">En attente de l’organisateur…</p>
             )}
           </div>
         )}
@@ -140,31 +138,28 @@ export function TournamentBracket({
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center p-5">
-      <div className="w-full max-w-3xl animate-fade-in">
-        <div className="flex items-center justify-between mb-5">
+    <div className="app-shell">
+      <div className="w-full max-w-4xl mx-auto px-1 sm:px-4 py-3 sm:py-6 animate-fade-in min-w-0">
+        <header className="flex items-center justify-between gap-2 mb-5">
           <button
             type="button"
             onClick={onBack}
-            className="px-3 py-2 rounded-xl text-sm text-white/70 bg-white/5 border border-white/10 transition hover:bg-white/10"
+            className="btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm shrink-0"
           >
-            ← Tournois
+            <IconArrowLeft className="w-4 h-4" />
+            <span>Tournois</span>
           </button>
-          <h1 className="text-2xl font-display font-bold text-glow text-center truncate px-2">
+          <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 text-center truncate px-2 min-w-0">
             {tournament.name}
           </h1>
-          <span className="w-[88px]" />
-        </div>
+          <span className="w-20 hidden sm:block" aria-hidden />
+        </header>
 
-        {/*
-          Un tournoi en cours peut se retrouver bloqué (joueur disparu, match
-          irrécupérable). L'organisateur doit pouvoir y mettre fin proprement
-          plutôt que de laisser des salles tourner dans le vide.
-        */}
-        {!completed && isCreator && (
-          confirmingCancel ? (
-            <div className="glass-strong rounded-2xl p-4 mb-5 border border-rose-400/40 animate-pop-in">
-              <p className="text-sm text-rose-100/85 leading-relaxed">
+        {!completed &&
+          isCreator &&
+          (confirmingCancel ? (
+            <div className="studio-card p-4 mb-5 border-rose-500/35 animate-pop-in">
+              <p className="text-sm text-rose-200 leading-relaxed">
                 Annuler « {tournament.name} » ? Les matchs en cours seront interrompus et tous les
                 participants renvoyés au menu.
               </p>
@@ -172,14 +167,14 @@ export function TournamentBracket({
                 <button
                   type="button"
                   onClick={() => setConfirmingCancel(false)}
-                  className="flex-1 py-2.5 rounded-lg text-sm font-medium text-white/70 bg-white/5 border border-white/10 transition hover:bg-white/10"
+                  className="btn-secondary flex-1 py-2.5 rounded-xl text-xs"
                 >
                   Poursuivre le tournoi
                 </button>
                 <button
                   type="button"
                   onClick={() => void onCancel(tournament.id)}
-                  className="flex-1 py-2.5 rounded-lg text-sm font-semibold text-rose-50 bg-rose-500/30 border border-rose-400/50 transition hover:bg-rose-500/45"
+                  className="flex-1 py-2.5 rounded-xl text-xs font-bold text-rose-50 bg-rose-600 transition hover:bg-rose-500"
                 >
                   Oui, annuler
                 </button>
@@ -189,18 +184,17 @@ export function TournamentBracket({
             <button
               type="button"
               onClick={() => setConfirmingCancel(true)}
-              className="w-full mb-5 py-2.5 rounded-xl text-sm font-medium text-rose-200/75 bg-rose-500/10 border border-rose-400/25 transition hover:bg-rose-500/20 hover:text-rose-100"
+              className="w-full mb-5 py-2.5 rounded-xl text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/25 transition hover:bg-rose-500/20"
             >
               Annuler le tournoi
             </button>
-          )
-        )}
+          ))}
 
         {completed && (
-          <div className="glass-strong rounded-3xl p-6 mb-5 text-center animate-pop-in border border-amber-400/40">
-            <div className="text-5xl mb-2">🏆</div>
-            <p className="text-sm text-white/60 uppercase tracking-wider">Champion</p>
-            <p className="text-2xl font-display font-bold text-amber-200 mt-1">
+          <div className="studio-hero p-6 mb-5 text-center animate-pop-in border-amber-400/35">
+            <IconTrophy className="w-10 h-10 mx-auto mb-2 text-amber-300" />
+            <p className="text-xs text-[#B4BECB] uppercase tracking-wider">Champion</p>
+            <p className="text-2xl font-display font-extrabold text-amber-200 mt-1">
               {nameOf(champion)}
             </p>
           </div>
@@ -210,9 +204,10 @@ export function TournamentBracket({
           <button
             type="button"
             onClick={() => onJoinMatch(myActiveMatch.roomCode!)}
-            className="w-full py-4 mb-5 rounded-2xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/30 transition-all hover:-translate-y-0.5 animate-pop-in"
+            className="btn-primary w-full min-h-[50px] mb-5 rounded-xl text-sm animate-pop-in"
           >
-            ⚡ Rejoindre mon match en cours
+            <IconBolt className="w-4 h-4" />
+            <span>Rejoindre mon match en cours</span>
           </button>
         )}
 
@@ -220,31 +215,32 @@ export function TournamentBracket({
           <button
             type="button"
             onClick={() => onJoinMatch(pendingMatch.roomCode)}
-            className="w-full py-4 mb-5 rounded-2xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/30 transition-all hover:-translate-y-0.5 animate-pop-in"
+            className="btn-primary w-full min-h-[50px] mb-5 rounded-xl text-sm animate-pop-in"
           >
-            ⚡ Rejoindre mon prochain match
+            <IconBolt className="w-4 h-4" />
+            <span>Rejoindre mon prochain match</span>
           </button>
         )}
 
         {error && (
           <div
             role="alert"
-            className="mb-5 flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm bg-rose-500/15 border border-rose-500/40 text-rose-100 animate-pop-in"
+            className="mb-5 flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-xs bg-rose-500/12 border border-rose-500/35 text-rose-200 animate-pop-in"
           >
             <span>{error}</span>
-            <button type="button" onClick={onClearError} className="text-rose-200/70 text-lg leading-none">
-              ×
+            <button type="button" onClick={onClearError} className="underline hover:text-white">
+              Fermer
             </button>
           </div>
         )}
 
         {tournament.format === 'round_robin' && (
-          <div className="glass-strong rounded-3xl p-5 mb-5">
-            <h2 className="text-lg font-semibold mb-3">Classement</h2>
+          <div className="studio-card p-5 mb-5">
+            <h2 className="text-base font-display font-bold text-slate-50 mb-3">Classement</h2>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="text-white/45 text-xs uppercase tracking-wider">
+                  <tr className="text-[#8D98A8] text-xs uppercase tracking-wider">
                     <th className="text-left font-medium py-2 pl-2">#</th>
                     <th className="text-left font-medium py-2">Joueur</th>
                     <th className="text-right font-medium py-2">Pts</th>
@@ -256,20 +252,26 @@ export function TournamentBracket({
                     <tr
                       key={s.userId}
                       className={[
-                        'border-t border-white/5',
-                        s.userId === playerId ? 'bg-cyan-500/10' : '',
+                        'border-t border-white/8',
+                        s.userId === playerId ? 'bg-[#00D4FF]/10' : '',
                       ].join(' ')}
                     >
-                      <td className="py-2 pl-2 text-white/50">{i + 1}</td>
-                      <td className="py-2 font-medium">
-                        {i === 0 && completed && '👑 '}
-                        {s.displayName}
-                        {s.userId === playerId && <span className="text-white/40 text-xs"> (vous)</span>}
+                      <td className="py-2.5 pl-2 font-mono text-[#8D98A8]">{i + 1}</td>
+                      <td className="py-2.5 font-medium text-slate-100">
+                        <span className="inline-flex items-center gap-1.5">
+                          {i === 0 && completed && (
+                            <IconCrown className="w-3.5 h-3.5 text-amber-300" />
+                          )}
+                          <span>{s.displayName}</span>
+                          {s.userId === playerId && (
+                            <span className="text-[#00D4FF] text-xs">(vous)</span>
+                          )}
+                        </span>
                       </td>
-                      <td className="py-2 text-right font-display font-bold text-cyan-200">
+                      <td className="py-2.5 text-right font-mono font-bold text-[#00D4FF]">
                         {s.points}
                       </td>
-                      <td className="py-2 pr-2 text-right text-white/60">{s.wins}</td>
+                      <td className="py-2.5 pr-2 text-right font-mono text-[#B4BECB]">{s.wins}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -278,13 +280,11 @@ export function TournamentBracket({
           </div>
         )}
 
-        <div className="space-y-5">
+        <div className="space-y-4">
           {rounds.map(({ round, list }) => (
-            <div key={round} className="glass rounded-3xl p-5">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-white/60 mb-3">
-                {tournament.format === 'single_elim'
-                  ? `Tour ${round}`
-                  : `Manche ${round}`}
+            <div key={round} className="studio-card p-5">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8D98A8] mb-3">
+                {tournament.format === 'single_elim' ? `Tour ${round}` : `Manche ${round}`}
               </h2>
               <div className="grid gap-3 sm:grid-cols-2">{list.map(renderMatch)}</div>
             </div>

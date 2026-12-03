@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { PublicRoomSummary, TableTheme } from '../types';
+import { IconArrowLeft, IconCards, IconRefresh, IconShuffle } from './Icons';
 
 export interface TableBrowserProps {
   rooms: PublicRoomSummary[];
@@ -15,19 +16,21 @@ export interface TableBrowserProps {
   onClearError: () => void;
 }
 
-/** Nom lisible + pastille de couleur pour chaque décor de table. */
 const THEME_META: Record<TableTheme, { label: string; swatch: string }> = {
   'felt-green': { label: 'Feutre vert', swatch: '#175c3c' },
   'felt-burgundy': { label: 'Bordeaux', swatch: '#5e1726' },
-  wood: { label: 'Bois', swatch: '#6b4529' },
-  midnight: { label: 'Bleu nuit', swatch: '#16233f' },
+  wood: { label: 'Bois ciré', swatch: '#6b4529' },
+  midnight: { label: 'Minuit', swatch: '#16233f' },
+  'sable-royal': { label: 'Sable royal', swatch: '#b78b4b' },
+  emeraude: { label: 'Émeraude', swatch: '#0e6b54' },
+  ardoise: { label: 'Ardoise', swatch: '#3d4756' },
+  'velours-nuit': { label: 'Velours de nuit', swatch: '#3f2259' },
 };
 
 function themeMeta(theme: TableTheme) {
   return THEME_META[theme] ?? THEME_META['felt-green'];
 }
 
-/** « il y a 4 s », rafraîchi localement pour ne pas paraître figé. */
 function useAgo(timestamp: number | null): string {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -51,9 +54,7 @@ function Seats({ filled, total }: { filled: number; total: number }) {
           key={i}
           className={[
             'w-2 h-2 rounded-full border',
-            i < filled
-              ? 'bg-cyan-400 border-cyan-300 shadow-[0_0_6px] shadow-cyan-400/60'
-              : 'bg-transparent border-white/25',
+            i < filled ? 'bg-[#00D4FF] border-[#00D4FF]' : 'bg-transparent border-white/25',
           ].join(' ')}
         />
       ))}
@@ -71,42 +72,39 @@ function RoomCard({
   onJoin: (code: string) => void;
 }) {
   const meta = themeMeta(room.tableTheme);
-  const names = room.players.map((p) => (p.isBot ? `🤖 ${p.name}` : p.name)).join(' · ');
+  const names = room.players.map((p) => (p.isBot ? `${p.name} (bot)` : p.name)).join(' · ');
 
   return (
-    <li className="glass rounded-2xl p-4 flex flex-col gap-3 transition hover:border-cyan-400/30">
+    <li className="studio-card p-4 flex flex-col gap-3 transition hover:border-white/20 min-w-0">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="font-display text-2xl font-bold tracking-[0.28em] text-white/90">
+            <span className="font-mono text-xl font-bold tracking-[0.22em] text-slate-50">
               {room.code}
             </span>
             <span
-              className="w-3 h-3 rounded-full border border-white/25 shrink-0"
+              className="w-2.5 h-2.5 rounded-sm border border-white/25 shrink-0"
               style={{ backgroundColor: meta.swatch }}
               title={`Décor : ${meta.label}`}
               aria-hidden
             />
           </div>
-          <p className="mt-0.5 text-[0.68rem] uppercase tracking-wider text-white/40">
-            {meta.label}
-          </p>
+          <p className="mt-0.5 text-xs text-[#8D98A8]">{meta.label}</p>
         </div>
-        <div className="text-right shrink-0">
-          <div className="text-sm font-semibold text-white/85">
+        <div className="text-right shrink-0 flex flex-col items-end gap-1">
+          <div className="text-xs font-mono font-bold text-slate-200">
             {room.playerCount}/{room.maxPlayers}
           </div>
           <Seats filled={room.playerCount} total={room.maxPlayers} />
         </div>
       </div>
 
-      <p className="text-xs text-white/55 truncate" title={names}>
+      <p className="text-xs text-[#B4BECB] truncate" title={names}>
         {names || 'Table vide'}
       </p>
 
       {room.countdownSecondsLeft != null && (
-        <p className="text-xs text-cyan-200 flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" aria-hidden />
+        <p className="text-xs font-medium text-[#00D4FF]">
           Démarrage dans {room.countdownSecondsLeft} s
         </p>
       )}
@@ -115,19 +113,14 @@ function RoomCard({
         type="button"
         disabled={disabled}
         onClick={() => onJoin(room.code)}
-        className="mt-auto min-h-[44px] py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition hover:-translate-y-0.5 disabled:opacity-40 disabled:hover:translate-y-0 disabled:cursor-not-allowed"
+        className="btn-primary mt-auto min-h-[42px] py-2 rounded-xl text-sm"
       >
-        Rejoindre · {room.seatsLeft} place{room.seatsLeft > 1 ? 's' : ''} libre
-        {room.seatsLeft > 1 ? 's' : ''}
+        Rejoindre · {room.seatsLeft} place{room.seatsLeft > 1 ? 's' : ''}
       </button>
     </li>
   );
 }
 
-/**
- * Navigateur de tables publiques : liste les salons ouverts et permet d'en
- * rejoindre un, ou d'en tirer un au hasard.
- */
 export function TableBrowser({
   rooms,
   loading,
@@ -144,7 +137,6 @@ export function TableBrowser({
   const ago = useAgo(lastUpdated);
   const ready = connected && playerName.trim().length > 0;
 
-  // Rafraîchissement périodique tant que l'écran est monté (polling, cf. spec C.5).
   useEffect(() => {
     onRefresh();
     const id = setInterval(onRefresh, 4000);
@@ -152,51 +144,63 @@ export function TableBrowser({
   }, [onRefresh]);
 
   return (
-    <div className="app-shell flex justify-center">
-      <div className="w-full max-w-3xl animate-fade-in">
-        <div className="flex items-center justify-between gap-3 mb-5">
+    <div className="app-shell">
+      <div className="w-full max-w-4xl mx-auto px-1 sm:px-4 py-3 sm:py-6 animate-fade-in min-w-0">
+        <header className="flex items-center justify-between gap-2 mb-5">
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[44px] px-4 rounded-xl text-sm font-medium text-white/70 bg-white/5 border border-white/10 transition hover:bg-white/10"
+            className="btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm shrink-0"
           >
-            ← Retour
+            <IconArrowLeft className="w-4 h-4" />
+            <span>Accueil</span>
           </button>
-          <h1 className="text-2xl sm:text-3xl font-display font-bold text-glow">Tables ouvertes</h1>
+          <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 text-center truncate min-w-0">
+            Tables ouvertes
+          </h1>
           <button
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="min-h-[44px] px-4 rounded-xl text-sm font-medium text-white/70 bg-white/5 border border-white/10 transition hover:bg-white/10 disabled:opacity-50"
+            aria-label="Actualiser les tables"
+            className="btn-secondary min-h-[42px] min-w-[42px] px-3 rounded-xl text-sm shrink-0"
           >
-            {loading ? '…' : '↻'}
+            <IconRefresh className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </header>
+
+        <div className="studio-hero p-4 sm:p-5 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-display font-bold text-slate-50">
+              Entrer sur une table libre
+            </h2>
+            <p className="text-xs text-[#B4BECB] mt-0.5">
+              {ready
+                ? 'Vous rejoignez aléatoirement une table publique, ou une nouvelle s’ouvre.'
+                : 'Saisissez d’abord un pseudo sur l’accueil.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onRandom}
+            disabled={!ready}
+            className="btn-primary min-h-[44px] px-5 py-2.5 rounded-xl text-sm shrink-0"
+          >
+            <IconShuffle className="w-4 h-4" />
+            <span>Table au hasard</span>
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={onRandom}
-          disabled={!ready}
-          className="w-full min-h-[56px] py-4 rounded-2xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/25 transition-all hover:shadow-cyan-500/45 hover:-translate-y-0.5 disabled:opacity-40 disabled:hover:translate-y-0 disabled:cursor-not-allowed"
-        >
-          🎲 Table au hasard
-        </button>
-        <p className="mt-2 mb-5 text-center text-xs text-white/40">
-          {ready
-            ? 'Vous êtes placé aléatoirement sur une table libre — ou une nouvelle s’ouvre.'
-            : 'Choisissez d’abord un pseudo sur l’accueil.'}
-        </p>
 
         {error && (
           <div
             role="alert"
-            className="mb-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm bg-rose-500/15 border border-rose-500/40 text-rose-100 animate-pop-in"
+            className="mb-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm bg-rose-500/12 border border-rose-500/35 text-rose-200 animate-pop-in"
           >
             <span>{error}</span>
             <button
               type="button"
               onClick={onClearError}
-              className="shrink-0 text-rose-200/70 hover:text-rose-100 underline text-xs"
+              className="shrink-0 underline text-xs hover:text-white"
             >
               Fermer
             </button>
@@ -204,26 +208,22 @@ export function TableBrowser({
         )}
 
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold text-white/70">
-            {rooms.length} table{rooms.length > 1 ? 's' : ''} joignable
-            {rooms.length > 1 ? 's' : ''}
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8D98A8]">
+            {rooms.length} table{rooms.length > 1 ? 's' : ''} disponible{rooms.length > 1 ? 's' : ''}
           </h2>
-          {ago && <span className="text-xs text-white/35">Actualisé {ago}</span>}
+          {ago && <span className="text-xs text-[#8D98A8]">Actualisé {ago}</span>}
         </div>
 
         {rooms.length === 0 ? (
-          <div className="glass rounded-2xl p-10 text-center">
-            <div className="text-4xl mb-3 opacity-50" aria-hidden>
-              🪑
-            </div>
-            <p className="text-white/70 font-semibold">Aucune table ouverte</p>
-            <p className="mt-1.5 text-sm text-white/45">
-              Lancez « Table au hasard » : une table publique s’ouvrira et les autres joueurs
-              pourront vous y rejoindre.
+          <div className="studio-card p-10 text-center">
+            <IconCards className="w-8 h-8 mx-auto mb-3 text-[#8D98A8]" />
+            <p className="text-slate-100 font-semibold">Aucune table ouverte</p>
+            <p className="mt-1 text-xs text-[#8D98A8] max-w-sm mx-auto">
+              Utilisez « Table au hasard » pour ouvrir une table publique immédiatement.
             </p>
           </div>
         ) : (
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {rooms.map((room) => (
               <RoomCard key={room.code} room={room} disabled={!ready} onJoin={onJoin} />
             ))}

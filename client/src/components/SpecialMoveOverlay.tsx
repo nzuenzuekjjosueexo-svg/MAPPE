@@ -59,10 +59,10 @@ export function SpecialMoveOverlay({ move, authorName, isSelf }: SpecialMoveOver
         <p className="special-move__hint">{move.hint}</p>
 
         <div className="special-move__stakes">
-          <span className="special-move__gain">+{move.authorBonus} 🏆</span>
+          <span className="special-move__gain">+{move.authorBonus} trophées</span>
           <span className="special-move__sep">·</span>
           <span className="special-move__loss">
-            {move.targetPenalty} 🏆 {move.targetUserIds.length > 1 ? 'par adversaire' : 'adversaire'}
+            {move.targetPenalty} {move.targetUserIds.length > 1 ? 'par adversaire' : 'adversaire'}
           </span>
         </div>
       </div>

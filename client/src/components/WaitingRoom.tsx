@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { RoomView } from '../types';
+import { IconBot, IconCrown, IconGlobe, IconLock, IconShare } from './Icons';
 
 interface WaitingRoomProps {
   room: RoomView;
@@ -8,17 +9,11 @@ interface WaitingRoomProps {
   joinedViaQuickMatch: boolean;
   autoStartSecondsLeft: number | null;
   onStart: () => void;
+  onAddBot?: () => Promise<boolean>;
   onLeave: () => void;
   onCancelQuickMatch: () => void;
   onClearError: () => void;
 }
-
-const SEAT_ACCENTS = [
-  'from-violet-500/30 to-violet-500/5 border-violet-400/40',
-  'from-cyan-500/30 to-cyan-500/5 border-cyan-400/40',
-  'from-lime-500/30 to-lime-500/5 border-lime-400/40',
-  'from-rose-500/30 to-rose-500/5 border-rose-400/40',
-];
 
 export function WaitingRoom({
   room,
@@ -27,16 +22,18 @@ export function WaitingRoom({
   joinedViaQuickMatch,
   autoStartSecondsLeft,
   onStart,
+  onAddBot,
   onLeave,
   onCancelQuickMatch,
   onClearError,
 }: WaitingRoomProps) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'none' | 'code' | 'link'>('none');
+  const [addingBot, setAddingBot] = useState(false);
   const isHost = room.hostId === playerId;
   const isPublic = room.visibility === 'public';
   const count = room.playerOrder.length;
   const canStart = isHost && count >= 2;
-  // Prefer the live snapshot value; fall back to the last countdown event.
+  const canAddBot = isHost && !room.tournamentId && count < room.maxPlayers && Boolean(onAddBot);
   const countdown = room.autoStart?.secondsLeft ?? autoStartSecondsLeft;
   const showCountdown = countdown != null && count >= 2;
   const leave = joinedViaQuickMatch ? onCancelQuickMatch : onLeave;
@@ -45,71 +42,116 @@ export function WaitingRoom({
   const copyCode = async () => {
     try {
       await navigator.clipboard.writeText(room.code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      setCopied('code');
+      setTimeout(() => setCopied('none'), 1600);
     } catch {
-      /* clipboard may be blocked on http — code is shown anyway */
+      /* clipboard blocked */
     }
+  };
+
+  const shareLink = async () => {
+    const url = `${window.location.origin}/?join=${encodeURIComponent(room.code)}`;
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({
+          title: 'La Mappe — Invitation',
+          text: `Rejoins ma table de La Mappe (code ${room.code}) :`,
+          url,
+        });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      setCopied('link');
+      setTimeout(() => setCopied('none'), 1800);
+    } catch {
+      /* cancelled */
+    }
+  };
+
+  const handleAddBot = async () => {
+    if (!onAddBot || addingBot) return;
+    setAddingBot(true);
+    await onAddBot();
+    setAddingBot(false);
   };
 
   return (
     <div className="app-shell flex items-center justify-center">
-      <div className="w-full max-w-lg animate-fade-in">
-        <div className="text-center mb-6">
-          <p className="text-sm text-white/45">Salle d'attente</p>
-          <h1 className="text-4xl font-display font-bold text-glow mt-1">La Mappe</h1>
-        </div>
+      <div className="w-full max-w-2xl mx-auto px-1 sm:px-4 py-3 sm:py-6 animate-fade-in min-w-0">
+        <header className="flex items-center justify-between gap-3 mb-5">
+          <div>
+            <p className="text-xs text-[#8D98A8] flex items-center gap-1.5">
+              {isPublic ? (
+                <IconGlobe className="w-3.5 h-3.5 text-[#00D4FF]" />
+              ) : (
+                <IconLock className="w-3.5 h-3.5 text-[#8D98A8]" />
+              )}
+              <span>{isPublic ? 'Salon public · partie rapide' : 'Salon privé'}</span>
+            </p>
+            <h1 className="text-xl sm:text-2xl font-display font-extrabold text-slate-50 mt-0.5">
+              Salle d’attente
+            </h1>
+          </div>
+          <span className="font-mono text-xs text-[#8D98A8]">
+            {count}/{room.maxPlayers} joueurs
+          </span>
+        </header>
 
-        <div className="glass-strong rounded-3xl p-6 shadow-2xl shadow-black/50">
-          <div className="flex justify-center mb-3">
-            <span
-              className={[
-                'inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full border',
-                isPublic
-                  ? 'bg-cyan-500/15 border-cyan-400/40 text-cyan-200'
-                  : 'bg-violet-500/15 border-violet-400/40 text-violet-200',
-              ].join(' ')}
+        <div className="studio-card p-5 sm:p-6">
+          <div className="grid gap-4 sm:grid-cols-2 items-stretch mb-5">
+            <button
+              type="button"
+              onClick={copyCode}
+              className="studio-subcard p-4 text-left transition hover:border-[#00D4FF]/50"
             >
-              {isPublic ? '🌐 Salon public · partie rapide' : '🔒 Salon privé'}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={copyCode}
-            className="w-full group rounded-2xl bg-black/30 border border-white/10 p-5 mb-6 transition hover:border-cyan-400/40"
-          >
-            <span className="block text-xs uppercase tracking-wider text-white/45">
-              Code du salon · cliquez pour copier
-            </span>
-            <span className="block mt-1 text-5xl font-display font-bold tracking-[0.35em] bg-gradient-to-br from-violet-200 to-cyan-200 bg-clip-text text-transparent">
-              {room.code}
-            </span>
-            <span className="block mt-1 text-xs text-cyan-300/80 h-4">
-              {copied ? 'Copié !' : ''}
-            </span>
-          </button>
-
-          {showCountdown && (
-            <div className="mb-6 flex items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-violet-500/20 to-cyan-500/20 border border-cyan-400/40 px-4 py-4 animate-pop-in">
-              <span className="grid place-items-center w-11 h-11 rounded-full bg-black/40 border border-cyan-400/50 text-xl font-display font-bold text-cyan-200">
-                {countdown}
+              <span className="block text-[0.7rem] uppercase tracking-wider text-[#8D98A8]">
+                Code du salon · toucher pour copier
               </span>
-              <span className="text-sm text-white/80">
-                Démarrage automatique dans <strong className="text-cyan-200">{countdown}s</strong>
+              <span className="block mt-1 text-3xl sm:text-4xl font-mono font-bold tracking-[0.22em] text-[#00D4FF]">
+                {room.code}
               </span>
+              <span className="block mt-1 text-xs text-emerald-400 h-4">
+                {copied === 'code' ? 'Code copié' : ''}
+              </span>
+            </button>
+
+            <div className="flex flex-col justify-between gap-2.5">
+              {!room.tournamentId && (
+                <button
+                  type="button"
+                  onClick={shareLink}
+                  className="btn-secondary flex-1 min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm text-[#00D4FF]"
+                >
+                  <IconShare className="w-4 h-4" />
+                  <span>{copied === 'link' ? 'Lien copié' : 'Partager le lien d’invitation'}</span>
+                </button>
+              )}
+
+              {showCountdown ? (
+                <div className="studio-subcard px-4 py-3 flex items-center justify-between gap-3 border-[#00D4FF]/40">
+                  <span className="text-xs text-slate-200">Démarrage automatique</span>
+                  <span className="font-mono text-lg font-bold text-[#00D4FF] tabular-nums">
+                    {countdown}s
+                  </span>
+                </div>
+              ) : (
+                <div className="studio-subcard px-4 py-3 text-xs text-[#8D98A8] flex items-center">
+                  {isHost
+                    ? canStart
+                      ? 'Vous pouvez lancer la partie.'
+                      : 'Minimum 2 joueurs pour démarrer.'
+                    : 'En attente du lancement par l’hôte.'}
+                </div>
+              )}
             </div>
-          )}
-
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-lg font-semibold">Joueurs</h2>
-            <span className="text-sm text-white/50">
-              {count} / {room.maxPlayers}
-            </span>
           </div>
 
-          <ul className="grid gap-2.5">
-            {room.playerOrder.map((id, i) => {
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8D98A8] mb-2.5">
+            Joueurs autour de la table
+          </h2>
+
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {room.playerOrder.map((id) => {
               const p = room.players[id];
               const isMe = id === playerId;
               const host = id === room.hostId;
@@ -117,67 +159,86 @@ export function WaitingRoom({
               return (
                 <li
                   key={id}
-                  className={`flex items-center gap-3 rounded-2xl border bg-gradient-to-r p-3.5 animate-pop-in ${SEAT_ACCENTS[i % SEAT_ACCENTS.length]}`}
+                  className="studio-subcard flex items-center gap-3 p-3 animate-pop-in min-w-0"
                 >
-                  <span className="grid place-items-center w-9 h-9 rounded-full bg-black/40 border border-white/15 font-display font-bold">
+                  <span className="grid place-items-center w-9 h-9 rounded-lg bg-[#11131B] border border-white/10 font-display font-bold text-sm text-slate-100 shrink-0">
                     {p.name.charAt(0).toUpperCase()}
                   </span>
-                  <span className="font-semibold">
-                    {p.name}
-                    {isMe && <span className="text-white/45 font-normal"> (vous)</span>}
-                  </span>
-                  <span className="ml-auto flex items-center gap-2">
-                    {isBot && (
-                      <span className="text-[0.7rem] px-2 py-0.5 rounded-full bg-cyan-400/15 border border-cyan-400/40 text-cyan-200">
-                        🤖 Robot
-                      </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-slate-100 truncate">
+                      {p.name}
+                      {isMe && <span className="text-[#8D98A8] font-normal"> (vous)</span>}
+                    </div>
+                    {(host || isBot) && (
+                      <div className="text-[0.68rem] text-[#8D98A8] flex items-center gap-2 mt-0.5">
+                        {host && (
+                          <span className="inline-flex items-center gap-1 text-amber-300">
+                            <IconCrown className="w-3 h-3" /> Hôte
+                          </span>
+                        )}
+                        {isBot && (
+                          <span className="inline-flex items-center gap-1 text-[#00D4FF]">
+                            <IconBot className="w-3 h-3" /> Robot
+                          </span>
+                        )}
+                      </div>
                     )}
-                    {host && (
-                      <span className="text-[0.7rem] px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-200">
-                        👑 Hôte
-                      </span>
-                    )}
-                    {!isBot && (
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px] shadow-emerald-400" />
-                    )}
-                  </span>
+                  </div>
                 </li>
               );
             })}
+
             {Array.from({ length: room.maxPlayers - count }).map((_, i) => (
               <li
                 key={`empty-${i}`}
-                className="flex items-center gap-3 rounded-2xl border border-dashed border-white/10 p-3.5 text-white/30"
+                className="flex items-center gap-3 rounded-xl border border-dashed border-white/10 p-3 text-xs text-[#8D98A8]"
               >
-                <span className="grid place-items-center w-9 h-9 rounded-full border border-dashed border-white/15">
+                <span className="grid place-items-center w-9 h-9 rounded-lg border border-dashed border-white/10 shrink-0">
                   +
                 </span>
-                En attente d'un joueur…
+                <span>Place libre</span>
               </li>
             ))}
           </ul>
 
+          {canAddBot && (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={handleAddBot}
+                disabled={addingBot}
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-sm font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-400/30 transition hover:bg-emerald-500/18 disabled:opacity-45 flex items-center justify-center gap-2"
+              >
+                <IconBot className="w-4 h-4" />
+                <span>{addingBot ? 'Ajout du robot…' : 'Ajouter un robot'}</span>
+              </button>
+              <p className="mt-1.5 text-center text-[0.7rem] text-[#8D98A8]">
+                Ajouter un robot passe la table en entraînement (sans trophées ni ELO).
+              </p>
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"
-              className="mt-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm bg-rose-500/15 border border-rose-500/40 text-rose-100 animate-pop-in"
+              className="mt-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm bg-rose-500/12 border border-rose-500/35 text-rose-200 animate-pop-in"
             >
               <span>{error}</span>
               <button
                 type="button"
                 onClick={onClearError}
-                className="shrink-0 text-rose-200/70 hover:text-rose-100 underline text-xs"
+                className="shrink-0 underline text-xs hover:text-white"
               >
                 Fermer
               </button>
             </div>
           )}
 
-          <div className="mt-6 flex gap-3">
+          <div className="mt-5 flex gap-3">
             <button
               type="button"
               onClick={leave}
-              className="px-5 py-3 rounded-xl font-medium text-white/70 bg-white/5 border border-white/10 transition hover:bg-white/10"
+              className="btn-secondary min-h-[48px] px-5 py-3 rounded-xl text-sm"
             >
               {leaveLabel}
             </button>
@@ -186,13 +247,13 @@ export function WaitingRoom({
                 type="button"
                 onClick={onStart}
                 disabled={!canStart}
-                className="flex-1 py-3 rounded-xl font-semibold text-white bg-gradient-to-br from-violet-500 to-cyan-500 shadow-lg shadow-cyan-500/20 transition-all hover:shadow-cyan-500/40 hover:-translate-y-0.5 disabled:opacity-40 disabled:hover:translate-y-0 disabled:cursor-not-allowed"
+                className="btn-primary flex-1 min-h-[48px] py-3 rounded-xl text-sm"
               >
-                {canStart ? 'Lancer la partie' : 'Min. 2 joueurs'}
+                {canStart ? 'Lancer la partie' : 'Minimum 2 joueurs'}
               </button>
             ) : (
-              <div className="flex-1 grid place-items-center py-3 rounded-xl bg-white/5 border border-white/10 text-sm text-white/55">
-                {showCountdown ? 'Démarrage imminent…' : "En attente de l'hôte…"}
+              <div className="flex-1 min-h-[48px] grid place-items-center py-3 px-3 rounded-xl bg-[#11131B] border border-white/8 text-sm text-[#8D98A8] text-center">
+                {showCountdown ? 'Démarrage imminent…' : 'En attente de l’hôte…'}
               </div>
             )}
           </div>

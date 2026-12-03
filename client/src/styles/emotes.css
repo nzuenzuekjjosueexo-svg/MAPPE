@@ -56,8 +56,8 @@
 .emote-fab:hover:not(:disabled) {
   transform: translateY(-2px);
   box-shadow:
-    0 0 0 1px rgba(168, 85, 247, 0.45),
-    0 10px 24px -10px rgba(168, 85, 247, 0.6);
+    0 0 0 1px rgba(0, 212, 255, 0.45),
+    0 10px 24px -10px rgba(0, 212, 255, 0.45);
 }
 
 .emote-fab:focus-visible {
@@ -257,7 +257,7 @@
   background: rgba(12, 16, 23, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow:
-    0 0 0 1px rgba(168, 85, 247, 0.25),
+    0 0 0 1px rgba(0, 212, 255, 0.25),
     0 10px 22px -12px rgba(0, 0, 0, 0.9);
   pointer-events: none;
   transform-origin: 50% 100%;

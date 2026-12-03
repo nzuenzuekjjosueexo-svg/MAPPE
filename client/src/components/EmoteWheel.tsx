@@ -12,6 +12,7 @@ import { sfx } from '../audio/sfx';
 import { centerOf, fx } from '../fx/engine';
 import { usePrefs } from '../prefs/PrefsContext';
 import { haptics } from '../utils/haptics';
+import { IconSmile } from './Icons';
 
 /** Une emote proposée par la roue. `id` est ce qui part au serveur. */
 export interface EmoteDef {
@@ -28,12 +29,12 @@ export interface EmoteDef {
 export const DEFAULT_EMOTES: EmoteDef[] = [
   { id: 'salut', glyph: '👋', label: 'Salut !' },
   { id: 'bravo', glyph: '👏', label: 'Bravo !' },
-  { id: 'rire', glyph: '😂', label: 'Ça me fait rire' },
-  { id: 'malin', glyph: '😏', label: 'Bien joué, malin' },
-  { id: 'pleure', glyph: '😭', label: 'Quelle misère' },
-  { id: 'reflechit', glyph: '🤔', label: 'Je réfléchis' },
-  { id: 'feu', glyph: '🔥', label: 'Quel coup !' },
-  { id: 'presse', glyph: '⏳', label: 'On t’attend' },
+  { id: 'bien-joue', glyph: '😏', label: 'Bien joué' },
+  { id: 'beau-pli', glyph: '🔥', label: 'Beau pli !' },
+  { id: 'oups', glyph: '😅', label: 'Oups…' },
+  { id: 'reflechis', glyph: '🤔', label: 'Je réfléchis…' },
+  { id: 'chanceux', glyph: '🍀', label: 'Petit chanceux !' },
+  { id: 'merci', glyph: '🙏', label: 'Merci !' },
 ];
 
 /** Verrou anti-spam par défaut, côté client. Le serveur limite aussi. */
@@ -423,8 +424,8 @@ export function EmoteWheel({
         onPointerCancel={onFabPointerCancel}
         onClick={onFabClick}
       >
-        <span className="emote-fab__glyph" aria-hidden="true">
-          😀
+        <span className="emote-fab__glyph flex items-center justify-center text-[#9aa4b2]" aria-hidden="true">
+          <IconSmile className="w-5 h-5" />
         </span>
         {cooling && (
           <svg key={coolSeq} className="emote-fab__cool" viewBox="0 0 48 48" aria-hidden="true">

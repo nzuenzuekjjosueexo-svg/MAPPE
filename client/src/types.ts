@@ -28,7 +28,41 @@ export type WinReason = 'dump_all' | 'triple_7' | 'last_trick';
 
 /** Décors de table tirés au sort à la création d'une salle (miroir serveur). */
 export const TABLE_THEMES = ['felt-green', 'felt-burgundy', 'wood', 'midnight'] as const;
-export type TableTheme = (typeof TABLE_THEMES)[number];
+export type BaseTableTheme = (typeof TABLE_THEMES)[number];
+
+/** Décors supplémentaires débloqués par le niveau. */
+export const UNLOCKABLE_TABLE_THEMES = [
+  'sable-royal',
+  'emeraude',
+  'ardoise',
+  'velours-nuit',
+] as const;
+export type UnlockableTableTheme = (typeof UNLOCKABLE_TABLE_THEMES)[number];
+export type TableTheme = BaseTableTheme | UnlockableTableTheme;
+
+export const ALL_TABLE_THEMES: readonly TableTheme[] = [
+  ...TABLE_THEMES,
+  ...UNLOCKABLE_TABLE_THEMES,
+];
+
+export const EMOTES = [
+  'salut',
+  'bravo',
+  'bien-joue',
+  'beau-pli',
+  'oups',
+  'reflechis',
+  'chanceux',
+  'merci',
+] as const;
+export type EmoteId = (typeof EMOTES)[number];
+
+export interface EmoteBroadcast {
+  roomCode: string;
+  userId: string;
+  emote: EmoteId;
+  at: number;
+}
 
 export interface PlayerView {
   id: string;
@@ -317,6 +351,39 @@ export interface RejoinGameAck extends Partial<GameStateSyncEvent> {
   error?: string;
 }
 
+/** Progression dans le niveau courant (miroir serveur `XpProgress`). */
+export interface XpProgress {
+  xp: number;
+  level: number;
+  levelFloor: number;
+  nextLevelAt: number;
+  xpIntoLevel: number;
+  xpForNextLevel: number;
+  fraction: number;
+  isMaxLevel: boolean;
+}
+
+export interface UnlockedCosmetic {
+  id: string;
+  kind: 'card_back' | 'table_theme' | 'skin';
+  label: string;
+  hint: string;
+  requiredLevel: number;
+}
+
+/** Gain d'XP d'une partie. Poussé via l'événement `xp_awarded`. */
+export interface XpAward {
+  userId: string;
+  xpGained: number;
+  previousXp: number;
+  xp: number;
+  previousLevel: number;
+  level: number;
+  leveledUp: boolean;
+  progression: XpProgress;
+  unlocked: UnlockedCosmetic[];
+}
+
 /** Sent by the server right after the guest-token handshake resolves the identity. */
 export interface AuthenticatedEvent {
   userId: string;
@@ -324,12 +391,16 @@ export interface AuthenticatedEvent {
   displayName: string;
   account: AccountStatus | null;
   stats: UserStats | null;
+  progression?: XpProgress;
+  rank?: RankInfo;
+  rankLadder?: RankTierSummary[];
 }
 
 /** Pushed by the server when a user's stats change (e.g. after a game ends). */
 export interface StatsUpdatedEvent {
   account: AccountStatus | null;
   stats: UserStats | null;
+  progression?: XpProgress;
   /** Rang courant, dérivé des trophées côté serveur. */
   rank?: RankInfo;
   rankLadder?: RankTierSummary[];
@@ -495,6 +566,8 @@ export interface TournamentCancelledEvent {
 
 // ── Cosmétiques (dos de cartes, décors, skins) ───────────────────────────────
 
+export type CardBackId = 'classique' | 'quadrille' | 'vagues' | 'braise' | 'astral' | 'or-royal';
+
 /** Une entrée de catalogue enrichie de l'état du joueur courant. */
 export interface CosmeticEntryView {
   id: string;
@@ -511,6 +584,7 @@ export interface CosmeticCatalogueAck {
   ok: boolean;
   error?: string;
   level?: number;
+  progression?: XpProgress;
   selectedCardBack?: string;
   preferredTableTheme?: string | null;
   selectedSkin?: string;

@@ -4,6 +4,7 @@ import { usePrefs } from '../prefs/PrefsContext';
 import { sfx } from '../audio/sfx';
 import { haptics } from '../utils/haptics';
 import { fx } from '../fx/engine';
+import { IconBot } from './Icons';
 
 /* ==========================================================================
    Ouverture de partie — remplace le simple fondu d'avant-distribution.
@@ -63,6 +64,10 @@ const THEME_LABELS: Record<TableTheme, string> = {
   'felt-burgundy': 'Feutre bordeaux',
   wood: 'Table en bois',
   midnight: 'Minuit',
+  'sable-royal': 'Sable royal',
+  emeraude: 'Émeraude',
+  ardoise: 'Ardoise',
+  'velours-nuit': 'Velours de nuit',
 };
 
 interface IntroSpot {
@@ -281,7 +286,9 @@ export function MatchIntro({ players, tableTheme, roomCode, onDone }: MatchIntro
                 } as CSSProperties
               }
             >
-              <span className="intro-player__disc">{p.isBot ? '🤖' : initials(p.name)}</span>
+              <span className="intro-player__disc">
+                {p.isBot ? <IconBot className="w-5 h-5" /> : initials(p.name)}
+              </span>
               <span className="intro-player__name">{p.name}</span>
               {p.isBot && <span className="intro-player__tag">BOT</span>}
             </div>

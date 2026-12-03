@@ -1030,59 +1030,7 @@ export function handlePlayerLeave(
   // Départ volontaire en pleine partie : définitif, contrairement à une coupure.
   player.left = true;
 
-  const turn = room.turn;
-  const awaitingResponse =
-    turn &&
-    !turn.isResolving &&
-    turn.phase === 'others_responding' &&
-    playerId !== turn.leaderId &&
-    !turn.plays[playerId];
-
-  if (awaitingResponse) {
-    resolveTurn(roomCode);
-    return { updated: true, roomDeleted: false };
-  }
-
-  if (
-    turn &&
-    !turn.isResolving &&
-    turn.phase === 'waiting_leader' &&
-    turn.leaderId === playerId
-  ) {
-    player.eliminated = true;
-    if (player.hand.length > 0) {
-      room.banque.push(...player.hand);
-      player.hand = [];
-    }
-    const active = getActivePlayerIds(room);
-    if (active.length === 0) {
-      finishGame(room, '', 'last_trick');
-      return { updated: true, roomDeleted: false };
-    }
-    room.leaderId = active[0];
-    turn.leaderId = room.leaderId;
-    return { updated: true, roomDeleted: false };
-  }
-
-  if (!player.eliminated) {
-    player.eliminated = true;
-    if (player.hand.length > 0) {
-      room.banque.push(...player.hand);
-      player.hand = [];
-    }
-    if (room.leaderId === playerId) {
-      const active = getActivePlayerIds(room);
-      if (active.length > 0) {
-        room.leaderId = active[0];
-      }
-    }
-    const active = getActivePlayerIds(room);
-    if (active.length === 1 && room.gamePhase === 'playing') {
-      finishGame(room, active[0], 'last_trick');
-    } else if (active.length === 0) {
-      finishGame(room, '', 'last_trick');
-    }
-  }
+  foldAndEliminate(room, playerId);
 
   return { updated: true, roomDeleted: false };
 }
@@ -1194,13 +1142,16 @@ export function replayGame(roomCode: string): { ok: boolean; error?: string; roo
   room.winnerId = null;
   room.winReason = null;
 
-  for (const id of room.playerOrder) {
+  for (const id of [...room.playerOrder]) {
     const player = room.players[id];
-    if (player) {
-      player.connected = true;
-      player.eliminated = false;
-      player.hand = [];
+    if (!player || player.left) {
+      removePlayerFromRoom(room, id);
+      continue;
     }
+    player.connected = true;
+    player.eliminated = false;
+    player.left = false;
+    player.hand = [];
   }
 
   const dealResult = dealHands(room);
@@ -1232,9 +1183,17 @@ export function startGame(roomCode: string): { ok: boolean; error?: string; room
   if (!room) {
     return { ok: false, error: 'Salle introuvable.' };
   }
+  if (room.gamePhase !== 'lobby') {
+    return { ok: false, error: 'La partie a déjà démarré.' };
+  }
 
-  // Any pending auto-start countdown is now moot — clear it to avoid a double start.
+  // Any pending timers are moot once starting — clear to prevent double start or stray timeouts.
   clearAutoStartTimers(room);
+  if (room.turn) {
+    clearTurnTimers(room.turn);
+    room.turn = null;
+  }
+  clearAllGraceTimersForRoom(roomCode);
 
   const dealResult = dealHands(room);
   if (!dealResult.ok) {
@@ -1243,7 +1202,7 @@ export function startGame(roomCode: string): { ok: boolean; error?: string; room
 
   postDealHook(roomCode);
 
-  if (room.gamePhase === 'finished') {
+  if ((room.gamePhase as string) === 'finished') {
     return { ok: true, room };
   }
 

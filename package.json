@@ -1,0 +1,19 @@
+{
+  "name": "la-mappe",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "npm run build:fast --workspace=la-mappe-client && npm run dev --workspace=la-mappe-server",
+    "build": "npm run build --workspace=la-mappe-client && npm run build --workspace=la-mappe-server",
+    "start": "npm run start --workspace=la-mappe-server",
+    "lint": "npm run lint --workspace=la-mappe-client && npm run lint --workspace=la-mappe-server"
+  }
+}

@@ -3,6 +3,8 @@
 @import './styles/special-move.css';
 /* Habillage par assets — inerte tant qu'aucun skin n'est équipé. */
 @import './styles/skins.css';
+/* Emotes et humeurs d'avatar. */
+@import './styles/emotes.css';
 
 /* ============================================================================
    LA MAPPE — feuille de style unique
@@ -13,25 +15,26 @@
    ========================================================================= */
 
 @theme {
-  --font-display: 'Cormorant Garamond', Georgia, serif;
-  --font-sans: 'Outfit', system-ui, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
+  --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  --color-ink-950: #050608;
-  --color-ink-900: #0a0c10;
-  --color-ink-800: #111419;
-  --color-ink-700: #181c23;
+  --color-ink-950: #0d0f14;
+  --color-ink-900: #15171f;
+  --color-ink-800: #171922;
+  --color-ink-700: #1e212c;
 
-  --color-neon-cyan: #22d3ee;
-  --color-neon-violet: #a855f7;
-  --color-neon-lime: #a3e635;
+  --color-neon-cyan: #00d4ff;
+  --color-neon-violet: #3b82f6;
+  --color-neon-lime: #22c55e;
   --color-neon-rose: #fb7185;
-  --color-neon-amber: #fbbf24;
+  --color-neon-amber: #f59e0b;
 
   /* Couleurs d'enseigne « sur fond sombre » (HUD, journal, badges). */
   --color-heart: #fb7185;
   --color-diamond: #38bdf8;
-  --color-club: #a3e635;
-  --color-spade: #c4b5fd;
+  --color-club: #4ade80;
+  --color-spade: #cbd5e1;
 
   /* Couleurs d'enseigne imprimées sur le papier blanc de la carte. */
   --color-pip-red: #c1121f;
@@ -63,15 +66,15 @@
     --card-paper: #fbfcfd;
     --card-paper-2: #eef0f4;
     --card-rim: rgba(20, 22, 29, 0.14);
-    --card-accent: #22d3ee;
-    --card-accent-2: #a855f7;
-    --card-glow: rgba(34, 211, 238, 0.55);
+    --card-accent: #00d4ff;
+    --card-accent-2: #3b82f6;
+    --card-glow: rgba(0, 212, 255, 0.55);
 
     /* Bruit papier — SVG inline, aucune requête réseau. */
     --card-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
 
     /* Médaillon du dos de carte. */
-    --back-medallion: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%2322d3ee' stroke-width='1.6' opacity='.55'%3E%3Ccircle cx='50' cy='50' r='34'/%3E%3Ccircle cx='50' cy='50' r='26'/%3E%3C/g%3E%3Cg fill='none' stroke='%23a855f7' stroke-width='1.2' opacity='.6'%3E%3Cpath d='M50 12 88 50 50 88 12 50Z'/%3E%3Cpath d='M50 24 76 50 50 76 24 50Z'/%3E%3C/g%3E%3Cpath d='M50 34 L54 46 L66 50 L54 54 L50 66 L46 54 L34 50 L46 46 Z' fill='%23e2f6ff' opacity='.75'/%3E%3C/svg%3E");
+    --back-medallion: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%2300d4ff' stroke-width='1.6' opacity='.55'%3E%3Ccircle cx='50' cy='50' r='34'/%3E%3Ccircle cx='50' cy='50' r='26'/%3E%3C/g%3E%3Cg fill='none' stroke='%233b82f6' stroke-width='1.2' opacity='.6'%3E%3Cpath d='M50 12 88 50 50 88 12 50Z'/%3E%3Cpath d='M50 24 76 50 50 76 24 50Z'/%3E%3C/g%3E%3Cpath d='M50 34 L54 46 L66 50 L54 54 L50 66 L46 54 L34 50 L46 46 Z' fill='%23e2f6ff' opacity='.75'/%3E%3C/svg%3E");
 
     /* Grain de feutre — bruit fractal désaturé, tuilé 180px. */
     --felt-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
@@ -144,19 +147,15 @@
     margin: 0;
     overscroll-behavior: none;
     overflow-x: hidden;
-    /* Neutralise le zoom par double-tap ET le délai de 300 ms,
-       sans jamais bloquer le pinch-zoom (accessibilité). */
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
     font-family: var(--font-sans);
-    color: #e7e9ee;
-    background-color: #050608;
+    color: #f8fafc;
+    background-color: #0d0f14;
     background-image:
-      radial-gradient(60rem 60rem at 15% -10%, rgba(168, 85, 247, 0.18), transparent 60%),
-      radial-gradient(50rem 50rem at 110% 10%, rgba(34, 211, 238, 0.14), transparent 55%),
-      radial-gradient(70rem 70rem at 50% 120%, rgba(163, 230, 53, 0.08), transparent 60%),
-      linear-gradient(180deg, #07090c 0%, #050608 100%);
+      radial-gradient(54rem 24rem at 22% 108%, rgba(37, 99, 235, 0.14), transparent 70%),
+      radial-gradient(48rem 24rem at 82% 108%, rgba(0, 212, 255, 0.1), transparent 70%);
     background-attachment: fixed;
     -webkit-font-smoothing: antialiased;
   }
@@ -170,7 +169,6 @@
     height: 100dvh;
     overflow: hidden;
     touch-action: none;
-    /* le fond fixe coûte une recomposition par frame sur iOS : on le fige. */
     background-attachment: scroll;
   }
 
@@ -178,7 +176,7 @@
   h2,
   h3 {
     font-family: var(--font-display);
-    letter-spacing: 0.01em;
+    letter-spacing: -0.02em;
     margin: 0;
   }
 
@@ -221,32 +219,113 @@
    ========================================================================== */
 @layer components {
   .glass {
-    background: linear-gradient(
-      160deg,
-      rgba(255, 255, 255, 0.07) 0%,
-      rgba(255, 255, 255, 0.02) 100%
-    );
-    backdrop-filter: blur(20px) saturate(140%);
-    -webkit-backdrop-filter: blur(20px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: #171922;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
   }
 
   .glass-strong {
-    background: linear-gradient(
-      160deg,
-      rgba(255, 255, 255, 0.1) 0%,
-      rgba(255, 255, 255, 0.03) 100%
-    );
-    backdrop-filter: blur(28px) saturate(160%);
-    -webkit-backdrop-filter: blur(28px) saturate(160%);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: #171922;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
   }
 
-  /* Variante opaque, sans backdrop-filter : à privilégier sur l'écran de jeu
-     (chaque frame animée recompose sinon la couche floutée). */
+  .studio-card {
+    background: #171922;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 18px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  }
 
-  .text-glow {
-    text-shadow: 0 0 24px rgba(168, 85, 247, 0.55), 0 0 4px rgba(255, 255, 255, 0.25);
+  .studio-subcard {
+    background: #1e212c;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+  }
+
+  .studio-hero {
+    background: linear-gradient(118deg, #0d2e3f 0%, #132334 55%, #171b26 100%);
+    border: 1px solid rgba(0, 212, 255, 0.22);
+    border-radius: 18px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+  }
+
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background: linear-gradient(135deg, #00d4ff 0%, #0ea5e9 100%);
+    color: #06131a;
+    font-weight: 700;
+    box-shadow: 0 6px 20px rgba(0, 212, 255, 0.22);
+    transition:
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  .btn-primary:hover:not(:disabled) {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 24px rgba(0, 212, 255, 0.32);
+  }
+  .btn-primary:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+  .btn-primary:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background: #1e212c;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    color: #f8fafc;
+    font-weight: 600;
+    transition:
+      background-color 0.2s ease,
+      border-color 0.2s ease;
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: #222634;
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+  .btn-secondary:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+
+  .seg-track {
+    background: #11131b;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 4px;
+  }
+
+  .seg-btn {
+    border-radius: 10px;
+    font-weight: 600;
+    transition:
+      background-color 0.18s ease,
+      color 0.18s ease,
+      border-color 0.18s ease;
+  }
+  .seg-btn[data-active='true'] {
+    background: #262c3c;
+    color: #f8fafc;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+  }
+  .seg-btn[data-active='false'] {
+    color: #8d98a8;
+    border: 1px solid transparent;
+  }
+  .seg-btn[data-active='false']:hover {
+    color: #f8fafc;
   }
 
   /* Contenu réservé aux lecteurs d'écran. */
@@ -525,11 +604,11 @@
     background-color: #0d1220;
     background-image:
       var(--back-medallion),
-      repeating-linear-gradient(45deg, rgba(34, 211, 238, 0.2) 0 1.5px, transparent 1.5px 9px),
-      repeating-linear-gradient(-45deg, rgba(168, 85, 247, 0.2) 0 1.5px, transparent 1.5px 9px),
+      repeating-linear-gradient(45deg, rgba(0, 212, 255, 0.2) 0 1.5px, transparent 1.5px 9px),
+      repeating-linear-gradient(-45deg, rgba(59, 130, 246, 0.2) 0 1.5px, transparent 1.5px 9px),
       repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 4.5px),
-      radial-gradient(120% 100% at 50% 50%, rgba(88, 28, 135, 0.55) 0%, rgba(12, 17, 32, 0.96) 72%),
-      linear-gradient(160deg, #141a2e 0%, #090d18 100%);
+      radial-gradient(120% 100% at 50% 50%, rgba(14, 165, 233, 0.25) 0%, rgba(13, 15, 20, 0.96) 72%),
+      linear-gradient(160deg, #171922 0%, #0d0f14 100%);
     background-repeat: no-repeat, repeat, repeat, repeat, no-repeat, no-repeat;
     background-position: center, 0 0, 0 0, 0 0, center, center;
     background-size: 52% 52%, auto, auto, auto, cover, cover;
@@ -544,6 +623,98 @@
     --card-w: var(--cw-md);
     border-radius: calc(var(--card-w) * 0.0476);
     aspect-ratio: 1 / var(--card-ratio);
+  }
+
+  /* — Variantes de dos déblocables — */
+  .card-back[data-card-back='quadrille'],
+  .card[data-card-back='quadrille'] .card__face--back,
+  .game-root[data-card-back='quadrille'] .deal-overlay .card-back {
+    background-color: #091826;
+    background-image:
+      radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.28) 0%, transparent 48%),
+      repeating-linear-gradient(0deg, rgba(56, 189, 248, 0.24) 0 1.5px, transparent 1.5px 10px),
+      repeating-linear-gradient(90deg, rgba(129, 140, 248, 0.24) 0 1.5px, transparent 1.5px 10px),
+      linear-gradient(160deg, #0f2942 0%, #071220 100%);
+    background-size: cover, auto, auto, cover;
+  }
+  .seat-hand[data-card-back='quadrille'] .mini-back {
+    background: linear-gradient(150deg, #0284c7, #312e81);
+  }
+
+  .card-back[data-card-back='vagues'],
+  .card[data-card-back='vagues'] .card__face--back,
+  .game-root[data-card-back='vagues'] .deal-overlay .card-back {
+    background-color: #062129;
+    background-image:
+      repeating-radial-gradient(
+        circle at 50% 110%,
+        rgba(45, 212, 191, 0.3) 0 2px,
+        transparent 2px 11px
+      ),
+      repeating-radial-gradient(
+        circle at 50% -10%,
+        rgba(34, 211, 238, 0.22) 0 2px,
+        transparent 2px 11px
+      ),
+      linear-gradient(170deg, #0b3948 0%, #051622 100%);
+    background-size: auto, auto, cover;
+  }
+  .seat-hand[data-card-back='vagues'] .mini-back {
+    background: linear-gradient(150deg, #14b8a6, #0c4a6e);
+  }
+
+  .card-back[data-card-back='braise'],
+  .card[data-card-back='braise'] .card__face--back,
+  .game-root[data-card-back='braise'] .deal-overlay .card-back {
+    background-color: #21090c;
+    background-image:
+      radial-gradient(circle at 50% 50%, rgba(251, 146, 60, 0.32) 0%, transparent 56%),
+      repeating-linear-gradient(45deg, rgba(244, 63, 94, 0.26) 0 2px, transparent 2px 10px),
+      repeating-linear-gradient(-45deg, rgba(251, 191, 36, 0.2) 0 1.5px, transparent 1.5px 10px),
+      linear-gradient(160deg, #3b1015 0%, #160508 100%);
+    background-size: cover, auto, auto, cover;
+  }
+  .seat-hand[data-card-back='braise'] .mini-back {
+    background: linear-gradient(150deg, #f97316, #881337);
+  }
+
+  .card-back[data-card-back='astral'],
+  .card[data-card-back='astral'] .card__face--back,
+  .game-root[data-card-back='astral'] .deal-overlay .card-back {
+    background-color: #120c29;
+    background-image:
+      var(--back-medallion),
+      radial-gradient(1.5px 1.5px at 22% 24%, rgba(253, 224, 71, 0.85), transparent),
+      radial-gradient(1.5px 1.5px at 78% 28%, rgba(224, 242, 254, 0.85), transparent),
+      radial-gradient(1.5px 1.5px at 30% 76%, rgba(196, 181, 253, 0.85), transparent),
+      radial-gradient(1.5px 1.5px at 74% 72%, rgba(253, 224, 71, 0.75), transparent),
+      radial-gradient(120% 100% at 50% 50%, rgba(124, 58, 237, 0.5) 0%, rgba(15, 10, 38, 0.98) 72%);
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 56% 56%, cover, cover, cover, cover, cover;
+  }
+  .seat-hand[data-card-back='astral'] .mini-back {
+    background: linear-gradient(150deg, #8b5cf6, #1e1b4b);
+  }
+
+  .card-back[data-card-back='or-royal'],
+  .card[data-card-back='or-royal'] .card__face--back,
+  .game-root[data-card-back='or-royal'] .deal-overlay .card-back {
+    background-color: #141008;
+    background-image:
+      radial-gradient(circle at 50% 50%, rgba(251, 191, 36, 0.34) 0%, transparent 52%),
+      repeating-linear-gradient(45deg, rgba(251, 191, 36, 0.26) 0 1.5px, transparent 1.5px 9px),
+      repeating-linear-gradient(-45deg, rgba(217, 119, 6, 0.24) 0 1.5px, transparent 1.5px 9px),
+      linear-gradient(160deg, #2b210d 0%, #0d0a05 100%);
+    background-size: cover, auto, auto, cover;
+    box-shadow:
+      inset 0 0 0 calc(var(--card-w) * 0.038) #fef3c7,
+      inset 0 0 0 calc(var(--card-w) * 0.048) rgba(180, 83, 9, 0.6),
+      inset 0 0 24px rgba(0, 0, 0, 0.65);
+  }
+  .seat-hand[data-card-back='or-royal'] .mini-back {
+    background: linear-gradient(150deg, #fbbf24, #451a03);
+    border-color: rgba(253, 230, 138, 0.55);
   }
 }
 
@@ -666,6 +837,78 @@
     --rail-grain: repeating-radial-gradient(
       circle at 30% 30%,
       rgba(255, 255, 255, 0.025) 0 1px,
+      transparent 1px 5px
+    );
+  }
+
+  [data-table-theme='sable-royal'],
+  [data-decor='sable-royal'] {
+    --felt-light: #b68a4d;
+    --felt-base: #8a6432;
+    --felt-dark: #4f3616;
+    --rail: #3a2611;
+    --rail-hi: #5c3f1e;
+    --rail-edge: #1e1207;
+    --table-glow: rgba(251, 191, 36, 0.16);
+    --seat-ring: rgba(255, 248, 230, 0.18);
+    --felt-ink: rgba(255, 245, 224, 0.78);
+    --rail-grain: repeating-radial-gradient(
+      circle at 30% 30%,
+      rgba(255, 243, 214, 0.035) 0 1px,
+      transparent 1px 4px
+    );
+  }
+
+  [data-table-theme='emeraude'],
+  [data-decor='emeraude'] {
+    --felt-light: #138a6d;
+    --felt-base: #0b634e;
+    --felt-dark: #053b2e;
+    --rail: #2d1e14;
+    --rail-hi: #473021;
+    --rail-edge: #140c07;
+    --table-glow: rgba(52, 211, 153, 0.18);
+    --seat-ring: rgba(236, 253, 245, 0.16);
+    --felt-ink: rgba(226, 255, 245, 0.76);
+    --rail-grain: repeating-radial-gradient(
+      circle at 30% 30%,
+      rgba(255, 255, 255, 0.03) 0 1px,
+      transparent 1px 4px
+    );
+  }
+
+  [data-table-theme='ardoise'],
+  [data-decor='ardoise'] {
+    --felt-light: #4b5563;
+    --felt-base: #333b48;
+    --felt-dark: #1d222b;
+    --rail: #1f242c;
+    --rail-hi: #343b47;
+    --rail-edge: #0c0e12;
+    --table-glow: rgba(148, 163, 184, 0.14);
+    --seat-ring: rgba(255, 255, 255, 0.16);
+    --felt-ink: rgba(241, 245, 249, 0.76);
+    --rail-grain: repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.025) 0 1px,
+      transparent 1px 6px
+    );
+  }
+
+  [data-table-theme='velours-nuit'],
+  [data-decor='velours-nuit'] {
+    --felt-light: #552878;
+    --felt-base: #3a1a56;
+    --felt-dark: #1f0c32;
+    --rail: #231434;
+    --rail-hi: #392252;
+    --rail-edge: #10081a;
+    --table-glow: rgba(192, 132, 252, 0.2);
+    --seat-ring: rgba(243, 232, 255, 0.16);
+    --felt-ink: rgba(243, 232, 255, 0.78);
+    --rail-grain: repeating-radial-gradient(
+      circle at 30% 30%,
+      rgba(255, 255, 255, 0.03) 0 1px,
       transparent 1px 5px
     );
   }
@@ -909,7 +1152,7 @@
     position: absolute;
     inset: 0;
     border-radius: 0.6rem;
-    background: linear-gradient(150deg, rgba(168, 85, 247, 0.3), rgba(34, 211, 238, 0.22));
+    background: linear-gradient(150deg, rgba(14, 165, 233, 0.26), rgba(30, 33, 44, 0.85));
     border: 1px solid rgba(255, 255, 255, 0.12);
     /* décalage vertical = épaisseur, 1.6px par carte */
     transform: translateY(calc(var(--i, 0) * -1.6px)) rotate(var(--lr, 0deg));
@@ -1035,9 +1278,9 @@
     stroke-width: 3;
   }
   .ring-progress {
-    stroke: var(--ring-color, #22d3ee);
+    stroke: var(--ring-color, #00d4ff);
     stroke-width: 3.4;
-    filter: drop-shadow(0 0 5px var(--ring-color, #22d3ee));
+    filter: drop-shadow(0 0 5px var(--ring-color, #00d4ff));
     /* aucune transition : la valeur est déjà lissée à 60 fps par rAF */
   }
 
@@ -1070,7 +1313,7 @@
     margin-left: -7px;
     border-radius: 3px;
     border: 1px solid rgba(255, 255, 255, 0.16);
-    background: linear-gradient(150deg, rgba(168, 85, 247, 0.4), rgba(34, 211, 238, 0.3));
+    background: linear-gradient(150deg, rgba(0, 212, 255, 0.35), rgba(30, 33, 44, 0.88));
   }
 
   .seat-badge {
@@ -1092,8 +1335,8 @@
   .badge--bot {
     top: -6px;
     right: -6px;
-    background: rgba(168, 85, 247, 0.18);
-    border: 1px solid rgba(168, 85, 247, 0.45);
+    background: rgba(0, 212, 255, 0.16);
+    border: 1px solid rgba(0, 212, 255, 0.45);
   }
   .badge--played {
     bottom: -4px;
@@ -1124,7 +1367,7 @@
     --seat-scale: 1;
     --trick-push-scale: 1;
     --hand-overlap: -0.4rem;
-    background-color: #050608;
+    background-color: #0d0f14;
   }
 
   @supports not (height: 100dvh) {
@@ -1159,12 +1402,13 @@
     flex-direction: column;
     gap: 0.4rem;
     padding: 0.5rem 0.75rem calc(0.5rem + var(--sab));
-    border-radius: 1.4rem 1.4rem 0 0;
-    background: rgba(9, 12, 18, 0.55);
+    border-radius: 1.25rem 1.25rem 0 0;
+    background: #15171f;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
   }
   .hand-bar[data-awaited='true'] {
-    box-shadow: 0 -10px 40px -18px rgba(34, 211, 238, 0.65);
+    box-shadow: 0 -8px 30px -16px rgba(0, 212, 255, 0.5);
+    border-top-color: rgba(0, 212, 255, 0.35);
   }
 
   .hand-meta,
@@ -1238,22 +1482,49 @@
     }
   }
 
+  @media (max-width: 390px) {
+    :root {
+      --cw-sm: 24px;
+      --cw-md: 50px;
+      --cw-lg: 64px;
+      --cw-xl: 86px;
+    }
+    .game-hud {
+      padding-inline: 0.5rem;
+    }
+    .game-root {
+      --seat-scale: 0.78;
+    }
+  }
+
   /* Paysage mobile : deux colonnes, main sur le bord droit. */
   @media (max-width: 767px) and (orientation: landscape), (max-height: 500px) {
     .game-root {
-      --seat-scale: 0.78;
+      --seat-scale: 0.76;
       grid-template-rows: auto 1fr;
       grid-template-columns: 1fr auto;
       grid-template-areas: 'hud hud' 'board hand';
     }
     .hand-bar {
-      justify-content: center;
-      width: 7.5rem;
-      padding-right: calc(0.5rem + var(--sar));
+      justify-content: space-between;
+      min-height: 0;
+      width: clamp(7.5rem, 23vw, 10.5rem);
+      padding: 0.4rem calc(0.5rem + var(--sar)) calc(0.4rem + var(--sab)) 0.5rem;
       border-radius: 1.4rem 0 0 1.4rem;
     }
+    .hand-meta {
+      font-size: 0.72rem;
+      text-align: center;
+    }
     .hand-fan {
-      height: 100%;
+      flex: 1 1 auto;
+      min-height: 0;
+      height: auto;
+    }
+    .hand-actions button {
+      width: 100%;
+      padding-inline: 0.5rem;
+      font-size: 0.74rem;
     }
   }
 
@@ -1267,6 +1538,84 @@
     padding: calc(1rem + var(--sat)) calc(1rem + var(--sar)) calc(1rem + var(--sab))
       calc(1rem + var(--sal));
     background: rgba(3, 5, 8, 0.78);
+  }
+
+  /* — Barre d'expérience animée (XpBar) — */
+  .xpbar {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .xpbar__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .xpbar__level {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: rgba(255, 255, 255, 0.68);
+    font-weight: 600;
+  }
+  .xpbar__level-num {
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: #00d4ff;
+    margin-left: 0.2rem;
+  }
+  .xpbar__gain {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #4ade80;
+    font-variant-numeric: tabular-nums;
+  }
+  .xpbar__track {
+    position: relative;
+    height: 0.55rem;
+    border-radius: 999px;
+    background: #11131b;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+  }
+  .xpbar__fill {
+    position: relative;
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #00d4ff 0%, #3b82f6 100%);
+    transition: filter 160ms ease;
+  }
+  .xpbar--levelup .xpbar__fill {
+    filter: brightness(1.3);
+    box-shadow: 0 0 18px rgba(245, 158, 11, 0.65);
+  }
+  .xpbar__shine {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.35) 50%, transparent 75%);
+    animation: xpbar-shine 1.6s linear infinite;
+    pointer-events: none;
+  }
+  .xpbar__spark {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    transform: translate(50%, -50%);
+    border-radius: 999px;
+    background: #e0f2fe;
+    box-shadow: 0 0 8px #00d4ff;
+    pointer-events: none;
+  }
+  .xpbar__nums {
+    font-size: 0.68rem;
+    color: rgba(255, 255, 255, 0.5);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -1350,9 +1699,9 @@
     z-index: 71;
     display: flex;
     flex-direction: column;
-    color: #fff;
-    background: rgba(12, 15, 22, 0.94);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #f8fafc;
+    background: #15171f;
+    border: 1px solid rgba(255, 255, 255, 0.09);
     /* mobile : feuille depuis le bas */
     inset-inline: 0;
     bottom: 0;
@@ -1754,6 +2103,15 @@ html[data-intensity='sober'] .card--collecting::before {
   }
   50% {
     transform: translateY(-5px);
+  }
+}
+
+@keyframes xpbar-shine {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
   }
 }
 

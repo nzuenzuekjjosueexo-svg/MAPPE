@@ -9,15 +9,13 @@ import { registerSocketHandlers } from './socket/handlers.js';
 import { getStore } from './db/index.js';
 import { recover as recoverTournaments } from './tournament/tournamentManager.js';
 
-const PORT = Number(process.env.PORT) || 3001;
+const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 
-// Initialize persistence eagerly so the schema/migrations run (and the data dir
-// is created) at boot. A failure here is fatal — better to crash loudly than to
-// run with no place to store accounts/stats.
+// Initialize persistence eagerly so the store is ready at boot.
 try {
   getStore();
-  console.log('  💾  Base de données SQLite prête (server/data/lamappe.db)');
+  console.log('  💾  Base de données SQLite prête');
 } catch (err) {
   console.error('Échec d\'initialisation de la base de données :', err);
   process.exit(1);
@@ -45,13 +43,26 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = path.resolve(__dirname, '..', '..', 'client', 'dist');
 
 const app = express();
+app.set('trust proxy', 1);
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'la-mappe', time: Date.now() });
 });
 
 if (existsSync(CLIENT_DIST)) {
-  app.use(express.static(CLIENT_DIST));
+  app.use(
+    express.static(CLIENT_DIST, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith(`${path.sep}sw.js`)) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        } else if (filePath.endsWith('.webmanifest')) {
+          res.setHeader('Cache-Control', 'no-cache');
+          res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+        }
+      },
+    }),
+  );
   // SPA fallback: any non-API route returns index.html so window.location.origin works.
   app.get('*', (_req, res) => {
     res.sendFile(path.join(CLIENT_DIST, 'index.html'));
@@ -66,10 +77,59 @@ if (existsSync(CLIENT_DIST)) {
   });
 }
 
+function firstHeaderValue(value: string | string[] | undefined): string | undefined {
+  if (!value) return undefined;
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw?.split(',')[0]?.trim();
+}
+
+function isAllowedOrigin(origin: string | undefined, hostHeader?: string): boolean {
+  if (!origin) return true;
+  const configured = (process.env.CORS_ORIGIN ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (configured.length > 0) {
+    return configured.includes(origin);
+  }
+  try {
+    const parsed = new URL(origin);
+    if (hostHeader && parsed.host === hostHeader) return true;
+    const h = parsed.hostname;
+    if (
+      h === 'localhost' ||
+      h === '127.0.0.1' ||
+      h.startsWith('192.168.') ||
+      h.startsWith('10.') ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+      h.endsWith('.run.app') ||
+      h.endsWith('.onrender.com') ||
+      h.endsWith('.up.railway.app') ||
+      h.endsWith('.fly.dev') ||
+      h.endsWith('.koyeb.app')
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 const httpServer = createServer(app);
 
 const io = new Server(httpServer, {
-  cors: { origin: '*' },
+  cors: {
+    origin: (origin, callback) => {
+      callback(null, isAllowedOrigin(origin));
+    },
+    methods: ['GET', 'POST'],
+  },
+  allowRequest: (req, callback) => {
+    const forwardedHost = firstHeaderValue(req.headers['x-forwarded-host']);
+    const hostHeader = forwardedHost || firstHeaderValue(req.headers.host);
+    callback(null, isAllowedOrigin(req.headers.origin, hostHeader));
+  },
 });
 
 registerSocketHandlers(io);

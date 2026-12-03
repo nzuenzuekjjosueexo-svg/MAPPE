@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import type {
   Card,
   JoinRoomResult,
@@ -35,7 +36,7 @@ const ROOM_CODE_RE = new RegExp(
 export function generateRoomCode(): string {
   let code = '';
   for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
-    code += ROOM_CODE_ALPHABET[Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)];
+    code += ROOM_CODE_ALPHABET[randomInt(0, ROOM_CODE_ALPHABET.length)];
   }
   return code;
 }
@@ -67,7 +68,7 @@ export function isRoomFull(room: RoomState): boolean {
 
 /** Tire un décor de table au hasard parmi ceux disponibles. */
 export function pickRandomTableTheme(): TableTheme {
-  return TABLE_THEMES[Math.floor(Math.random() * TABLE_THEMES.length)];
+  return TABLE_THEMES[randomInt(0, TABLE_THEMES.length)];
 }
 
 /** Critère unique de « joignable publiquement » — partagé par le navigateur et le hasard. */
