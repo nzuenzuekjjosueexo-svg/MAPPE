@@ -87,6 +87,17 @@ function persistIdentity(deviceToken: string, userId: string): void {
   }
 }
 
+// [MODIF] Effacement complet des identifiants stockés localement lors de la suppression du compte.
+function clearPersistedIdentity(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(DEVICE_TOKEN_KEY);
+    window.localStorage.removeItem(USER_ID_KEY);
+  } catch {
+    /* stockage indisponible */
+  }
+}
+
 function nowMs(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
@@ -2494,6 +2505,67 @@ export function useGame() {
     [applyState, emit],
   );
 
+  // [MODIF] Suppression complète du compte et réinitialisation propre vers l'accueil.
+  const deleteAccount = useCallback(async (): Promise<boolean> => {
+    const res = await emit<{
+      ok: boolean;
+      error?: string;
+      userId?: string;
+      deviceToken?: string;
+      displayName?: string;
+      account?: AccountStatus | null;
+      stats?: UserStats | null;
+      progression?: XpProgress;
+      rank?: RankInfo;
+      rankLadder?: RankTierSummary[];
+    }>('delete_account', {});
+
+    if (!res.ok) {
+      applyState((s) => ({
+        ...s,
+        error: res.error ?? 'Impossible de supprimer le compte pour le moment.',
+      }));
+      return false;
+    }
+
+    clearPersistedIdentity();
+    currentTournamentIdRef.current = null;
+    roomRef.current = null;
+    roomCodeRef.current = null;
+    playerOrderRef.current = [];
+    appViewRef.current = 'home';
+    resetTable();
+    resetTrickLog();
+
+    const socket = socketRef.current;
+    if (res.userId && res.deviceToken) {
+      persistIdentity(res.deviceToken, res.userId);
+      if (socket) socket.auth = { token: res.deviceToken };
+      playerIdRef.current = res.userId;
+    } else {
+      playerIdRef.current = null;
+    }
+
+    applyState((s) => ({
+      ...resetToLobbyState(s),
+      playerId: res.userId ?? null,
+      account: res.account ?? null,
+      stats: res.stats ?? null,
+      progression: res.progression ?? s.progression,
+      rank: res.rank ?? s.rank,
+      rankLadder: res.rankLadder ?? s.rankLadder,
+      cosmetics: null,
+      currentTournament: null,
+      tournaments: [],
+      pendingMatch: null,
+      tournamentChampion: null,
+      appView: 'home',
+      error: null,
+      statusMessage: 'Votre compte et vos données ont été supprimés.',
+    }));
+    return true;
+  }, [applyState, emit, resetTable, resetTrickLog]);
+
   const replayGame = useCallback(async () => {
     const roomCode = roomCodeRef.current;
     if (!roomCode) return;
@@ -2836,6 +2908,7 @@ export function useGame() {
     setDisplayName,
     claimAccount,
     loginAccount,
+    deleteAccount,
     listTournaments,
     openTournaments,
     exitTournamentView,

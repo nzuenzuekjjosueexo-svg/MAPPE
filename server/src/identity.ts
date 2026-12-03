@@ -1,21 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { getStore, type StoredStats, type StoredUser } from './db/index.js';
+import { sanitizeDisplayText } from './utils/sanitize.js';
 
 /**
- * Identity + account management for La Mappe.
+ * Gestion des identités et comptes pour La Mappe.
  *
- * Phase 1: user records are now **persisted in SQLite** (see {@link getStore}),
- * so a returning device token restores the SAME userId AND displayName across
- * server restarts. A thin in-memory cache fronts the DB to keep the hot path
- * (every socket frame routes through `socket.data.userId`) allocation-light.
- *
- * Connection state — the socket<->user maps — stays in memory: it's inherently
- * volatile and rebuilt on every (re)connection.
- *
- * - `userId`     : stable identity across reconnects/reloads/restarts.
- * - `deviceToken`: opaque secret in browser localStorage; proves the device.
- * - `displayName`: last pseudo the user joined/created with (persisted).
+ * Les enregistrements utilisateurs sont persistés en base (SQLite local ou
+ * PostgreSQL externe selon `DATABASE_URL`) via des appels asynchrones.
+ * Un cache mémoire léger accélère les lectures chaudes sans bloquer le jeu.
  */
 export interface UserRecord {
   userId: string;
@@ -26,12 +19,12 @@ export interface UserRecord {
 
 const BCRYPT_ROUNDS = 10;
 
-/** In-memory cache of persisted users (userId -> record). Write-through to DB. */
+/** Cache mémoire des utilisateurs persistés (userId -> record). */
 const userCache = new Map<string, UserRecord>();
 
 /** socketId -> userId */
 const socketToUser = new Map<string, string>();
-/** userId -> socketId (current live connection, if any) */
+/** userId -> socketId (connexion active éventuelle) */
 const userToSocket = new Map<string, string>();
 
 function toRecord(user: StoredUser): UserRecord {
@@ -50,64 +43,68 @@ function cache(record: UserRecord): UserRecord {
 
 export interface AuthResult {
   user: UserRecord;
-  /** True when this connection minted a brand-new identity. */
+  /** Enregistrement complet en base (évite une deuxième requête lors de l'initialisation). */
+  stored: StoredUser;
+  /** Vrai lorsque cette connexion crée une toute nouvelle identité. */
   isNew: boolean;
 }
 
 /**
- * Resolves an existing user from a device token, or mints a fresh identity.
- * Persisted: a known token always restores the same userId + displayName, even
- * after a server restart. The caller persists `deviceToken`/`userId` client-side.
+ * [MODIF] Résout un utilisateur à partir de son jeton d'appareil ou crée un compte invité (async).
  */
-export function authenticate(deviceToken: string | undefined): AuthResult {
+export async function authenticate(deviceToken: string | undefined): Promise<AuthResult> {
   const store = getStore();
+  const cleanToken = typeof deviceToken === 'string' ? deviceToken.trim() : '';
 
-  if (deviceToken) {
-    const existing = store.getUserByToken(deviceToken);
+  if (cleanToken && cleanToken.length <= 128) {
+    const existing = await store.getUserByToken(cleanToken);
     if (existing) {
-      store.touchUser(existing.userId);
-      const record = cache(toRecord({ ...existing, lastSeen: Date.now() }));
-      return { user: record, isNew: false };
+      await store.touchUser(existing.userId);
+      const updated = { ...existing, lastSeen: Date.now() };
+      const record = cache(toRecord(updated));
+      return { user: record, stored: updated, isNew: false };
     }
   }
 
-  const created = store.createGuestUser({
+  const created = await store.createGuestUser({
     userId: randomUUID(),
     deviceToken: randomUUID(),
     displayName: '',
   });
-  return { user: cache(toRecord(created)), isNew: true };
+  return { user: cache(toRecord(created)), stored: created, isNew: true };
 }
 
-/** Records the pseudo the user last identified with (persisted). */
-export function setDisplayName(userId: string, displayName: string): void {
+/** [MODIF] Enregistre le pseudo du joueur après assainissement (async). */
+export async function setDisplayName(userId: string, displayName: string): Promise<void> {
+  const clean = sanitizeDisplayText(displayName).slice(0, 20);
+  if (!clean) return;
   const store = getStore();
-  store.setDisplayName(userId, displayName);
+  await store.setDisplayName(userId, clean);
   const cached = userCache.get(userId);
   if (cached) {
-    cached.displayName = displayName;
+    cached.displayName = clean;
     cached.lastSeen = Date.now();
   }
 }
 
-export function getUser(userId: string): UserRecord | undefined {
+export async function getUser(userId: string): Promise<UserRecord | undefined> {
   const cached = userCache.get(userId);
   if (cached) return cached;
-  const stored = getStore().getUserById(userId);
+  const stored = await getStore().getUserById(userId);
   return stored ? cache(toRecord(stored)) : undefined;
 }
 
 export interface AccountStatus {
   userId: string;
   displayName: string;
-  /** True once the user has set a username/password. */
+  /** Vrai dès que l'utilisateur a défini un identifiant + mot de passe. */
   claimed: boolean;
   username: string | null;
 }
 
-/** Lightweight account summary for the client profile screen. */
-export function getAccountStatus(userId: string): AccountStatus | null {
-  const stored = getStore().getUserById(userId);
+/** [MODIF] Résumé léger du compte pour l'écran de profil (async). */
+export async function getAccountStatus(userId: string): Promise<AccountStatus | null> {
+  const stored = await getStore().getUserById(userId);
   if (!stored) return null;
   return {
     userId: stored.userId,
@@ -117,7 +114,7 @@ export function getAccountStatus(userId: string): AccountStatus | null {
   };
 }
 
-export function getStats(userId: string): StoredStats {
+export async function getStats(userId: string): Promise<StoredStats> {
   return getStore().getStats(userId);
 }
 
@@ -130,9 +127,7 @@ export interface ClaimResult {
 }
 
 /**
- * Attaches a username + password to the CURRENT (guest) account. Optional —
- * guests keep working with zero friction. Validates format + uniqueness and
- * stores only a bcrypt hash (never the plaintext).
+ * Associe un identifiant + mot de passe au compte invité courant.
  */
 export async function claimAccount(
   userId: string,
@@ -155,7 +150,7 @@ export async function claimAccount(
     return { ok: false, error: 'Mot de passe trop long (128 caractères maximum).' };
   }
 
-  const current = store.getUserById(userId);
+  const current = await store.getUserById(userId);
   if (!current) {
     return { ok: false, error: 'Compte introuvable.' };
   }
@@ -163,37 +158,34 @@ export async function claimAccount(
     return { ok: false, error: 'Ce compte possède déjà des identifiants.' };
   }
 
-  const taken = store.getUserByUsername(trimmed);
+  const taken = await store.getUserByUsername(trimmed);
   if (taken && taken.userId !== userId) {
     return { ok: false, error: "Ce nom d'utilisateur est déjà pris." };
   }
 
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   try {
-    store.setCredentials(userId, trimmed, passwordHash);
+    await store.setCredentials(userId, trimmed, passwordHash);
   } catch {
     return { ok: false, error: "Ce nom d'utilisateur est déjà pris." };
   }
 
   userCache.delete(userId);
-  return { ok: true, account: getAccountStatus(userId) ?? undefined };
+  return { ok: true, account: (await getAccountStatus(userId)) ?? undefined };
 }
 
 export interface LoginResult {
   ok: boolean;
   error?: string;
-  /** Identity to adopt + persist client-side on success. */
   userId?: string;
   deviceToken?: string;
   displayName?: string;
+  stored?: StoredUser;
   account?: AccountStatus;
 }
 
 /**
- * Logs into an existing claimed account from username + password. On success
- * the caller re-associates the current socket/device with the returned userId
- * (account recovery on a new device). Returns the userId + deviceToken so the
- * client can persist them and keep the identity across reloads.
+ * Connexion à un compte existant via identifiant + mot de passe.
  */
 export async function loginAccount(
   username: string,
@@ -204,9 +196,9 @@ export async function loginAccount(
   }
 
   const store = getStore();
-  const user = store.getUserByUsername(username.trim());
+  const user = await store.getUserByUsername(username.trim());
 
-  // Constant-ish path: always run a hash compare to avoid trivial user enumeration.
+  // Comparaison systématique pour éviter l'énumération des comptes par chronométrage.
   const hash = user?.passwordHash ?? '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinv';
   const valid = await bcrypt.compare(password, hash);
 
@@ -214,7 +206,7 @@ export async function loginAccount(
     return { ok: false, error: 'Identifiants incorrects.' };
   }
 
-  store.touchUser(user.userId);
+  await store.touchUser(user.userId);
   userCache.delete(user.userId);
 
   return {
@@ -222,20 +214,26 @@ export async function loginAccount(
     userId: user.userId,
     deviceToken: user.deviceToken,
     displayName: user.displayName,
-    account: getAccountStatus(user.userId) ?? undefined,
+    stored: user,
+    account: (await getAccountStatus(user.userId)) ?? undefined,
   };
 }
 
-/** Binds a socket connection to a userId (both directions). */
+/**
+ * [MODIF] Supprime définitivement le compte et toutes ses données persistées (droit à l'effacement).
+ */
+export async function deleteAccount(userId: string): Promise<boolean> {
+  userCache.delete(userId);
+  return getStore().deleteUser(userId);
+}
+
+/** Associe une connexion socket à un userId (dans les deux sens). */
 export function bindSocket(socketId: string, userId: string): void {
   socketToUser.set(socketId, userId);
   userToSocket.set(userId, socketId);
 }
 
-/**
- * Re-points a socket at a different userId (used after login_account, when a
- * connection adopts a recovered identity). Clears any stale reverse mapping.
- */
+/** Réaffecte une socket vers un autre userId (après login ou suppression). */
 export function rebindSocket(socketId: string, newUserId: string): void {
   const previous = socketToUser.get(socketId);
   if (previous && userToSocket.get(previous) === socketId) {
@@ -244,10 +242,7 @@ export function rebindSocket(socketId: string, newUserId: string): void {
   bindSocket(socketId, newUserId);
 }
 
-/**
- * Unbinds a socket. Only clears the userId->socket entry if it still points at
- * this socket (a newer connection may have already taken over).
- */
+/** Détache une socket à la déconnexion. */
 export function unbindSocket(socketId: string): void {
   const userId = socketToUser.get(socketId);
   socketToUser.delete(socketId);

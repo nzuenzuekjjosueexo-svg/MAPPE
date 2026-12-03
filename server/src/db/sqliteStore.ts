@@ -45,11 +45,21 @@ import {
 
 export interface SqliteStoreOptions {
   /**
-   * SQLite file path or `':memory:'` (default: `process.env.DB_PATH` or
-   * `./data/la-mappe.db`).
+   * Chemin SQLite ou `':memory:'` (défaut : `process.env.DB_PATH` ou `./data/la-mappe.db`).
    */
   filename?: string;
 }
+
+// [MODIF] Colonnes explicites pour éviter tout SELECT * inutile.
+const USER_COLS =
+  'user_id, display_name, device_token, username, password_hash, created_at, last_seen, card_back, preferred_table_theme, skin';
+const STATS_COLS =
+  'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies';
+const TOURNAMENT_COLS =
+  'id, name, format, status, created_by, max_players, players_per_match, champion_user_id, created_at, updated_at';
+const TOURNAMENT_PLAYER_COLS = 'tournament_id, user_id, display_name, seed, eliminated, points';
+const MATCH_COLS =
+  'id, tournament_id, round, slot, status, room_code, winner_user_id, players_json, created_at, reported_at';
 
 function defaultStats(userId: string): StoredStats {
   return {
@@ -208,9 +218,7 @@ function mapMatch(row: MatchRow): StoredMatch {
 }
 
 /**
- * Durable SQLite PersistenceStore backed by Node's built-in `node:sqlite`
- * (`DatabaseSync`), requiring zero C++ addons while persisting accounts, stats,
- * ELO, XP, trophies, cosmetics, leaderboards, and tournaments on disk.
+ * Stockage SQLite local (mode développement ou secours sans DATABASE_URL).
  */
 export class SqliteStore implements PersistenceStore {
   private readonly db: DatabaseSync;
@@ -322,38 +330,91 @@ export class SqliteStore implements PersistenceStore {
       try {
         this.db.exec('ROLLBACK;');
       } catch {
-        // Ignore rollback errors if connection already aborted.
+        // Ignorer si la connexion est déjà annulée.
       }
       throw err;
     }
   }
 
-  getUserByToken(deviceToken: string): StoredUser | null {
+  private getUserByIdSync(userId: string): StoredUser | null {
     const row = this.db
-      .prepare('SELECT * FROM users WHERE device_token = ? LIMIT 1')
-      .get(deviceToken) as UserRow | undefined;
-    return row ? mapUser(row) : null;
-  }
-
-  getUserById(userId: string): StoredUser | null {
-    const row = this.db
-      .prepare('SELECT * FROM users WHERE user_id = ? LIMIT 1')
+      .prepare(`SELECT ${USER_COLS} FROM users WHERE user_id = ? LIMIT 1`)
       .get(userId) as UserRow | undefined;
     return row ? mapUser(row) : null;
   }
 
-  getUserByUsername(username: string): StoredUser | null {
+  private getUserByUsernameSync(username: string): StoredUser | null {
     const row = this.db
-      .prepare('SELECT * FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1')
+      .prepare(`SELECT ${USER_COLS} FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1`)
       .get(username) as UserRow | undefined;
     return row ? mapUser(row) : null;
   }
 
-  createGuestUser(input: {
+  private getStatsSync(userId: string): StoredStats {
+    const row = this.db
+      .prepare(`SELECT ${STATS_COLS} FROM stats WHERE user_id = ? LIMIT 1`)
+      .get(userId) as StatsRow | undefined;
+    return row ? mapStats(row) : defaultStats(userId);
+  }
+
+  private ensureStatsRowSync(userId: string): StoredStats {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO stats (
+          user_id, games_played, wins, losses, triple7_wins, dump_all_wins,
+          elo, xp, level, trophies
+        ) VALUES (?, 0, 0, 0, 0, 0, ?, 0, 1, ?)`,
+      )
+      .run(userId, ELO_DEFAULT, TROPHY_DEFAULT);
+    return this.getStatsSync(userId);
+  }
+
+  private incrementStatsSync(
+    userId: string,
+    delta: Partial<Omit<StoredStats, 'userId'>>,
+  ): void {
+    if (!this.getUserByIdSync(userId)) return;
+    this.ensureStatsRowSync(userId);
+    this.db
+      .prepare(
+        `UPDATE stats SET
+          games_played = games_played + ?,
+          wins = wins + ?,
+          losses = losses + ?,
+          triple7_wins = triple7_wins + ?,
+          dump_all_wins = dump_all_wins + ?
+        WHERE user_id = ?`,
+      )
+      .run(
+        delta.gamesPlayed ?? 0,
+        delta.wins ?? 0,
+        delta.losses ?? 0,
+        delta.triple7Wins ?? 0,
+        delta.dumpAllWins ?? 0,
+        userId,
+      );
+  }
+
+  async getUserByToken(deviceToken: string): Promise<StoredUser | null> {
+    const row = this.db
+      .prepare(`SELECT ${USER_COLS} FROM users WHERE device_token = ? LIMIT 1`)
+      .get(deviceToken) as UserRow | undefined;
+    return row ? mapUser(row) : null;
+  }
+
+  async getUserById(userId: string): Promise<StoredUser | null> {
+    return this.getUserByIdSync(userId);
+  }
+
+  async getUserByUsername(username: string): Promise<StoredUser | null> {
+    return this.getUserByUsernameSync(username);
+  }
+
+  async createGuestUser(input: {
     userId: string;
     deviceToken: string;
     displayName?: string;
-  }): StoredUser {
+  }): Promise<StoredUser> {
     const now = Date.now();
     const displayName = input.displayName ?? '';
     return this.runInTransaction(() => {
@@ -398,9 +459,9 @@ export class SqliteStore implements PersistenceStore {
     });
   }
 
-  upsertUser(user: StoredUser): StoredUser {
+  async upsertUser(user: StoredUser): Promise<StoredUser> {
     return this.runInTransaction(() => {
-      const existing = this.getUserById(user.userId);
+      const existing = this.getUserByIdSync(user.userId);
       const createdAt = existing ? existing.createdAt : user.createdAt;
       const cardBack = existing
         ? existing.cardBack
@@ -453,24 +514,22 @@ export class SqliteStore implements PersistenceStore {
         )
         .run(user.userId, ELO_DEFAULT, TROPHY_DEFAULT);
 
-      return this.getUserById(user.userId)!;
+      return this.getUserByIdSync(user.userId)!;
     });
   }
 
-  setDisplayName(userId: string, displayName: string): void {
+  async setDisplayName(userId: string, displayName: string): Promise<void> {
     this.db
       .prepare('UPDATE users SET display_name = ?, last_seen = ? WHERE user_id = ?')
       .run(displayName, Date.now(), userId);
   }
 
-  touchUser(userId: string, lastSeen: number = Date.now()): void {
-    this.db
-      .prepare('UPDATE users SET last_seen = ? WHERE user_id = ?')
-      .run(lastSeen, userId);
+  async touchUser(userId: string, lastSeen: number = Date.now()): Promise<void> {
+    this.db.prepare('UPDATE users SET last_seen = ? WHERE user_id = ?').run(lastSeen, userId);
   }
 
-  setCredentials(userId: string, username: string, passwordHash: string): void {
-    const existing = this.getUserByUsername(username);
+  async setCredentials(userId: string, username: string, passwordHash: string): Promise<void> {
+    const existing = this.getUserByUsernameSync(username);
     if (existing && existing.userId !== userId) {
       throw new Error('USERNAME_TAKEN');
     }
@@ -481,59 +540,54 @@ export class SqliteStore implements PersistenceStore {
       .run(username, passwordHash, Date.now(), userId);
   }
 
-  getStats(userId: string): StoredStats {
-    const row = this.db
-      .prepare('SELECT * FROM stats WHERE user_id = ? LIMIT 1')
-      .get(userId) as StatsRow | undefined;
-    return row ? mapStats(row) : defaultStats(userId);
+  // [MODIF] Suppression complète du compte utilisateur (CASCADE supprime les stats liées).
+  async deleteUser(userId: string): Promise<boolean> {
+    return this.runInTransaction(() => {
+      this.db
+        .prepare('UPDATE tournaments SET champion_user_id = NULL WHERE champion_user_id = ?')
+        .run(userId);
+      this.db
+        .prepare('UPDATE matches SET winner_user_id = NULL WHERE winner_user_id = ?')
+        .run(userId);
+      const info = this.db.prepare('DELETE FROM users WHERE user_id = ?').run(userId);
+      return Number(info.changes) > 0;
+    });
   }
 
-  private ensureStatsRow(userId: string): StoredStats {
-    this.db
-      .prepare(
-        `INSERT OR IGNORE INTO stats (
-          user_id, games_played, wins, losses, triple7_wins, dump_all_wins,
-          elo, xp, level, trophies
-        ) VALUES (?, 0, 0, 0, 0, 0, ?, 0, 1, ?)`,
-      )
-      .run(userId, ELO_DEFAULT, TROPHY_DEFAULT);
-    return this.getStats(userId);
+  async getStats(userId: string): Promise<StoredStats> {
+    return this.getStatsSync(userId);
   }
 
-  setCardBack(userId: string, cardBack: CardBackId): void {
-    this.db
-      .prepare('UPDATE users SET card_back = ? WHERE user_id = ?')
-      .run(cardBack, userId);
+  async setCardBack(userId: string, cardBack: CardBackId): Promise<void> {
+    this.db.prepare('UPDATE users SET card_back = ? WHERE user_id = ?').run(cardBack, userId);
   }
 
-  setSkin(userId: string, skin: SkinId): void {
-    this.db
-      .prepare('UPDATE users SET skin = ? WHERE user_id = ?')
-      .run(skin, userId);
+  async setSkin(userId: string, skin: SkinId): Promise<void> {
+    this.db.prepare('UPDATE users SET skin = ? WHERE user_id = ?').run(skin, userId);
   }
 
-  setPreferredTableTheme(userId: string, theme: TableTheme | null): void {
+  async setPreferredTableTheme(userId: string, theme: TableTheme | null): Promise<void> {
     this.db
       .prepare('UPDATE users SET preferred_table_theme = ? WHERE user_id = ?')
       .run(theme, userId);
   }
 
-  recordGameResult(input: GameResultInput): GameRewards {
+  async recordGameResult(input: GameResultInput): Promise<GameRewards> {
     return this.runInTransaction(() => {
       const winnerExists =
-        !!input.winnerUserId && this.getUserById(input.winnerUserId) !== null;
+        !!input.winnerUserId && this.getUserByIdSync(input.winnerUserId) !== null;
       const winnerUserId = winnerExists ? input.winnerUserId : null;
 
       const validParticipantIds: string[] = [];
       const validParticipants: { userId: string; eliminated: boolean }[] = [];
 
       for (const p of input.participants) {
-        if (!p.userId || !this.getUserById(p.userId)) continue;
+        if (!p.userId || !this.getUserByIdSync(p.userId)) continue;
         validParticipantIds.push(p.userId);
         validParticipants.push({ userId: p.userId, eliminated: !!p.eliminated });
 
         const isWinner = p.userId === winnerUserId;
-        this.incrementStats(p.userId, {
+        this.incrementStatsSync(p.userId, {
           gamesPlayed: 1,
           wins: isWinner ? 1 : 0,
           losses: isWinner ? 0 : 1,
@@ -542,9 +596,9 @@ export class SqliteStore implements PersistenceStore {
         });
       }
 
-      this.applyEloUpdates(validParticipantIds, winnerUserId);
-      const xp = this.applyXpAwards(validParticipants, winnerUserId, input.winReason);
-      const trophies = this.applyTrophyAwards(
+      this.applyEloUpdatesSync(validParticipantIds, winnerUserId);
+      const xp = this.applyXpAwardsSync(validParticipants, winnerUserId, input.winReason);
+      const trophies = this.applyTrophyAwardsSync(
         validParticipantIds,
         winnerUserId,
         input.specialMove ?? null,
@@ -554,7 +608,7 @@ export class SqliteStore implements PersistenceStore {
     });
   }
 
-  private applyTrophyAwards(
+  private applyTrophyAwardsSync(
     participantIds: string[],
     winnerUserId: string | null,
     specialMove: GameResultInput['specialMove'],
@@ -563,7 +617,7 @@ export class SqliteStore implements PersistenceStore {
 
     const entries = participantIds.map((userId) => ({
       userId,
-      trophies: this.ensureStatsRow(userId).trophies,
+      trophies: this.ensureStatsRowSync(userId).trophies,
     }));
 
     const known = new Set(participantIds);
@@ -601,7 +655,7 @@ export class SqliteStore implements PersistenceStore {
     }));
   }
 
-  private applyXpAwards(
+  private applyXpAwardsSync(
     participants: { userId: string; eliminated: boolean }[],
     winnerUserId: string | null,
     winReason: GameResultInput['winReason'],
@@ -613,7 +667,7 @@ export class SqliteStore implements PersistenceStore {
     const updateStmt = this.db.prepare('UPDATE stats SET xp = ?, level = ? WHERE user_id = ?');
 
     for (const p of participants) {
-      const s = this.ensureStatsRow(p.userId);
+      const s = this.ensureStatsRowSync(p.userId);
       const previousXp = s.xp;
       const previousLevel = levelFromXp(previousXp);
 
@@ -644,12 +698,12 @@ export class SqliteStore implements PersistenceStore {
     return awards;
   }
 
-  private applyEloUpdates(participantIds: string[], winnerUserId: string | null): void {
+  private applyEloUpdatesSync(participantIds: string[], winnerUserId: string | null): void {
     if (participantIds.length < 2) return;
 
     const entries = participantIds.map((userId) => ({
       userId,
-      rating: this.ensureStatsRow(userId).elo,
+      rating: this.ensureStatsRowSync(userId).elo,
     }));
 
     const updates = computeEloUpdates(entries, winnerUserId);
@@ -659,30 +713,14 @@ export class SqliteStore implements PersistenceStore {
     }
   }
 
-  incrementStats(userId: string, delta: Partial<Omit<StoredStats, 'userId'>>): void {
-    if (!this.getUserById(userId)) return;
-    this.ensureStatsRow(userId);
-    this.db
-      .prepare(
-        `UPDATE stats SET
-          games_played = games_played + ?,
-          wins = wins + ?,
-          losses = losses + ?,
-          triple7_wins = triple7_wins + ?,
-          dump_all_wins = dump_all_wins + ?
-        WHERE user_id = ?`,
-      )
-      .run(
-        delta.gamesPlayed ?? 0,
-        delta.wins ?? 0,
-        delta.losses ?? 0,
-        delta.triple7Wins ?? 0,
-        delta.dumpAllWins ?? 0,
-        userId,
-      );
+  async incrementStats(
+    userId: string,
+    delta: Partial<Omit<StoredStats, 'userId'>>,
+  ): Promise<void> {
+    this.incrementStatsSync(userId, delta);
   }
 
-  getLeaderboard(limit: number): LeaderboardEntry[] {
+  async getLeaderboard(limit: number): Promise<LeaderboardEntry[]> {
     const raw = Number.isFinite(limit) ? Math.floor(limit) : 10;
     const n = Math.max(1, Math.min(100, raw || 10));
     const rows = this.db
@@ -722,7 +760,7 @@ export class SqliteStore implements PersistenceStore {
     });
   }
 
-  createTournament(input: CreateTournamentInput): StoredTournament {
+  async createTournament(input: CreateTournamentInput): Promise<StoredTournament> {
     const now = Date.now();
     this.db
       .prepare(
@@ -756,25 +794,28 @@ export class SqliteStore implements PersistenceStore {
     };
   }
 
-  getTournament(tournamentId: string): StoredTournament | null {
+  async getTournament(tournamentId: string): Promise<StoredTournament | null> {
     const row = this.db
-      .prepare('SELECT * FROM tournaments WHERE id = ? LIMIT 1')
+      .prepare(`SELECT ${TOURNAMENT_COLS} FROM tournaments WHERE id = ? LIMIT 1`)
       .get(tournamentId) as TournamentRow | undefined;
     return row ? mapTournament(row) : null;
   }
 
-  listOpenTournaments(): StoredTournament[] {
+  // [MODIF] Plafond LIMIT sur la liste des tournois ouverts (anti-scraping).
+  async listOpenTournaments(limit = 50): Promise<StoredTournament[]> {
+    const safeLimit = Math.max(1, Math.min(100, Math.floor(limit) || 50));
     const rows = this.db
       .prepare(
-        `SELECT * FROM tournaments
+        `SELECT ${TOURNAMENT_COLS} FROM tournaments
         WHERE status = 'registration'
-        ORDER BY created_at DESC`,
+        ORDER BY created_at DESC
+        LIMIT ?`,
       )
-      .all() as unknown as TournamentRow[];
+      .all(safeLimit) as unknown as TournamentRow[];
     return rows.map(mapTournament);
   }
 
-  addTournamentPlayer(player: StoredTournamentPlayer): void {
+  async addTournamentPlayer(player: StoredTournamentPlayer): Promise<void> {
     this.db
       .prepare(
         `INSERT OR IGNORE INTO tournament_players (
@@ -791,16 +832,16 @@ export class SqliteStore implements PersistenceStore {
       );
   }
 
-  removeTournamentPlayer(tournamentId: string, userId: string): void {
+  async removeTournamentPlayer(tournamentId: string, userId: string): Promise<void> {
     this.db
       .prepare('DELETE FROM tournament_players WHERE tournament_id = ? AND user_id = ?')
       .run(tournamentId, userId);
   }
 
-  getTournamentPlayers(tournamentId: string): StoredTournamentPlayer[] {
+  async getTournamentPlayers(tournamentId: string): Promise<StoredTournamentPlayer[]> {
     const rows = this.db
       .prepare(
-        `SELECT * FROM tournament_players
+        `SELECT ${TOURNAMENT_PLAYER_COLS} FROM tournament_players
         WHERE tournament_id = ?
         ORDER BY seed ASC`,
       )
@@ -808,11 +849,11 @@ export class SqliteStore implements PersistenceStore {
     return rows.map(mapTournamentPlayer);
   }
 
-  setTournamentStatus(
+  async setTournamentStatus(
     tournamentId: string,
     status: TournamentStatus,
     championUserId?: string | null,
-  ): void {
+  ): Promise<void> {
     const now = Date.now();
     if (championUserId !== undefined) {
       this.db
@@ -827,7 +868,7 @@ export class SqliteStore implements PersistenceStore {
     }
   }
 
-  saveMatch(match: StoredMatch): void {
+  async saveMatch(match: StoredMatch): Promise<void> {
     this.db
       .prepare(
         `INSERT OR IGNORE INTO matches (
@@ -849,7 +890,7 @@ export class SqliteStore implements PersistenceStore {
       );
   }
 
-  updateMatch(match: StoredMatch): void {
+  async updateMatch(match: StoredMatch): Promise<void> {
     this.db
       .prepare(
         `UPDATE matches SET
@@ -868,10 +909,10 @@ export class SqliteStore implements PersistenceStore {
       );
   }
 
-  getMatchesForTournament(tournamentId: string): StoredMatch[] {
+  async getMatchesForTournament(tournamentId: string): Promise<StoredMatch[]> {
     const rows = this.db
       .prepare(
-        `SELECT * FROM matches
+        `SELECT ${MATCH_COLS} FROM matches
         WHERE tournament_id = ?
         ORDER BY round ASC, slot ASC`,
       )
@@ -879,9 +920,13 @@ export class SqliteStore implements PersistenceStore {
     return rows.map(mapMatch);
   }
 
-  setMatchResult(matchId: string, winnerUserId: string | null, reportedAt: number): void {
+  async setMatchResult(
+    matchId: string,
+    winnerUserId: string | null,
+    reportedAt: number,
+  ): Promise<void> {
     const winner =
-      winnerUserId && this.getUserById(winnerUserId) !== null ? winnerUserId : null;
+      winnerUserId && this.getUserByIdSync(winnerUserId) !== null ? winnerUserId : null;
     this.db
       .prepare(
         `UPDATE matches SET
@@ -893,11 +938,11 @@ export class SqliteStore implements PersistenceStore {
       .run(winner, reportedAt, matchId);
   }
 
-  updateStandings(
+  async updateStandings(
     tournamentId: string,
     userId: string,
     update: { points?: number; eliminated?: boolean },
-  ): void {
+  ): Promise<void> {
     this.runInTransaction(() => {
       if (update.points !== undefined) {
         this.db
@@ -916,26 +961,28 @@ export class SqliteStore implements PersistenceStore {
     });
   }
 
-  loadActiveTournaments(): StoredTournamentFull[] {
+  async loadActiveTournaments(): Promise<StoredTournamentFull[]> {
     const rows = this.db
       .prepare(
-        `SELECT * FROM tournaments
+        `SELECT ${TOURNAMENT_COLS} FROM tournaments
         WHERE status IN ('registration', 'in_progress')
         ORDER BY created_at ASC`,
       )
       .all() as unknown as TournamentRow[];
 
-    return rows.map((row) => {
+    const result: StoredTournamentFull[] = [];
+    for (const row of rows) {
       const tournament = mapTournament(row);
-      return {
+      result.push({
         tournament,
-        players: this.getTournamentPlayers(tournament.id),
-        matches: this.getMatchesForTournament(tournament.id),
-      };
-    });
+        players: await this.getTournamentPlayers(tournament.id),
+        matches: await this.getMatchesForTournament(tournament.id),
+      });
+    }
+    return result;
   }
 
-  close(): void {
+  async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
     this.db.close();

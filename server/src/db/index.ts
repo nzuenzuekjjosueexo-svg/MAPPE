@@ -1,32 +1,60 @@
+import { PostgresStore } from './postgresStore.js';
 import { SqliteStore, type SqliteStoreOptions } from './sqliteStore.js';
 import type { PersistenceStore } from './types.js';
 
 export * from './types.js';
 export { SqliteStore } from './sqliteStore.js';
+export { PostgresStore } from './postgresStore.js';
 
 let store: PersistenceStore | null = null;
+let backendKind: 'postgres' | 'sqlite' = 'sqlite';
 
 /**
- * Returns the process-wide persistence store, lazily creating a SQLite store on
- * first use. The DB file/dir is created on demand (see SqliteStore).
- *
- * Tests/smoke runs can inject a custom store (e.g. an in-memory one) via
- * {@link setStore} or {@link initStore} before anything touches it.
+ * Retourne le store actif. Par défaut, utilise SQLite local si `initStoreAsync`
+ * n'a pas encore été appelé.
  */
 export function getStore(): PersistenceStore {
   if (!store) {
     store = new SqliteStore();
+    backendKind = 'sqlite';
   }
   return store;
 }
 
-/** Explicitly initialize the store (e.g. with `:memory:` for tests). */
+export function getStoreKind(): 'postgres' | 'sqlite' {
+  return backendKind;
+}
+
+/**
+ * [MODIF] Sélectionne automatiquement PostgreSQL si `DATABASE_URL` est défini,
+ * sinon SQLite local (aucune config requise en développement).
+ */
+export async function initStoreAsync(
+  options: SqliteStoreOptions = {},
+): Promise<{ store: PersistenceStore; kind: 'postgres' | 'sqlite' }> {
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (databaseUrl) {
+    const pgStore = new PostgresStore(databaseUrl);
+    await pgStore.init();
+    store = pgStore;
+    backendKind = 'postgres';
+    return { store, kind: 'postgres' };
+  }
+
+  const sqlite = new SqliteStore(options);
+  store = sqlite;
+  backendKind = 'sqlite';
+  return { store, kind: 'sqlite' };
+}
+
+/** Initialise explicitement SQLite (pratique pour les tests `:memory:`). */
 export function initStore(options: SqliteStoreOptions = {}): PersistenceStore {
   store = new SqliteStore(options);
+  backendKind = 'sqlite';
   return store;
 }
 
-/** Inject any PersistenceStore implementation (tests / future backends). */
+/** Injecte un store personnalisé (tests / autres backends). */
 export function setStore(custom: PersistenceStore): void {
   store = custom;
 }

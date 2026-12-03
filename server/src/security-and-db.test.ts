@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initStore } from './db/index.js';
+import { buildPgPoolConfig } from './db/postgresStore.js';
+import {
+  authenticate,
+  claimAccount,
+  deleteAccount,
+  getAccountStatus,
+  loginAccount,
+  setDisplayName,
+} from './identity.js';
+import {
+  HONEYPOT_PATHS,
+  IpBlocklist,
+  isAllowedOrigin,
+  SlidingRateLimiter,
+} from './security/guard.js';
+import { sanitizeDisplayText } from './utils/sanitize.js';
+import {
+  createTournament,
+  joinTournament,
+  listTournaments,
+  MAX_TOURNAMENTS_LIST,
+  removeUserFromOpenTournaments,
+  resetTournamentsForTest,
+} from './tournament/tournamentManager.js';
+
+test('sanitizeDisplayText nettoie balises, caractères de contrôle et espaces multiples', () => {
+  assert.equal(sanitizeDisplayText('  <script>Alice</script>\x00\x07  '), 'scriptAlice/script');
+  assert.equal(sanitizeDisplayText('Bob\u202E   Test\n\t '), 'Bob Test');
+  assert.equal(sanitizeDisplayText(12345), '');
+});
+
+test('SlidingRateLimiter limite au-delà du seuil puis réinitialise après expiration', () => {
+  const limiter = new SlidingRateLimiter(100);
+  const t0 = 1_000_000;
+  assert.equal(limiter.check('ip:1.2.3.4:login', 2, 10_000, t0).allowed, true);
+  assert.equal(limiter.check('ip:1.2.3.4:login', 2, 10_000, t0 + 100).allowed, true);
+  const blocked = limiter.check('ip:1.2.3.4:login', 2, 10_000, t0 + 200);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterMs > 0);
+  assert.equal(limiter.check('ip:1.2.3.4:login', 2, 10_000, t0 + 10_001).allowed, true);
+});
+
+test('IpBlocklist bloque temporairement une IP ayant déclenché un piège', () => {
+  const blocklist = new IpBlocklist();
+  const t0 = 5_000_000;
+  assert.equal(HONEYPOT_PATHS.has('/_trap/catalog'), true);
+  assert.equal(blocklist.isBlocked('203.0.113.9', t0), false);
+  blocklist.block('203.0.113.9', 30_000, t0);
+  assert.equal(blocklist.isBlocked('203.0.113.9', t0 + 5_000), true);
+  assert.equal(blocklist.isBlocked('203.0.113.9', t0 + 30_001), false);
+});
+
+test('isAllowedOrigin refuse les sous-domaines PaaS tiers arbitraires', () => {
+  assert.equal(isAllowedOrigin('https://evil.onrender.com', 'la-mappe.onrender.com', {}), false);
+  assert.equal(isAllowedOrigin('https://evil.run.app', 'la-mappe.onrender.com', {}), false);
+  assert.equal(
+    isAllowedOrigin('https://la-mappe.onrender.com', 'la-mappe.onrender.com', {}),
+    true,
+  );
+  assert.equal(
+    isAllowedOrigin('https://la-mappe.onrender.com', undefined, {
+      RENDER_EXTERNAL_URL: 'https://la-mappe.onrender.com',
+    }),
+    true,
+  );
+  assert.equal(
+    isAllowedOrigin('https://mon-domaine.fr', undefined, {
+      CORS_ORIGIN: 'https://mon-domaine.fr,https://autre.fr',
+    }),
+    true,
+  );
+  assert.equal(
+    isAllowedOrigin('http://localhost:3000', undefined, {
+      CORS_ORIGIN: 'https://mon-domaine.fr',
+    }),
+    false,
+  );
+  assert.equal(isAllowedOrigin('http://192.168.1.42:3000', undefined, {}), true);
+});
+
+test('buildPgPoolConfig active SSL pour Postgres distant et le désactive en local', () => {
+  const remoteCfg = buildPgPoolConfig('postgresql://user:pass@db.supabase.co:5432/postgres');
+  assert.deepEqual(remoteCfg.ssl, { rejectUnauthorized: false });
+
+  const localCfg = buildPgPoolConfig('postgresql://user:pass@localhost:5432/lamappe');
+  assert.equal(localCfg.ssl, false);
+
+  const disabledQueryCfg = buildPgPoolConfig(
+    'postgresql://user:pass@db.internal:5432/lamappe?sslmode=disable',
+  );
+  assert.equal(disabledQueryCfg.ssl, false);
+});
+
+test('Identity & SqliteStore : création, revendication, connexion et suppression complète', async () => {
+  const store = initStore({ filename: ':memory:' });
+  try {
+    const auth = await authenticate(undefined);
+    assert.equal(auth.isNew, true);
+
+    await setDisplayName(auth.user.userId, '<b>Testeur</b>');
+    const status = await getAccountStatus(auth.user.userId);
+    assert.equal(status?.displayName, 'bTesteur/b');
+
+    const claimed = await claimAccount(auth.user.userId, 'testeur_pg', 'MotDePasseFort123');
+    assert.equal(claimed.ok, true);
+
+    const badLogin = await loginAccount('testeur_pg', 'MauvaisMotDePasse');
+    assert.equal(badLogin.ok, false);
+
+    const goodLogin = await loginAccount('testeur_pg', 'MotDePasseFort123');
+    assert.equal(goodLogin.ok, true);
+    assert.equal(goodLogin.userId, auth.user.userId);
+
+    const deleted = await deleteAccount(auth.user.userId);
+    assert.equal(deleted, true);
+    assert.equal(await store.getUserById(auth.user.userId), null);
+    assert.equal(await store.getUserByUsername('testeur_pg'), null);
+  } finally {
+    await store.close();
+  }
+});
+
+test('Tournois : assainissement, plafond de liste et nettoyage à la suppression de compte', async () => {
+  const store = initStore({ filename: ':memory:' });
+  resetTournamentsForTest();
+  try {
+    const host = await authenticate(undefined);
+    for (let i = 0; i < MAX_TOURNAMENTS_LIST + 5; i++) {
+      const res = await createTournament({
+        name: `<Tournoi ${i}>`,
+        format: 'single_elim',
+        maxPlayers: 4,
+        playersPerMatch: 2,
+        createdBy: host.user.userId,
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.tournament?.tournament.name.includes('<'), false);
+    }
+
+    const listed = listTournaments(host.user.userId);
+    assert.equal(listed.length, MAX_TOURNAMENTS_LIST);
+
+    const guest = await authenticate(undefined);
+    const joined = await joinTournament(listed[0].id, guest.user.userId, 'Invite');
+    assert.equal(joined.ok, true);
+
+    await removeUserFromOpenTournaments(guest.user.userId);
+    assert.equal(listTournaments(host.user.userId).length, MAX_TOURNAMENTS_LIST);
+
+    await removeUserFromOpenTournaments(host.user.userId);
+    assert.equal(listTournaments(host.user.userId).length, 0);
+  } finally {
+    resetTournamentsForTest();
+    await store.close();
+  }
+});

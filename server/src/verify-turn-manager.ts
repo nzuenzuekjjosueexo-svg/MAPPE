@@ -66,7 +66,7 @@ setTrickRevealMs(0);
 setStatsRecorder((result) => {
   const room = rooms[result.roomCode];
   if (room && shouldSkipStatsForRoom(room)) return;
-  store.recordGameResult(result);
+  void store.recordGameResult(result);
 });
 
 const events: string[] = [];
@@ -193,25 +193,25 @@ delete rooms[pubB];
 
 // ── Phase 1: persistence layer ───────────────────────────────────────────────
 // Guest creation persists a user + zeroed stats.
-const alice = store.createGuestUser({ userId: 'u-alice', deviceToken: 'tok-alice', displayName: 'Alice' });
-const bob = store.createGuestUser({ userId: 'u-bob', deviceToken: 'tok-bob', displayName: 'Bob' });
+const alice = await store.createGuestUser({ userId: 'u-alice', deviceToken: 'tok-alice', displayName: 'Alice' });
+const bob = await store.createGuestUser({ userId: 'u-bob', deviceToken: 'tok-bob', displayName: 'Bob' });
 console.assert(alice.userId === 'u-alice' && alice.username === null, 'guest created (unclaimed)');
-console.assert(store.getUserByToken('tok-bob')?.userId === 'u-bob', 'getUserByToken restores identity');
-console.assert(store.getStats('u-alice').gamesPlayed === 0, 'fresh stats are zeroed');
+console.assert((await store.getUserByToken('tok-bob'))?.userId === 'u-bob', 'getUserByToken restores identity');
+console.assert((await store.getStats('u-alice')).gamesPlayed === 0, 'fresh stats are zeroed');
 
 // Claiming credentials sets username + is unique.
-store.setCredentials('u-alice', 'alice', 'hash-placeholder');
-console.assert(store.getUserByUsername('ALICE')?.userId === 'u-alice', 'username lookup is case-insensitive');
+await store.setCredentials('u-alice', 'alice', 'hash-placeholder');
+console.assert((await store.getUserByUsername('ALICE'))?.userId === 'u-alice', 'username lookup is case-insensitive');
 let dupeThrew = false;
 try {
-  store.setCredentials('u-bob', 'alice', 'hash-placeholder');
+  await store.setCredentials('u-bob', 'alice', 'hash-placeholder');
 } catch {
   dupeThrew = true;
 }
 console.assert(dupeThrew, 'duplicate username rejected');
 
 // Recording a game updates aggregated stats for every participant.
-store.recordGameResult({
+await store.recordGameResult({
   roomCode: 'TEST01',
   startedAt: Date.now() - 1000,
   endedAt: Date.now(),
@@ -223,22 +223,22 @@ store.recordGameResult({
     { userId: 'u-bob', placement: null, eliminated: false },
   ],
 });
-const aliceStats = store.getStats('u-alice');
-const bobStats = store.getStats('u-bob');
+const aliceStats = await store.getStats('u-alice');
+const bobStats = await store.getStats('u-bob');
 console.assert(aliceStats.gamesPlayed === 1 && aliceStats.wins === 1, 'winner gets a win');
 console.assert(aliceStats.triple7Wins === 1, 'triple_7 win counted');
 console.assert(bobStats.gamesPlayed === 1 && bobStats.losses === 1, 'loser gets games_played + loss');
 
 // ── Phase 4: ELO ratings ─────────────────────────────────────────────────────
 // Fresh accounts start at 1000.
-console.assert(store.getStats('u-bob').elo >= 100, 'ELO never below the floor');
+console.assert((await store.getStats('u-bob')).elo >= 100, 'ELO never below the floor');
 // A finished 2-player game adjusted ELO: winner +12, loser −12 (K=24, both 1000).
 console.assert(aliceStats.elo === 1012, `winner ELO gained (got ${aliceStats.elo})`);
 console.assert(bobStats.elo === 988, `loser ELO dropped (got ${bobStats.elo})`);
 console.assert(aliceStats.elo + bobStats.elo === 2000, 'ELO redistribution is zero-sum');
 
 // A degenerate single-participant record must not move ELO.
-store.recordGameResult({
+await store.recordGameResult({
   roomCode: 'SOLO',
   startedAt: null,
   endedAt: Date.now(),
@@ -247,10 +247,10 @@ store.recordGameResult({
   specialMove: null,
   participants: [{ userId: 'u-bob', placement: 1, eliminated: false }],
 });
-console.assert(store.getStats('u-bob').elo === 988, 'solo game leaves ELO unchanged');
+console.assert((await store.getStats('u-bob')).elo === 988, 'solo game leaves ELO unchanged');
 
 // Leaderboard: ordered by ELO desc; alice (1012) tops the table.
-const board = store.getLeaderboard(10);
+const board = await store.getLeaderboard(10);
 console.assert(board.length >= 2, 'leaderboard returns rows');
 console.assert(board[0].userId === 'u-alice' && board[0].elo === 1012, 'leaderboard ranks by ELO');
 console.assert(
@@ -259,7 +259,7 @@ console.assert(
 );
 
 // Recording tolerates unknown/placeholder participants without crashing.
-store.recordGameResult({
+await store.recordGameResult({
   roomCode: 'TEST01',
   startedAt: null,
   endedAt: Date.now(),
@@ -268,7 +268,7 @@ store.recordGameResult({
   specialMove: null,
   participants: [{ userId: 'u-ghost', placement: null, eliminated: true }],
 });
-console.assert(store.getStats('u-ghost').gamesPlayed === 0, 'unknown participant skipped safely');
+console.assert((await store.getStats('u-ghost')).gamesPlayed === 0, 'unknown participant skipped safely');
 
 // ── Phase 3: tournaments (both formats) ──────────────────────────────────────
 const tournamentEvents: string[] = [];
@@ -277,18 +277,18 @@ setTournamentEmitter((userIds, event) => {
 });
 
 /** Registers N guest users (FKs require real users) and returns their ids. */
-function makePlayers(prefix: string, n: number): string[] {
+async function makePlayers(prefix: string, n: number): Promise<string[]> {
   const ids: string[] = [];
   for (let i = 1; i <= n; i++) {
     const id = `${prefix}${i}`;
-    store.createGuestUser({ userId: id, deviceToken: `tok-${id}`, displayName: id.toUpperCase() });
+    await store.createGuestUser({ userId: id, deviceToken: `tok-${id}`, displayName: id.toUpperCase() });
     ids.push(id);
   }
   return ids;
 }
 
 /** Drives a tournament to completion by always reporting the first player as winner. */
-function drive(tournamentId: string): void {
+async function drive(tournamentId: string): Promise<void> {
   let guard = 0;
   for (;;) {
     const snap = getSnapshot(tournamentId);
@@ -297,15 +297,15 @@ function drive(tournamentId: string): void {
     const active = snap.matches.filter((m) => m.status === 'active');
     if (active.length === 0) throw new Error('aucun match actif mais tournoi non terminé');
     for (const m of active) {
-      reportMatchResult(m.id, m.players[0]);
+      await reportMatchResult(m.id, m.players[0]);
     }
     if (++guard > 50) throw new Error('boucle de tournoi anormale');
   }
 }
 
-function buildTournament(format: TournamentFormat, prefix: string, n: number, ppm: number): string {
-  const ids = makePlayers(prefix, n);
-  const created = createTournament({
+async function buildTournament(format: TournamentFormat, prefix: string, n: number, ppm: number): Promise<string> {
+  const ids = await makePlayers(prefix, n);
+  const created = await createTournament({
     name: `Test ${format}`,
     format,
     maxPlayers: n,
@@ -314,7 +314,7 @@ function buildTournament(format: TournamentFormat, prefix: string, n: number, pp
   });
   console.assert(created.ok && !!created.tournamentId, `createTournament(${format})`);
   const tid = created.tournamentId!;
-  for (const id of ids) joinTournament(tid, id, id.toUpperCase());
+  for (const id of ids) await joinTournament(tid, id, id.toUpperCase());
   const snapBefore = getSnapshot(tid)!;
   console.assert(snapBefore.players.length === n, `${format}: ${n} joueurs inscrits`);
   console.assert(snapBefore.tournament.status === 'registration', `${format}: en inscription`);
@@ -322,8 +322,8 @@ function buildTournament(format: TournamentFormat, prefix: string, n: number, pp
 }
 
 // Single-elimination: 4 players, 2 per match → 2 first-round matches, then a final.
-const seId = buildTournament('single_elim', 'se', 4, 2);
-const seStart = startTournament(seId, 'se1');
+const seId = await buildTournament('single_elim', 'se', 4, 2);
+const seStart = await startTournament(seId, 'se1');
 console.assert(seStart.ok, `single_elim start: ${seStart.error}`);
 {
   const snap = getSnapshot(seId)!;
@@ -332,14 +332,14 @@ console.assert(seStart.ok, `single_elim start: ${seStart.error}`);
   console.assert(round1.length === 2, 'single_elim: 2 first-round matches');
   console.assert(round1.every((m) => m.status === 'active'), 'single_elim: round 1 active');
   // Report the first round; the final round must be generated automatically.
-  for (const m of round1) reportMatchResult(m.id, m.players[0]);
+  for (const m of round1) await reportMatchResult(m.id, m.players[0]);
   const after = getSnapshot(seId)!;
   const round2 = after.matches.filter((m) => m.round === 2);
   console.assert(round2.length === 1, 'single_elim: final generated after round 1');
   console.assert(round2[0].status === 'active', 'single_elim: final is active');
   // Finish the final — its first player becomes the champion.
   const expectedChampion = round2[0].players[0];
-  reportMatchResult(round2[0].id, expectedChampion);
+  await reportMatchResult(round2[0].id, expectedChampion);
   const done = getSnapshot(seId)!;
   console.assert(done.tournament.status === 'completed', 'single_elim completed');
   console.assert(done.tournament.championUserId === expectedChampion, `single_elim champion = ${expectedChampion} (got ${done.tournament.championUserId})`);
@@ -348,8 +348,8 @@ console.assert(seStart.ok, `single_elim start: ${seStart.error}`);
 }
 
 // Round-robin: 4 players, 2 per match → Berger pairings: all 6 distinct pairs across 3 rounds.
-const rrId = buildTournament('round_robin', 'rr', 4, 2);
-const rrStart = startTournament(rrId, 'rr1');
+const rrId = await buildTournament('round_robin', 'rr', 4, 2);
+const rrStart = await startTournament(rrId, 'rr1');
 console.assert(rrStart.ok, `round_robin start: ${rrStart.error}`);
 {
   const snap = getSnapshot(rrId)!;
@@ -359,7 +359,7 @@ console.assert(rrStart.ok, `round_robin start: ${rrStart.error}`);
   const pairs = new Set(snap.matches.map((m) => [...m.players].sort().join(':')));
   console.assert(pairs.size === 6, 'round_robin: all 6 opponent pairs meet once');
   console.assert(snap.matches.some((m) => m.round === 1 && m.status === 'active'), 'round_robin: round 1 active');
-  drive(rrId);
+  await drive(rrId);
   const done = getSnapshot(rrId)!;
   console.assert(done.tournament.status === 'completed', 'round_robin completed');
   console.assert(!!done.tournament.championUserId, 'round_robin has a champion');
@@ -375,9 +375,9 @@ console.assert(rrStart.ok, `round_robin start: ${rrStart.error}`);
 {
   const snap = getSnapshot(seId)!;
   const reported = snap.matches.find((m) => m.status === 'reported')!;
-  const res = restartMatch(seId, reported.id, 'se1');
+  const res = await restartMatch(seId, reported.id, 'se1');
   console.assert(!res.ok, 'restartMatch refuses an already-reported match');
-  const notCreator = restartMatch(seId, reported.id, 'se2');
+  const notCreator = await restartMatch(seId, reported.id, 'se2');
   console.assert(!notCreator.ok, 'restartMatch refuses a non-creator');
 }
 
@@ -453,7 +453,7 @@ removeRoom(gcode3);
 
 // ── Bots: solo room + at least one full trick ───────────────────────────────
 const botHost = 'u-solo';
-store.createGuestUser({ userId: botHost, deviceToken: 'tok-solo', displayName: 'Solo' });
+await store.createGuestUser({ userId: botHost, deviceToken: 'tok-solo', displayName: 'Solo' });
 const botRoom = createBotRoom(botHost, 'Solo', 'sock-solo', 2);
 console.assert(botRoom.ok && !!botRoom.roomCode, 'createBotRoom');
 const bcode = botRoom.roomCode!;
@@ -482,7 +482,7 @@ if (broom.gamePhase === 'playing') {
 }
 
 console.assert(shouldSkipStatsForRoom(broom), 'bot room skips stats');
-const statsBeforeBotGame = store.getStats(botHost).gamesPlayed;
+const statsBeforeBotGame = (await store.getStats(botHost)).gamesPlayed;
 // Exercise the same skip guard wired in handlers.ts (room still in registry).
 {
   const result = {
@@ -499,11 +499,11 @@ const statsBeforeBotGame = store.getStats(botHost).gamesPlayed;
     })),
   };
   if (!shouldSkipStatsForRoom(broom)) {
-    store.recordGameResult(result);
+    await store.recordGameResult(result);
   }
 }
 console.assert(
-  store.getStats(botHost).gamesPlayed === statsBeforeBotGame,
+  (await store.getStats(botHost)).gamesPlayed === statsBeforeBotGame,
   'bot games do not update human stats',
 );
 
@@ -768,8 +768,8 @@ async function playScriptedGame(
 
 // Bout en bout : une partie enregistrée avec Kora déplace bien les trophées.
 {
-  const before = store.getStats('u-alice').trophies;
-  store.recordGameResult({
+  const before = (await store.getStats('u-alice')).trophies;
+  await store.recordGameResult({
     roomCode: 'KORA1',
     startedAt: Date.now() - 1000,
     endedAt: Date.now(),
@@ -791,9 +791,9 @@ async function playScriptedGame(
       turns: [5],
     },
   });
-  const after = store.getStats('u-alice').trophies;
+  const after = (await store.getStats('u-alice')).trophies;
   console.assert(after === before + 15, `Kora persistée : +15 (obtenu ${after - before})`);
-  console.assert(store.getStats('u-bob').trophies === 0, 'cible en Bois : plancher respecté');
+  console.assert((await store.getStats('u-bob')).trophies === 0, 'cible en Bois : plancher respecté');
 }
 
 // C2: handlePlayerLeave during an active 2-player game folds and ends the match cleanly.
@@ -814,8 +814,8 @@ async function playScriptedGame(
 // Tournament 90s entry timeout (accelerated): 1 connected player wins by forfeit when opponent doesn't enter.
 {
   setTournamentEntryTimeoutMs(25);
-  const toId = buildTournament('single_elim', 'to', 2, 2);
-  const toStart = startTournament(toId, 'to1');
+  const toId = await buildTournament('single_elim', 'to', 2, 2);
+  const toStart = await startTournament(toId, 'to1');
   console.assert(toStart.ok, 'timeout tourney started');
   const snapBefore = getSnapshot(toId)!;
   const activeMatch = snapBefore.matches.find((m) => m.status === 'active')!;
@@ -835,10 +835,10 @@ async function playScriptedGame(
   const dbPath = path.join(tmpDir, 'test.sqlite');
   try {
     const disk1 = new SqliteStore({ filename: dbPath });
-    disk1.createGuestUser({ userId: 'u-disk-1', deviceToken: 'tok-disk-1', displayName: 'DiskOne' });
-    disk1.setCredentials('u-disk-1', 'diskone', 'hashed-pw-placeholder');
-    disk1.createGuestUser({ userId: 'u-disk-2', deviceToken: 'tok-disk-2', displayName: 'DiskTwo' });
-    disk1.recordGameResult({
+    await disk1.createGuestUser({ userId: 'u-disk-1', deviceToken: 'tok-disk-1', displayName: 'DiskOne' });
+    await disk1.setCredentials('u-disk-1', 'diskone', 'hashed-pw-placeholder');
+    await disk1.createGuestUser({ userId: 'u-disk-2', deviceToken: 'tok-disk-2', displayName: 'DiskTwo' });
+    await disk1.recordGameResult({
       roomCode: 'DISK01',
       startedAt: Date.now() - 1000,
       endedAt: Date.now(),
@@ -850,23 +850,23 @@ async function playScriptedGame(
         { userId: 'u-disk-2', placement: null, eliminated: false },
       ],
     });
-    const xpBeforeClose = disk1.getStats('u-disk-1').xp;
+    const xpBeforeClose = (await disk1.getStats('u-disk-1')).xp;
     console.assert(xpBeforeClose > 0, 'disk1: XP recorded');
-    disk1.close();
+    await disk1.close();
 
     const disk2 = new SqliteStore({ filename: dbPath });
-    const loaded = disk2.getUserByUsername('DISKONE');
+    const loaded = await disk2.getUserByUsername('DISKONE');
     console.assert(loaded?.userId === 'u-disk-1', 'disk2: user survived close/reopen');
-    const loadedStats = disk2.getStats('u-disk-1');
+    const loadedStats = await disk2.getStats('u-disk-1');
     console.assert(loadedStats.wins === 1 && loadedStats.dumpAllWins === 1, 'disk2: stats survived close/reopen');
     console.assert(loadedStats.xp === xpBeforeClose, 'disk2: XP survived close/reopen');
-    disk2.close();
+    await disk2.close();
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 
-store.close();
+await store.close();
 
 console.log('All turn manager + persistence + tournament + ELO/grace/trophy checks passed.');
 console.log('Events:', events.join(', '));

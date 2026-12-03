@@ -15,5 +15,14 @@
     "build": "npm run build --workspace=la-mappe-client && npm run build --workspace=la-mappe-server",
     "start": "npm run start --workspace=la-mappe-server",
     "lint": "npm run lint --workspace=la-mappe-client && npm run lint --workspace=la-mappe-server"
+  },
+  "dependencies": {
+    "@fontsource/dm-sans": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/plus-jakarta-sans": "^5.3.0",
+    "@types/compression": "^1.8.1",
+    "@types/pg": "^8.23.1",
+    "compression": "^1.8.2",
+    "pg": "^8.23.1"
   }
 }

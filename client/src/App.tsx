@@ -236,6 +236,11 @@ export function App() {
           onSetDisplayName={game.setDisplayName}
           onClaimAccount={game.claimAccount}
           onLoginAccount={game.loginAccount}
+          onDeleteAccount={async () => {
+            const ok = await game.deleteAccount();
+            if (ok) setPlayerName('');
+            return ok;
+          }}
         />
       );
     }

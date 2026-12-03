@@ -54,11 +54,12 @@ import {
   reattachPlayer,
   replayGame,
   rooms,
+  setStatsRecorder,
   setTournamentResultReporter,
   setTurnEventEmitter,
   startGame,
 } from '../game/turnManager.js';
-import type { TournamentFormat } from '../db/types.js';
+import type { StoredUser, TournamentFormat } from '../db/types.js';
 import {
   cancelTournament,
   clearMatchEntryTimerForRoom,
@@ -67,6 +68,7 @@ import {
   joinTournament,
   leaveTournament,
   listTournaments,
+  removeUserFromOpenTournaments,
   reportMatchResult,
   restartMatch,
   setOnTournamentMatchStarted,
@@ -77,6 +79,7 @@ import {
   authenticate,
   bindSocket,
   claimAccount,
+  deleteAccount,
   getAccountStatus,
   getSocketIdByUser,
   getStats,
@@ -86,7 +89,6 @@ import {
   setDisplayName,
   unbindSocket,
 } from '../identity.js';
-import { setStatsRecorder } from '../game/turnManager.js';
 import {
   addBotToRoom,
   clearBotTimersForRoom,
@@ -97,19 +99,18 @@ import {
   shouldSkipStatsForRoom,
 } from '../bot/botManager.js';
 import { getStore } from '../db/index.js';
-
-/**
- * Client integration — room_full:
- * When join_room is rejected because the room already has 4 players, the server emits
- * `room_full` to that socket and returns { ok: false, code: 'room_full', error } in the ack.
- * The client should display the French message, stay on the lobby screen, and not navigate to the game.
- */
 import {
   parseCard,
   serializeCard,
   serializeCards,
 } from './serialize.js';
 import type { SerializedCard } from './serialize.js';
+import { sanitizeDisplayText } from '../utils/sanitize.js';
+import {
+  extractClientIpFromHeaders,
+  IpBlocklist,
+  SlidingRateLimiter,
+} from '../security/guard.js';
 
 interface JoinRoomPayload {
   roomCode: string;
@@ -119,20 +120,14 @@ interface JoinRoomPayload {
 interface CreateRoomPayload {
   playerName: string;
   visibility?: RoomVisibility;
-  /**
-   * Décor imposé par l'hôte (lot H). Optionnel et rétrocompatible : absent ou
-   * verrouillé ⇒ on retombe sur sa préférence enregistrée, puis sur le tirage.
-   */
   tableTheme?: string;
 }
 
-/** Payload de `select_cosmetic`. `id: null` sur un décor = « pas de préférence ». */
 interface SelectCosmeticPayload {
   kind?: string;
   id?: string | null;
 }
 
-/** Payload de `send_emote`. */
 interface SendEmotePayload {
   roomCode?: string;
   emote?: string;
@@ -192,22 +187,15 @@ interface RestartMatchPayload {
   matchId: string;
 }
 
-/** True pour un joueur synthétique (robot). Même convention que le botManager. */
 function isBotId(userId: string): boolean {
   return userId.startsWith('bot_');
 }
 
-// ── Lot H : cosmétiques ──────────────────────────────────────────────────────
+// ── Cosmétiques (cache synchrone alimenté sur événements asynchrones) ─────────
 
-/**
- * Cache mémoire des dos de cartes (userId -> id). Le snapshot de salle est
- * réémis à chaque événement de jeu et embarque le dos de CHAQUE joueur : sans
- * ce cache on ferait 4 SELECT par snapshot. Invalidé à la sélection, au login
- * et à la déconnexion ; toute absence retombe sur une lecture paresseuse.
- */
 const cardBackCache = new Map<string, CardBackId>();
+const skinCache = new Map<string, SkinId>();
 
-/** Dos déterministe d'un robot — variété visuelle à table, sans persistance. */
 function botCardBack(botId: string): CardBackId {
   let hash = 0;
   for (let i = 0; i < botId.length; i++) {
@@ -216,40 +204,41 @@ function botCardBack(botId: string): CardBackId {
   return CARD_BACKS[hash % CARD_BACKS.length];
 }
 
-/** Dos de cartes effectif d'un joueur (robots compris). */
+// [MODIF] Pré-alimentation du cache synchrone pour éviter toute requête asynchrone dans sanitizeRoomForClient.
+function warmCosmeticCache(user: StoredUser | null | undefined): void {
+  if (!user) return;
+  cardBackCache.set(user.userId, user.cardBack ?? DEFAULT_CARD_BACK);
+  skinCache.set(user.userId, user.skin ?? DEFAULT_SKIN);
+}
+
+async function ensureCosmeticCache(userId: string): Promise<void> {
+  if (isBotId(userId)) return;
+  if (cardBackCache.has(userId) && skinCache.has(userId)) return;
+  const user = await getStore().getUserById(userId);
+  if (user) warmCosmeticCache(user);
+}
+
 function cardBackFor(userId: string): CardBackId {
   if (isBotId(userId)) return botCardBack(userId);
-  const cached = cardBackCache.get(userId);
-  if (cached) return cached;
-  const stored = getStore().getUserById(userId)?.cardBack ?? DEFAULT_CARD_BACK;
-  cardBackCache.set(userId, stored);
-  return stored;
+  return cardBackCache.get(userId) ?? DEFAULT_CARD_BACK;
 }
 
-/** Même cache que les dos, pour la même raison : un SELECT par snapshot serait absurde. */
-const skinCache = new Map<string, SkinId>();
-
-/** Skin équipé d'un joueur. Les robots n'en portent jamais (rendu d'origine). */
 function skinFor(userId: string): SkinId {
   if (isBotId(userId)) return DEFAULT_SKIN;
-  const cached = skinCache.get(userId);
-  if (cached) return cached;
-  const stored = getStore().getUserById(userId)?.skin ?? DEFAULT_SKIN;
-  skinCache.set(userId, stored);
-  return stored;
+  return skinCache.get(userId) ?? DEFAULT_SKIN;
 }
 
-/** Invalide les caches cosmétiques d'un joueur (sélection, login, déconnexion). */
 function invalidateCosmeticCache(userId: string): void {
   cardBackCache.delete(userId);
   skinCache.delete(userId);
 }
 
-/** Catalogue complet + état (débloqué / sélectionné) pour un utilisateur. */
-function buildCosmeticCatalogue(userId: string) {
-  const stats = getStats(userId);
+// [MODIF] Construction asynchrone du catalogue cosmétique (SQLite / PostgreSQL).
+async function buildCosmeticCatalogue(userId: string) {
+  const stats = await getStats(userId);
   const level = stats.level;
-  const user = getStore().getUserById(userId);
+  const user = await getStore().getUserById(userId);
+  warmCosmeticCache(user);
   const selectedCardBack: CardBackId = user?.cardBack ?? DEFAULT_CARD_BACK;
   const preferredTableTheme: TableTheme | null = user?.preferredTableTheme ?? null;
   const selectedSkin: SkinId = user?.skin ?? DEFAULT_SKIN;
@@ -266,45 +255,35 @@ function buildCosmeticCatalogue(userId: string) {
   };
 }
 
-/**
- * Décor à appliquer à une salle créée par cet hôte : le décor demandé s'il est
- * débloqué, sinon sa préférence enregistrée, sinon `null` (on garde le tirage
- * au sort fait par `createEmptyRoom`).
- */
-function resolveHostTableTheme(userId: string, requested?: unknown): TableTheme | null {
-  const level = getStats(userId).level;
+// [MODIF] Résolution asynchrone du décor de table choisi par l'hôte.
+async function resolveHostTableTheme(userId: string, requested?: unknown): Promise<TableTheme | null> {
+  const level = (await getStats(userId)).level;
 
   if (isTableTheme(requested) && isCosmeticUnlocked('table_theme', requested, level)) {
     return requested;
   }
 
-  const preferred = getStore().getUserById(userId)?.preferredTableTheme ?? null;
+  const user = await getStore().getUserById(userId);
+  warmCosmeticCache(user);
+  const preferred = user?.preferredTableTheme ?? null;
   if (preferred && isCosmeticUnlocked('table_theme', preferred, level)) {
     return preferred;
   }
   return null;
 }
 
-// ── Lot H : anti-spam des emotes ─────────────────────────────────────────────
+// ── Anti-spam des emotes ─────────────────────────────────────────────────────
 
-/** Jetons max accumulables : autorise une petite rafale (3 emotes d'affilée). */
 const EMOTE_BUCKET_CAPACITY = 3;
-/** Un jeton régénéré toutes les 2 s ⇒ régime permanent de 1 emote / 2 s. */
 const EMOTE_REFILL_MS = 2_000;
 
 interface EmoteBucket {
   tokens: number;
-  /** Dernier instant de régénération pris en compte. */
   refilledAt: number;
 }
 
 const emoteBuckets = new Map<string, EmoteBucket>();
 
-/**
- * Seau de jetons par joueur. Renvoie false quand la limite est atteinte —
- * l'appelant refuse SILENCIEUSEMENT (aucune diffusion à la salle), sinon un
- * spammeur transformerait le refus lui-même en bruit.
- */
 function consumeEmoteToken(userId: string): boolean {
   const now = Date.now();
   const bucket = emoteBuckets.get(userId) ?? {
@@ -323,20 +302,12 @@ function consumeEmoteToken(userId: string): boolean {
     return false;
   }
 
-  // Premier prélèvement d'une rafale : c'est lui qui arme l'horloge de recharge.
   if (bucket.tokens === EMOTE_BUCKET_CAPACITY) bucket.refilledAt = now;
   bucket.tokens -= 1;
   emoteBuckets.set(userId, bucket);
   return true;
 }
 
-/**
- * Emotes de robots — donne un peu de vie aux tables solo.
- *
- * Branché ICI (réaction aux événements de jeu déjà routés par le socket) et
- * PAS dans botManager.ts, qui n'appartient pas à ce lot. Volontairement rare :
- * les robots passent par le même seau de jetons que les humains.
- */
 function maybeBotEmote(io: Server, roomCode: string, event: string, payload: unknown): void {
   const room = rooms[roomCode];
   if (!room) return;
@@ -353,7 +324,6 @@ function maybeBotEmote(io: Server, roomCode: string, event: string, payload: unk
   let pool: EmoteId[] = [];
 
   if (event === 'turn_resolved') {
-    // Un robot qui rafle le pli se félicite un peu plus souvent qu'il ne râle.
     if (isBotId(winnerId)) {
       chance = 0.18;
       pool = ['beau-pli', 'bien-joue'];
@@ -382,7 +352,6 @@ function maybeBotEmote(io: Server, roomCode: string, event: string, payload: unk
       : bots[randomInt(0, bots.length)];
   const emote = pool[randomInt(0, pool.length)];
 
-  // Petit délai : une réaction instantanée trahirait la machine.
   const delay = 700 + randomInt(0, 1200);
   setTimeout(() => {
     if (!rooms[roomCode]) return;
@@ -392,73 +361,52 @@ function maybeBotEmote(io: Server, roomCode: string, event: string, payload: unk
   }, delay);
 }
 
-interface RateBucket {
-  count: number;
-  resetAt: number;
-}
+// [MODIF] Limiteurs par socket, par IP et par identifiant pour empêcher le brute-force et les reconnexions en boucle.
+const socketRateLimiter = new SlidingRateLimiter(12_000);
+const ipRateLimiter = new SlidingRateLimiter(12_000);
 
-const rateBuckets = new Map<string, RateBucket>();
-
-function checkRateLimit(
+function checkSocketLimit(
   socketId: string,
   action: string,
   maxRequests: number,
   windowMs: number,
 ): boolean {
-  const now = Date.now();
-  const key = `${socketId}:${action}`;
-  const current = rateBuckets.get(key);
-  if (!current || now >= current.resetAt) {
-    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
-    return true;
-  }
-  if (current.count >= maxRequests) {
-    return false;
-  }
-  current.count += 1;
-  return true;
+  return socketRateLimiter.check(`sock:${socketId}:${action}`, maxRequests, windowMs).allowed;
 }
 
-function clearSocketRateLimits(socketId: string): void {
-  const prefix = `${socketId}:`;
-  for (const key of rateBuckets.keys()) {
-    if (key.startsWith(prefix)) rateBuckets.delete(key);
-  }
+function checkIpLimit(
+  ip: string,
+  action: string,
+  maxRequests: number,
+  windowMs: number,
+): boolean {
+  return ipRateLimiter.check(`ip:${ip}:${action}`, maxRequests, windowMs).allowed;
 }
 
-/**
- * Builds the full profile payload (account status + lifetime stats) for a user.
- * `progression` (lot H) est dérivé de `stats.xp` : le client peut donc afficher
- * le niveau sans jamais recalculer la courbe.
- */
-function buildProfile(userId: string) {
-  const account = getAccountStatus(userId);
-  const stats = getStats(userId);
+// [MODIF] Construction asynchrone du profil joueur.
+async function buildProfile(userId: string) {
+  const [account, stats] = await Promise.all([getAccountStatus(userId), getStats(userId)]);
   return {
     account,
     stats,
     progression: progressForXp(stats.xp),
-    // Le rang est DÉRIVÉ des trophées côté serveur : le client affiche un badge
-    // et un barème, il ne recalcule jamais de seuils.
     rank: rankForTrophies(stats.trophies),
     rankLadder: RANK_LADDER,
   };
 }
 
-/** Emits fresh stats/profile to a user's current socket, if connected. */
-function emitStatsToUser(io: Server, userId: string): void {
+async function emitStatsToUser(io: Server, userId: string): Promise<void> {
   const socketId = getSocketIdByUser(userId);
   if (!socketId) return;
-  io.to(socketId).emit('stats_updated', buildProfile(userId));
+  const profile = await buildProfile(userId);
+  io.to(socketId).emit('stats_updated', profile);
 }
 
-/** Strip non-serializable server-only fields (timers, full room graph) from action acks */
 function sanitizeActionAck<T extends { ok: boolean; room?: RoomState }>(result: T): Omit<T, 'room'> {
   const { room: _room, ...safe } = result;
   return safe;
 }
 
-/** Logs the live roster of a room to the console for easy connection tracking. */
 function logRoomRoster(roomCode: string, event: string): void {
   const room = rooms[roomCode];
   if (!room) {
@@ -483,14 +431,6 @@ function logRoomRoster(roomCode: string, event: string): void {
   );
 }
 
-/**
- * Cartes visibles du pli en cours pour un spectateur donné.
- * - la carte du meneur est publique (elle définit la couleur demandée) ;
- * - sa propre carte est visible (il vient de la poser) ;
- * - les cartes des autres suiveurs ne sont révélées qu'en 'resolving' /
- *   'revealing' / 'ended', c'est-à-dire au moment de la chorégraphie.
- * `playedPlayerIds` reste public : savoir QUI a joué est une information de table.
- */
 function visiblePlays(
   room: RoomState,
   viewerUserId?: string,
@@ -510,7 +450,6 @@ function visiblePlays(
   return out;
 }
 
-/** @param viewerUserId userId of the player this snapshot is tailored for (reveals their hand). */
 function sanitizeRoomForClient(roomCode: string, viewerUserId?: string) {
   const room = rooms[roomCode];
   if (!room) return null;
@@ -531,9 +470,7 @@ function sanitizeRoomForClient(roomCode: string, viewerUserId?: string) {
     leaderId: room.leaderId,
     winnerId: room.winnerId,
     winReason: room.winReason,
-    /** Coup spécial de la partie (Kora / Rafale / Carnage), non-null une fois finie. */
     specialMove: room.specialMove,
-    /** Nombre total de plis — le client en déduit « dernier tour » pour l'ambiance. */
     totalTurns: room.totalTurns,
     banqueSize: room.banque.length,
     maxPlayers: MAX_PLAYERS,
@@ -549,14 +486,8 @@ function sanitizeRoomForClient(roomCode: string, viewerUserId?: string) {
           eliminated: p.eliminated,
           connected: p.connected,
           isBot: isBotId(p.userId),
-          // Lot H : le dos choisi est PUBLIC — c'est tout l'intérêt du cosmétique.
           cardBack: cardBackFor(p.userId),
           skin: skinFor(p.userId),
-          /**
-           * Échéance de la fenêtre de reconnexion, non-null uniquement pendant
-           * celle-ci. La table affiche un compte à rebours au lieu d'un joueur
-           * « figé » sans explication.
-           */
           graceEndsAt: p.connected ? null : getGraceEndsAt(roomCode, p.userId),
         },
       ]),
@@ -571,21 +502,12 @@ function sanitizeRoomForClient(roomCode: string, viewerUserId?: string) {
           playedPlayerIds: Object.keys(room.turn.plays),
           plays: visiblePlays(room, viewerUserId),
           revealEndsAt: room.turn.revealEndsAt,
-          // Non-null uniquement pendant la chorégraphie de révélation.
           trickWinnerId: room.turn.phase === 'revealing' ? room.turn.revealWinnerId : null,
         }
       : null,
   };
 }
 
-/**
- * Charge utile de resynchronisation complète après une coupure réseau.
- *
- * Contient TOUT ce dont un client a besoin pour se reconstruire d'un coup, sans
- * rejouer le moindre événement manqué : le snapshot de salle (main, tour,
- * couleur demandée, scores, chrono), sa position éventuelle dans un tournoi, et
- * l'horloge serveur pour recaler son compte à rebours.
- */
 function buildGameStateSync(roomCode: string, userId: string) {
   const room = rooms[roomCode];
   if (!room) return { roomCode, room: null, tournament: null, serverTime: Date.now() };
@@ -593,7 +515,6 @@ function buildGameStateSync(roomCode: string, userId: string) {
   return {
     roomCode,
     room: sanitizeRoomForClient(roomCode, userId),
-    /** Position dans l'arbre du tournoi, si la salle est un match de tournoi. */
     tournament: room.tournamentId
       ? {
           tournamentId: room.tournamentId,
@@ -601,17 +522,13 @@ function buildGameStateSync(roomCode: string, userId: string) {
           snapshot: getSnapshot(room.tournamentId),
         }
       : null,
-    /** Horloge serveur : le client corrige sa dérive et ses minuteurs dessus. */
     serverTime: Date.now(),
-    /** Durée nominale de la fenêtre de reconnexion, pour l'affichage. */
     graceMs: getReconnectGraceMs(),
   };
 }
 
-/** Nombre maximum de tables renvoyées par 'list_public_rooms'. */
 const PUBLIC_ROOMS_LIST_LIMIT = 30;
 
-/** Résumé public d'une salle — aucune main, aucune carte, aucun userId. */
 function summarizePublicRoom(room: RoomState): PublicRoomSummary {
   return {
     code: room.code,
@@ -647,11 +564,14 @@ function emitRoomState(io: Server, roomCode: string): void {
   }
 }
 
-export function registerSocketHandlers(io: Server): void {
+export interface SocketHandlerOptions {
+  ipBlocklist?: IpBlocklist;
+}
+
+export function registerSocketHandlers(io: Server, options: SocketHandlerOptions = {}): void {
+  const ipBlocklist = options.ipBlocklist ?? new IpBlocklist();
   initBotManager();
 
-  // Garde-fou de démarrage : un id de cosmétique sans entrée de catalogue
-  // afficherait une case vide côté client — on le signale bruyamment.
   const orphans = findUncataloguedIds();
   if (orphans.length > 0) {
     console.warn(`[cosmétiques] ids sans entrée de catalogue : ${orphans.join(', ')}`);
@@ -664,7 +584,6 @@ export function registerSocketHandlers(io: Server): void {
     maybeBotEmote(io, roomCode, event, payload);
   });
 
-  // Tournament broadcasts: fan out an event to each participant's live socket.
   setTournamentEmitter((userIds, event, payload) => {
     for (const userId of userIds) {
       const socketId = getSocketIdByUser(userId);
@@ -672,9 +591,10 @@ export function registerSocketHandlers(io: Server): void {
     }
   });
 
-  // When a tournament match's game ends, advance the bracket/standings.
   setTournamentResultReporter((matchId, winnerUserId) => {
-    reportMatchResult(matchId, winnerUserId);
+    void reportMatchResult(matchId, winnerUserId).catch((err) => {
+      console.error('[tournoi] échec du rapport de match :', err);
+    });
   });
 
   setOnTournamentMatchStarted((roomCode) => {
@@ -683,30 +603,21 @@ export function registerSocketHandlers(io: Server): void {
     scheduleAllPendingBots(roomCode);
   });
 
-  // Persist finished games + push refreshed stats to every participant still online.
-  // Bot rooms are practice games — skip SQLite / ELO for those.
+  // [MODIF] Persistance asynchrone des résultats de fin de partie.
   setStatsRecorder((result) => {
-    try {
+    void (async () => {
       const room = rooms[result.roomCode];
       if (room && shouldSkipStatsForRoom(room)) {
         return;
       }
-      const rewards = getStore().recordGameResult(result);
+      const rewards = await getStore().recordGameResult(result);
 
-      // 1) L'état courant (stats + niveau + trophées) part d'abord…
-      for (const p of result.participants) {
-        if (isBotId(p.userId)) continue;
-        emitStatsToUser(io, p.userId);
-      }
+      await Promise.all(
+        result.participants
+          .filter((p) => !isBotId(p.userId))
+          .map((p) => emitStatsToUser(io, p.userId)),
+      );
 
-      // 2) …puis les DELTAS, sur des événements DÉDIÉS.
-      //
-      // Pourquoi pas simplement enrichir `stats_updated` ? Parce que
-      // `stats_updated` est un push d'ÉTAT : il est (ré)émis pour d'autres
-      // raisons (édition du pseudo, reconnexion…). Y greffer le gain d'XP
-      // ferait rejouer la fanfare « Niveau supérieur ! » à contretemps.
-      // `xp_awarded` / `trophies_awarded` sont des ÉVÉNEMENTS ponctuels : une
-      // partie terminée = un envoi = une animation.
       for (const award of rewards.xp) {
         if (isBotId(award.userId)) continue;
         const socketId = getSocketIdByUser(award.userId);
@@ -717,23 +628,48 @@ export function registerSocketHandlers(io: Server): void {
         const socketId = getSocketIdByUser(award.userId);
         if (socketId) io.to(socketId).emit('trophies_awarded', award);
       }
+    })().catch((err) => {
+      console.error("[stats] échec d'enregistrement de la partie :", err);
+    });
+  });
+
+  // [MODIF] Authentification et contrôle IP exécutés dans le middleware avant `connection`
+  // pour éviter de manquer les tout premiers messages du client.
+  io.use(async (socket, next) => {
+    try {
+      const ip = extractClientIpFromHeaders(socket.handshake.headers, socket.handshake.address);
+      if (ipBlocklist.isBlocked(ip)) {
+        next(new Error('ip_blocked'));
+        return;
+      }
+      if (!checkIpLimit(ip, 'ws_connect', 40, 60_000)) {
+        next(new Error('rate_limited'));
+        return;
+      }
+      const handshakeToken =
+        typeof socket.handshake.auth?.token === 'string'
+          ? socket.handshake.auth.token
+          : undefined;
+      const { user, stored, isNew } = await authenticate(handshakeToken);
+      warmCosmeticCache(stored);
+      socket.data.userId = user.userId;
+      socket.data.authUser = user;
+      socket.data.isNew = isNew;
+      socket.data.ip = ip;
+      next();
     } catch (err) {
-      console.error('[stats] échec d\'enregistrement de la partie :', err);
+      console.error('[socket] échec middleware authentification :', err);
+      next(new Error('auth_failed'));
     }
   });
 
   io.on('connection', (socket: Socket) => {
-    // Guest-token handshake: resolve a stable identity from the device token
-    // (sent via handshake.auth.token), or mint a fresh one. NO database — in-memory only.
-    const handshakeToken =
-      typeof socket.handshake.auth?.token === 'string'
-        ? socket.handshake.auth.token
-        : undefined;
-    const { user, isNew } = authenticate(handshakeToken);
-    const initialUserId = user.userId;
-    socket.data.userId = initialUserId;
-    bindSocket(socket.id, initialUserId);
+    const initialUserId = String(socket.data.userId);
+    const authUser = socket.data.authUser as { deviceToken: string; displayName: string };
+    const isNew = Boolean(socket.data.isNew);
+    const clientIp = String(socket.data.ip || 'unknown');
 
+    bindSocket(socket.id, initialUserId);
     const uid = (): string => (socket.data.userId as string) || initialUserId;
 
     console.log(
@@ -741,29 +677,12 @@ export function registerSocketHandlers(io: Server): void {
         `${isNew ? ' (nouveau)' : ''} (total: ${io.engine.clientsCount})`,
     );
 
-    const initialProfile = buildProfile(initialUserId);
-    // The client persists these in localStorage so the same browser keeps its identity.
-    socket.emit('authenticated', {
-      userId: initialUserId,
-      deviceToken: user.deviceToken,
-      displayName: user.displayName,
-      ...initialProfile,
-    });
-
-    // True reconnection: if this user is still a member of a room (dropped mid-game),
-    // reattach them — rejoin the Socket.io room, mark online, push a fresh snapshot.
-    const existingRoom = findRoomByUserId(initialUserId);
-    if (existingRoom) {
-      const reattached = reattachPlayer(existingRoom.code, initialUserId, socket.id);
-      if (reattached) {
-        socket.join(existingRoom.code);
-        logRoomRoster(existingRoom.code, `reconnexion de ${reattached.players[initialUserId].name}`);
-        socket.emit('game_state_sync', buildGameStateSync(existingRoom.code, initialUserId));
-        emitRoomState(io, existingRoom.code);
-      }
-    }
-
+    // Enregistrement synchrone de tous les écouteurs AVANT toute opération asynchrone.
     socket.on('rejoin_game', (_payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'rejoin_game', 20, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de tentatives. Patientez.' });
+        return;
+      }
       const currentUserId = uid();
       const room = findRoomByUserId(currentUserId);
       if (!room) {
@@ -779,19 +698,37 @@ export function registerSocketHandlers(io: Server): void {
       emitRoomState(io, room.code);
     });
 
-    // Profile screen: return account status + lifetime stats on demand.
-    socket.on('get_profile', (_payload: unknown, ack?: (res: unknown) => void) => {
-      ack?.({ ok: true, ...buildProfile(uid()) });
+    socket.on('get_profile', async (_payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'get_profile', 30, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
+      try {
+        ack?.({ ok: true, ...(await buildProfile(uid())) });
+      } catch (err) {
+        console.error('[profil] échec de lecture :', err);
+        ack?.({ ok: false, error: 'Profil indisponible.' });
+      }
     });
 
-    // ── Cosmétiques : dos de cartes, décors, skins ──────────────────────────
-
-    /** Catalogue complet + état (débloqué / équipé) pour l'écran de personnalisation. */
-    socket.on('get_cosmetics', (_payload: unknown, ack?: (res: unknown) => void) => {
-      ack?.({ ok: true, ...buildCosmeticCatalogue(uid()) });
+    socket.on('get_cosmetics', async (_payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'get_cosmetics', 30, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
+      try {
+        ack?.({ ok: true, ...(await buildCosmeticCatalogue(uid())) });
+      } catch (err) {
+        console.error('[cosmétiques] échec de lecture :', err);
+        ack?.({ ok: false, error: 'Catalogue indisponible.' });
+      }
     });
 
-    socket.on('select_cosmetic', (payload: SelectCosmeticPayload, ack?: (res: unknown) => void) => {
+    socket.on('select_cosmetic', async (payload: SelectCosmeticPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'select_cosmetic', 30, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
       const currentUserId = uid();
       const kind = payload?.kind as CosmeticKind | undefined;
       if (kind !== 'card_back' && kind !== 'table_theme' && kind !== 'skin') {
@@ -799,63 +736,74 @@ export function registerSocketHandlers(io: Server): void {
         return;
       }
 
-      const level = getStats(currentUserId).level;
-      const id = payload?.id ?? null;
-      const store = getStore();
+      try {
+        const level = (await getStats(currentUserId)).level;
+        const id = payload?.id ?? null;
+        const store = getStore();
 
-      if (id === null) {
-        if (kind !== 'table_theme') {
-          ack?.({ ok: false, error: 'Ce cosmétique ne peut pas être retiré.' });
+        if (id === null) {
+          if (kind !== 'table_theme') {
+            ack?.({ ok: false, error: 'Ce cosmétique ne peut pas être retiré.' });
+            return;
+          }
+          await store.setPreferredTableTheme(currentUserId, null);
+          ack?.({ ok: true, ...(await buildCosmeticCatalogue(currentUserId)) });
           return;
         }
-        store.setPreferredTableTheme(currentUserId, null);
-        ack?.({ ok: true, ...buildCosmeticCatalogue(currentUserId) });
-        return;
-      }
 
-      if (typeof id !== 'string' || !findCosmetic(kind, id)) {
-        ack?.({ ok: false, error: 'Cosmétique introuvable.' });
-        return;
-      }
-      if (!isCosmeticUnlocked(kind, id, level)) {
-        ack?.({ ok: false, error: 'Cosmétique pas encore débloqué.' });
-        return;
-      }
+        if (typeof id !== 'string' || !findCosmetic(kind, id)) {
+          ack?.({ ok: false, error: 'Cosmétique introuvable.' });
+          return;
+        }
+        if (!isCosmeticUnlocked(kind, id, level)) {
+          ack?.({ ok: false, error: 'Cosmétique pas encore débloqué.' });
+          return;
+        }
 
-      if (kind === 'card_back' && isCardBackId(id)) {
-        store.setCardBack(currentUserId, id);
-      } else if (kind === 'table_theme' && isTableTheme(id)) {
-        store.setPreferredTableTheme(currentUserId, id);
-      } else if (kind === 'skin' && isSkinId(id)) {
-        store.setSkin(currentUserId, id);
-      } else {
-        ack?.({ ok: false, error: 'Cosmétique invalide.' });
-        return;
+        if (kind === 'card_back' && isCardBackId(id)) {
+          await store.setCardBack(currentUserId, id);
+        } else if (kind === 'table_theme' && isTableTheme(id)) {
+          await store.setPreferredTableTheme(currentUserId, id);
+        } else if (kind === 'skin' && isSkinId(id)) {
+          await store.setSkin(currentUserId, id);
+        } else {
+          ack?.({ ok: false, error: 'Cosmétique invalide.' });
+          return;
+        }
+
+        invalidateCosmeticCache(currentUserId);
+        ack?.({ ok: true, ...(await buildCosmeticCatalogue(currentUserId)) });
+
+        const room = findRoomByUserId(currentUserId);
+        if (room) emitRoomState(io, room.code);
+      } catch (err) {
+        console.error('[cosmétiques] échec select_cosmetic :', err);
+        ack?.({ ok: false, error: 'Erreur interne.' });
       }
-
-      invalidateCosmeticCache(currentUserId);
-      ack?.({ ok: true, ...buildCosmeticCatalogue(currentUserId) });
-
-      const room = findRoomByUserId(currentUserId);
-      if (room) emitRoomState(io, room.code);
     });
 
-    // Leaderboard: top N players by trophies (plain JSON). Defaults to 10.
-    socket.on('list_leaderboard', (payload: { limit?: number } | undefined, ack?: (res: unknown) => void) => {
+    socket.on('list_leaderboard', async (payload: { limit?: number } | undefined, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'list_leaderboard', 20, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
       const rawLimit = typeof payload?.limit === 'number' && Number.isFinite(payload.limit) ? payload.limit : 10;
-      const limit = Math.max(1, Math.min(100, Math.floor(rawLimit)));
+      const limit = Math.max(1, Math.min(50, Math.floor(rawLimit)));
       try {
-        ack?.({ ok: true, leaderboard: getStore().getLeaderboard(limit) });
+        ack?.({ ok: true, leaderboard: await getStore().getLeaderboard(limit) });
       } catch (err) {
         console.error('[classement] échec de lecture :', err);
         ack?.({ ok: false, error: 'Classement indisponible.' });
       }
     });
 
-    // Edit display name from the profile screen (persisted).
-    socket.on('set_display_name', (payload: SetDisplayNamePayload, ack?: (res: unknown) => void) => {
+    socket.on('set_display_name', async (payload: SetDisplayNamePayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'set_display_name', 12, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de modifications. Patientez une minute.' });
+        return;
+      }
       const currentUserId = uid();
-      const displayName = typeof payload?.displayName === 'string' ? payload.displayName.trim() : '';
+      const displayName = sanitizeDisplayText(payload?.displayName);
       if (!displayName) {
         ack?.({ ok: false, error: 'Pseudo requis.' });
         return;
@@ -864,13 +812,21 @@ export function registerSocketHandlers(io: Server): void {
         ack?.({ ok: false, error: 'Pseudo trop long (20 caractères max).' });
         return;
       }
-      setDisplayName(currentUserId, displayName);
-      ack?.({ ok: true, ...buildProfile(currentUserId) });
+      try {
+        await setDisplayName(currentUserId, displayName);
+        ack?.({ ok: true, ...(await buildProfile(currentUserId)) });
+      } catch (err) {
+        console.error('[profil] échec set_display_name :', err);
+        ack?.({ ok: false, error: 'Erreur interne.' });
+      }
     });
 
-    // Optional account upgrade: attach username + password to this guest account.
+    // [MODIF] Rate limit par IP + socket pour empêcher les créations automatisées par reconnexion.
     socket.on('claim_account', async (payload: ClaimAccountPayload, ack?: (res: unknown) => void) => {
-      if (!checkRateLimit(socket.id, 'claim_account', 6, 60_000)) {
+      if (
+        !checkSocketLimit(socket.id, 'claim_account', 6, 60_000) ||
+        !checkIpLimit(clientIp, 'claim_account', 10, 60_000)
+      ) {
         ack?.({ ok: false, error: 'Trop de tentatives. Patientez une minute.' });
         return;
       }
@@ -884,22 +840,26 @@ export function registerSocketHandlers(io: Server): void {
           return;
         }
         console.log(`[compte] ${currentUserId.slice(0, 8)} a réclamé le pseudo @${result.account?.username}`);
-        ack?.({ ok: true, ...buildProfile(currentUserId) });
+        ack?.({ ok: true, ...(await buildProfile(currentUserId)) });
       } catch (err) {
         console.error('[compte] échec claim_account :', err);
         ack?.({ ok: false, error: 'Erreur interne.' });
       }
     });
 
-    // Account recovery: log into an existing account and adopt its identity on
-    // this connection/device. The client persists the returned token/userId.
+    // [MODIF] Rate limit strict par IP + identifiant ciblé + socket.
     socket.on('login_account', async (payload: LoginAccountPayload, ack?: (res: unknown) => void) => {
-      if (!checkRateLimit(socket.id, 'login_account', 10, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de tentatives. Patientez une minute.' });
+      const username = typeof payload?.username === 'string' ? payload.username : '';
+      const cleanUser = username.trim().toLowerCase();
+      if (
+        !checkSocketLimit(socket.id, 'login_account', 10, 60_000) ||
+        !checkIpLimit(clientIp, 'login_account', 15, 60_000) ||
+        (cleanUser && !ipRateLimiter.check(`user-login:${cleanUser}`, 10, 5 * 60_000).allowed)
+      ) {
+        ack?.({ ok: false, error: 'Trop de tentatives. Patientez quelques minutes.' });
         return;
       }
       const prevUserId = uid();
-      const username = typeof payload?.username === 'string' ? payload.username : '';
       const password = typeof payload?.password === 'string' ? payload.password : '';
 
       try {
@@ -911,7 +871,6 @@ export function registerSocketHandlers(io: Server): void {
 
         const nextUserId = result.userId;
 
-        // If switching identity while seated in another room under the old guest id, leave cleanly.
         if (prevUserId !== nextUserId) {
           const prevRoom = findRoomByUserId(prevUserId);
           if (prevRoom) {
@@ -929,9 +888,10 @@ export function registerSocketHandlers(io: Server): void {
         rebindSocket(socket.id, nextUserId);
         invalidateCosmeticCache(prevUserId);
         invalidateCosmeticCache(nextUserId);
-        console.log(`[compte] connexion : socket ${socket.id} → user ${nextUserId.slice(0, 8)} (@${username})`);
+        warmCosmeticCache(result.stored);
+        console.log(`[compte] connexion : socket ${socket.id} → user ${nextUserId.slice(0, 8)} (@${cleanUser})`);
 
-        const profile = buildProfile(nextUserId);
+        const profile = await buildProfile(nextUserId);
         ack?.({
           ok: true,
           userId: nextUserId,
@@ -940,7 +900,6 @@ export function registerSocketHandlers(io: Server): void {
           ...profile,
         });
 
-        // If recovered identity already belongs to an active room, reattach immediately.
         const activeRoom = findRoomByUserId(nextUserId);
         if (activeRoom) {
           const reattached = reattachPlayer(activeRoom.code, nextUserId, socket.id);
@@ -956,13 +915,61 @@ export function registerSocketHandlers(io: Server): void {
       }
     });
 
-    socket.on('create_room', (payload: CreateRoomPayload, ack?: (res: unknown) => void) => {
-      if (!checkRateLimit(socket.id, 'create_room', 10, 60_000)) {
+    // [MODIF] Suppression complète du compte authentifié et de ses données (RGPD).
+    socket.on('delete_account', async (_payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'delete_account', 3, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
+      const currentUserId = uid();
+      try {
+        const activeRoom = findRoomByUserId(currentUserId);
+        if (activeRoom) {
+          const { updated, roomDeleted } = handlePlayerLeave(activeRoom.code, currentUserId);
+          socket.leave(activeRoom.code);
+          if (roomDeleted) {
+            clearBotTimersForRoom(activeRoom.code);
+          } else if (updated) {
+            emitRoomState(io, activeRoom.code);
+          }
+        }
+
+        await removeUserFromOpenTournaments(currentUserId);
+        invalidateCosmeticCache(currentUserId);
+        await deleteAccount(currentUserId);
+
+        // Réinitialise vers une nouvelle session invitée vierge pour permettre à l'interface de repartir proprement.
+        const fresh = await authenticate(undefined);
+        warmCosmeticCache(fresh.stored);
+        socket.data.userId = fresh.user.userId;
+        rebindSocket(socket.id, fresh.user.userId);
+        const freshProfile = await buildProfile(fresh.user.userId);
+
+        console.log(`[compte] supprimé : ${currentUserId.slice(0, 8)} → nouvelle session ${fresh.user.userId.slice(0, 8)}`);
+
+        ack?.({
+          ok: true,
+          userId: fresh.user.userId,
+          deviceToken: fresh.user.deviceToken,
+          displayName: fresh.user.displayName,
+          ...freshProfile,
+        });
+      } catch (err) {
+        console.error('[compte] échec delete_account :', err);
+        ack?.({ ok: false, error: 'Impossible de supprimer le compte pour le moment.' });
+      }
+    });
+
+    socket.on('create_room', async (payload: CreateRoomPayload, ack?: (res: unknown) => void) => {
+      if (
+        !checkSocketLimit(socket.id, 'create_room', 10, 60_000) ||
+        !checkIpLimit(clientIp, 'create_room', 25, 60_000)
+      ) {
         ack?.({ ok: false, error: 'Trop de créations de salles. Patientez un instant.' });
         return;
       }
       const currentUserId = uid();
-      const playerName = typeof payload?.playerName === 'string' ? payload.playerName.trim() : '';
+      const playerName = sanitizeDisplayText(payload?.playerName);
       if (!playerName) {
         ack?.({ ok: false, error: 'Pseudo requis.' });
         return;
@@ -972,36 +979,45 @@ export function registerSocketHandlers(io: Server): void {
         return;
       }
 
-      const visibility: RoomVisibility = payload?.visibility === 'public' ? 'public' : 'private';
-      const roomCode = generateUniqueRoomCode(rooms);
-      rooms[roomCode] = createEmptyRoom(roomCode, visibility);
+      try {
+        await ensureCosmeticCache(currentUserId);
+        const visibility: RoomVisibility = payload?.visibility === 'public' ? 'public' : 'private';
+        const roomCode = generateUniqueRoomCode(rooms);
+        rooms[roomCode] = createEmptyRoom(roomCode, visibility);
 
-      const hostTheme = resolveHostTableTheme(currentUserId, payload?.tableTheme);
-      if (hostTheme) rooms[roomCode].tableTheme = hostTheme;
+        const hostTheme = await resolveHostTableTheme(currentUserId, payload?.tableTheme);
+        if (hostTheme) rooms[roomCode].tableTheme = hostTheme;
 
-      const result = addPlayerToRoom(rooms[roomCode], currentUserId, playerName, socket.id);
-      if (!result.ok) {
-        delete rooms[roomCode];
-        ack?.(result);
-        return;
+        const result = addPlayerToRoom(rooms[roomCode], currentUserId, playerName, socket.id);
+        if (!result.ok) {
+          delete rooms[roomCode];
+          ack?.(result);
+          return;
+        }
+
+        await setDisplayName(currentUserId, playerName);
+        socket.join(roomCode);
+        ack?.({
+          ok: true,
+          playerId: currentUserId,
+          roomCode,
+          room: sanitizeRoomForClient(roomCode, currentUserId),
+        });
+        logRoomRoster(roomCode, `création par ${playerName} (${visibility})`);
+        emitRoomState(io, roomCode);
+      } catch (err) {
+        console.error('[room] échec create_room :', err);
+        ack?.({ ok: false, error: 'Impossible de créer la salle.' });
       }
-
-      setDisplayName(currentUserId, playerName);
-      socket.join(roomCode);
-      ack?.({
-        ok: true,
-        playerId: currentUserId,
-        roomCode,
-        room: sanitizeRoomForClient(roomCode, currentUserId),
-      });
-      logRoomRoster(roomCode, `création par ${playerName} (${visibility})`);
-      emitRoomState(io, roomCode);
     });
 
-    socket.on('play_vs_bots', (payload: PlayVsBotsPayload, ack?: (res: unknown) => void) => {
+    socket.on('play_vs_bots', async (payload: PlayVsBotsPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'play_vs_bots', 10, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de créations de parties. Patientez.' });
+        return;
+      }
       const currentUserId = uid();
-      const rawName = typeof payload?.playerName === 'string' ? payload.playerName.trim() : '';
-      const playerName = (rawName || getAccountStatus(currentUserId)?.displayName?.trim() || 'Joueur').slice(0, 20);
+      const rawName = sanitizeDisplayText(payload?.playerName);
       const botCount = Number(payload?.botCount);
 
       if (![1, 2, 3].includes(botCount)) {
@@ -1009,41 +1025,54 @@ export function registerSocketHandlers(io: Server): void {
         return;
       }
 
-      const existing = findRoomByUserId(currentUserId);
-      if (existing) {
+      try {
+        await ensureCosmeticCache(currentUserId);
+        const storedStatus = rawName ? null : await getAccountStatus(currentUserId);
+        const playerName = (rawName || storedStatus?.displayName?.trim() || 'Joueur').slice(0, 20);
+
+        const existing = findRoomByUserId(currentUserId);
+        if (existing) {
+          ack?.({
+            ok: true,
+            roomCode: existing.code,
+            playerId: currentUserId,
+            room: sanitizeRoomForClient(existing.code, currentUserId),
+          });
+          return;
+        }
+
+        const result = createBotRoom(currentUserId, playerName, socket.id, botCount as 1 | 2 | 3);
+        if (!result.ok || !result.roomCode) {
+          ack?.({ ok: false, error: result.error ?? 'Impossible de créer la partie solo.' });
+          return;
+        }
+
+        const soloTheme = await resolveHostTableTheme(currentUserId);
+        if (soloTheme && rooms[result.roomCode]) {
+          rooms[result.roomCode].tableTheme = soloTheme;
+        }
+
+        await setDisplayName(currentUserId, playerName);
+        socket.join(result.roomCode);
         ack?.({
           ok: true,
-          roomCode: existing.code,
           playerId: currentUserId,
-          room: sanitizeRoomForClient(existing.code, currentUserId),
+          roomCode: result.roomCode,
+          room: sanitizeRoomForClient(result.roomCode, currentUserId),
         });
-        return;
+        logRoomRoster(result.roomCode, `partie solo — ${playerName} + ${botCount} robot(s)`);
+        emitRoomState(io, result.roomCode);
+      } catch (err) {
+        console.error('[room] échec play_vs_bots :', err);
+        ack?.({ ok: false, error: 'Impossible de lancer la partie solo.' });
       }
-
-      const result = createBotRoom(currentUserId, playerName, socket.id, botCount as 1 | 2 | 3);
-      if (!result.ok || !result.roomCode) {
-        ack?.({ ok: false, error: result.error ?? 'Impossible de créer la partie solo.' });
-        return;
-      }
-
-      const soloTheme = resolveHostTableTheme(currentUserId);
-      if (soloTheme && rooms[result.roomCode]) {
-        rooms[result.roomCode].tableTheme = soloTheme;
-      }
-
-      setDisplayName(currentUserId, playerName);
-      socket.join(result.roomCode);
-      ack?.({
-        ok: true,
-        playerId: currentUserId,
-        roomCode: result.roomCode,
-        room: sanitizeRoomForClient(result.roomCode, currentUserId),
-      });
-      logRoomRoster(result.roomCode, `partie solo — ${playerName} + ${botCount} robot(s)`);
-      emitRoomState(io, result.roomCode);
     });
 
     socket.on('add_bot_to_room', (payload: RoomActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'add_bot_to_room', 12, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
       const currentUserId = uid();
       const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
       const room = roomCode ? rooms[roomCode] : undefined;
@@ -1067,9 +1096,13 @@ export function registerSocketHandlers(io: Server): void {
       emitRoomState(io, roomCode);
     });
 
-    socket.on('join_room', (payload: JoinRoomPayload, ack?: (res: unknown) => void) => {
+    socket.on('join_room', async (payload: JoinRoomPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'join_room', 20, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de tentatives. Patientez un instant.' });
+        return;
+      }
       const currentUserId = uid();
-      const playerName = typeof payload?.playerName === 'string' ? payload.playerName.trim() : '';
+      const playerName = sanitizeDisplayText(payload?.playerName);
       const roomCode = normalizeRoomCode(payload?.roomCode);
       if (!roomCode) {
         ack?.({ ok: false, code: 'room_not_found', error: 'Code de salle invalide (4 à 6 lettres).' });
@@ -1090,97 +1123,115 @@ export function registerSocketHandlers(io: Server): void {
         return;
       }
 
-      const result = addPlayerToRoom(room, currentUserId, playerName, socket.id);
-      if (!result.ok) {
-        if (result.code === 'room_full') {
-          socket.emit('room_full', {
-            roomCode,
-            message: result.error ?? ROOM_FULL_MESSAGE,
-            maxPlayers: MAX_PLAYERS,
-          });
-        }
-        ack?.(result);
-        return;
-      }
-
-      setDisplayName(currentUserId, playerName);
-      socket.join(roomCode);
-      ack?.({
-        ok: true,
-        playerId: currentUserId,
-        roomCode,
-        room: sanitizeRoomForClient(roomCode, currentUserId),
-      });
-      logRoomRoster(roomCode, `${playerName} rejoint`);
-      emitRoomState(io, roomCode);
-      evaluateAutoStart(roomCode);
-    });
-
-    socket.on('quick_match', (payload: QuickMatchPayload, ack?: (res: unknown) => void) => {
-      const currentUserId = uid();
-      const rawName = typeof payload?.playerName === 'string' ? payload.playerName.trim() : '';
-      const playerName = (rawName || getAccountStatus(currentUserId)?.displayName?.trim() || 'Joueur').slice(0, 20);
-
-      const existing = findRoomByUserId(currentUserId);
-      if (existing) {
-        ack?.({
-          ok: true,
-          status: existing.gamePhase === 'lobby' ? 'waiting' : 'found',
-          roomCode: existing.code,
-          playerId: currentUserId,
-          room: sanitizeRoomForClient(existing.code, currentUserId),
-        });
-        return;
-      }
-
-      const best = findBestJoinablePublicRoom(rooms);
-      if (best) {
-        const result = addPlayerToRoom(best, currentUserId, playerName, socket.id);
+      try {
+        await ensureCosmeticCache(currentUserId);
+        const result = addPlayerToRoom(room, currentUserId, playerName, socket.id);
         if (!result.ok) {
+          if (result.code === 'room_full') {
+            socket.emit('room_full', {
+              roomCode,
+              message: result.error ?? ROOM_FULL_MESSAGE,
+              maxPlayers: MAX_PLAYERS,
+            });
+          }
           ack?.(result);
           return;
         }
-        setDisplayName(currentUserId, playerName);
-        socket.join(best.code);
-        const snapshot = sanitizeRoomForClient(best.code, currentUserId);
+
+        await setDisplayName(currentUserId, playerName);
+        socket.join(roomCode);
         ack?.({
           ok: true,
-          status: 'found',
-          roomCode: best.code,
           playerId: currentUserId,
-          playersNeeded: Math.max(0, MIN_PLAYERS - best.playerOrder.length),
+          roomCode,
+          room: sanitizeRoomForClient(roomCode, currentUserId),
+        });
+        logRoomRoster(roomCode, `${playerName} rejoint`);
+        emitRoomState(io, roomCode);
+        evaluateAutoStart(roomCode);
+      } catch (err) {
+        console.error('[room] échec join_room :', err);
+        ack?.({ ok: false, error: 'Impossible de rejoindre la salle.' });
+      }
+    });
+
+    socket.on('quick_match', async (payload: QuickMatchPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'quick_match', 15, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de recherches. Patientez.' });
+        return;
+      }
+      const currentUserId = uid();
+      const rawName = sanitizeDisplayText(payload?.playerName);
+
+      try {
+        await ensureCosmeticCache(currentUserId);
+        const storedStatus = rawName ? null : await getAccountStatus(currentUserId);
+        const playerName = (rawName || storedStatus?.displayName?.trim() || 'Joueur').slice(0, 20);
+
+        const existing = findRoomByUserId(currentUserId);
+        if (existing) {
+          ack?.({
+            ok: true,
+            status: existing.gamePhase === 'lobby' ? 'waiting' : 'found',
+            roomCode: existing.code,
+            playerId: currentUserId,
+            room: sanitizeRoomForClient(existing.code, currentUserId),
+          });
+          return;
+        }
+
+        const best = findBestJoinablePublicRoom(rooms);
+        if (best) {
+          const result = addPlayerToRoom(best, currentUserId, playerName, socket.id);
+          if (!result.ok) {
+            ack?.(result);
+            return;
+          }
+          await setDisplayName(currentUserId, playerName);
+          socket.join(best.code);
+          const snapshot = sanitizeRoomForClient(best.code, currentUserId);
+          ack?.({
+            ok: true,
+            status: 'found',
+            roomCode: best.code,
+            playerId: currentUserId,
+            playersNeeded: Math.max(0, MIN_PLAYERS - best.playerOrder.length),
+            room: snapshot,
+          });
+          socket.emit('match_found', { roomCode: best.code, room: snapshot });
+          logRoomRoster(best.code, `partie rapide — ${playerName} rejoint`);
+          emitRoomState(io, best.code);
+          evaluateAutoStart(best.code);
+          return;
+        }
+
+        const roomCode = generateUniqueRoomCode(rooms);
+        rooms[roomCode] = createEmptyRoom(roomCode, 'public');
+        const result = addPlayerToRoom(rooms[roomCode], currentUserId, playerName, socket.id);
+        if (!result.ok) {
+          delete rooms[roomCode];
+          ack?.(result);
+          return;
+        }
+        await setDisplayName(currentUserId, playerName);
+        socket.join(roomCode);
+        const playersNeeded = Math.max(0, MIN_PLAYERS - rooms[roomCode].playerOrder.length);
+        const snapshot = sanitizeRoomForClient(roomCode, currentUserId);
+        ack?.({
+          ok: true,
+          status: 'waiting',
+          roomCode,
+          playerId: currentUserId,
+          playersNeeded,
           room: snapshot,
         });
-        socket.emit('match_found', { roomCode: best.code, room: snapshot });
-        logRoomRoster(best.code, `partie rapide — ${playerName} rejoint`);
-        emitRoomState(io, best.code);
-        evaluateAutoStart(best.code);
-        return;
+        socket.emit('match_waiting', { roomCode, playersNeeded, room: snapshot });
+        logRoomRoster(roomCode, `partie rapide — création par ${playerName}`);
+        emitRoomState(io, roomCode);
+      } catch (err) {
+        console.error('[room] échec quick_match :', err);
+        ack?.({ ok: false, error: 'Recherche de partie impossible.' });
       }
-
-      const roomCode = generateUniqueRoomCode(rooms);
-      rooms[roomCode] = createEmptyRoom(roomCode, 'public');
-      const result = addPlayerToRoom(rooms[roomCode], currentUserId, playerName, socket.id);
-      if (!result.ok) {
-        delete rooms[roomCode];
-        ack?.(result);
-        return;
-      }
-      setDisplayName(currentUserId, playerName);
-      socket.join(roomCode);
-      const playersNeeded = Math.max(0, MIN_PLAYERS - rooms[roomCode].playerOrder.length);
-      const snapshot = sanitizeRoomForClient(roomCode, currentUserId);
-      ack?.({
-        ok: true,
-        status: 'waiting',
-        roomCode,
-        playerId: currentUserId,
-        playersNeeded,
-        room: snapshot,
-      });
-      socket.emit('match_waiting', { roomCode, playersNeeded, room: snapshot });
-      logRoomRoster(roomCode, `partie rapide — création par ${playerName}`);
-      emitRoomState(io, roomCode);
     });
 
     socket.on('cancel_quick_match', (_payload: unknown, ack?: (res: unknown) => void) => {
@@ -1207,89 +1258,109 @@ export function registerSocketHandlers(io: Server): void {
     });
 
     socket.on('list_public_rooms', (_payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'list_public_rooms', 30, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
       const list = listJoinablePublicRooms(rooms)
         .slice(0, PUBLIC_ROOMS_LIST_LIMIT)
         .map(summarizePublicRoom);
       ack?.({ ok: true, rooms: list, generatedAt: Date.now() });
     });
 
-    socket.on('join_random_room', (payload: QuickMatchPayload, ack?: (res: unknown) => void) => {
-      const currentUserId = uid();
-      const rawName = typeof payload?.playerName === 'string' ? payload.playerName.trim() : '';
-      const playerName = (rawName || getAccountStatus(currentUserId)?.displayName?.trim() || 'Joueur').slice(0, 20);
-
-      const existing = findRoomByUserId(currentUserId);
-      if (existing) {
-        ack?.({
-          ok: true,
-          status: 'found',
-          roomCode: existing.code,
-          playerId: currentUserId,
-          room: sanitizeRoomForClient(existing.code, currentUserId),
-        });
+    socket.on('join_random_room', async (payload: QuickMatchPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'join_random_room', 15, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
         return;
       }
+      const currentUserId = uid();
+      const rawName = sanitizeDisplayText(payload?.playerName);
 
-      const candidates = listJoinablePublicRooms(rooms);
-      const target =
-        candidates.length > 0
-          ? candidates[randomInt(0, candidates.length)]
-          : null;
+      try {
+        await ensureCosmeticCache(currentUserId);
+        const storedStatus = rawName ? null : await getAccountStatus(currentUserId);
+        const playerName = (rawName || storedStatus?.displayName?.trim() || 'Joueur').slice(0, 20);
 
-      if (target) {
-        const result = addPlayerToRoom(target, currentUserId, playerName, socket.id);
-        if (!result.ok) {
-          if (result.code === 'room_full') {
-            socket.emit('room_full', {
-              roomCode: target.code,
-              message: result.error ?? ROOM_FULL_MESSAGE,
-              maxPlayers: MAX_PLAYERS,
-            });
+        const existing = findRoomByUserId(currentUserId);
+        if (existing) {
+          ack?.({
+            ok: true,
+            status: 'found',
+            roomCode: existing.code,
+            playerId: currentUserId,
+            room: sanitizeRoomForClient(existing.code, currentUserId),
+          });
+          return;
+        }
+
+        const candidates = listJoinablePublicRooms(rooms);
+        const target =
+          candidates.length > 0
+            ? candidates[randomInt(0, candidates.length)]
+            : null;
+
+        if (target) {
+          const result = addPlayerToRoom(target, currentUserId, playerName, socket.id);
+          if (!result.ok) {
+            if (result.code === 'room_full') {
+              socket.emit('room_full', {
+                roomCode: target.code,
+                message: result.error ?? ROOM_FULL_MESSAGE,
+                maxPlayers: MAX_PLAYERS,
+              });
+            }
+            ack?.(result);
+            return;
           }
+          await setDisplayName(currentUserId, playerName);
+          socket.join(target.code);
+          const snapshot = sanitizeRoomForClient(target.code, currentUserId);
+          ack?.({
+            ok: true,
+            status: 'found',
+            roomCode: target.code,
+            playerId: currentUserId,
+            playersNeeded: Math.max(0, MIN_PLAYERS - target.playerOrder.length),
+            room: snapshot,
+          });
+          logRoomRoster(target.code, `table au hasard — ${playerName} rejoint`);
+          emitRoomState(io, target.code);
+          evaluateAutoStart(target.code);
+          return;
+        }
+
+        const roomCode = generateUniqueRoomCode(rooms);
+        rooms[roomCode] = createEmptyRoom(roomCode, 'public');
+        const result = addPlayerToRoom(rooms[roomCode], currentUserId, playerName, socket.id);
+        if (!result.ok) {
+          delete rooms[roomCode];
           ack?.(result);
           return;
         }
-        setDisplayName(currentUserId, playerName);
-        socket.join(target.code);
-        const snapshot = sanitizeRoomForClient(target.code, currentUserId);
+        await setDisplayName(currentUserId, playerName);
+        socket.join(roomCode);
+        const snapshot = sanitizeRoomForClient(roomCode, currentUserId);
         ack?.({
           ok: true,
-          status: 'found',
-          roomCode: target.code,
+          status: 'created',
+          roomCode,
           playerId: currentUserId,
-          playersNeeded: Math.max(0, MIN_PLAYERS - target.playerOrder.length),
+          playersNeeded: Math.max(0, MIN_PLAYERS - rooms[roomCode].playerOrder.length),
           room: snapshot,
         });
-        logRoomRoster(target.code, `table au hasard — ${playerName} rejoint`);
-        emitRoomState(io, target.code);
-        evaluateAutoStart(target.code);
-        return;
+        logRoomRoster(roomCode, `table au hasard — création par ${playerName}`);
+        emitRoomState(io, roomCode);
+      } catch (err) {
+        console.error('[room] échec join_random_room :', err);
+        ack?.({ ok: false, error: 'Impossible de rejoindre une table.' });
       }
-
-      const roomCode = generateUniqueRoomCode(rooms);
-      rooms[roomCode] = createEmptyRoom(roomCode, 'public');
-      const result = addPlayerToRoom(rooms[roomCode], currentUserId, playerName, socket.id);
-      if (!result.ok) {
-        delete rooms[roomCode];
-        ack?.(result);
-        return;
-      }
-      setDisplayName(currentUserId, playerName);
-      socket.join(roomCode);
-      const snapshot = sanitizeRoomForClient(roomCode, currentUserId);
-      ack?.({
-        ok: true,
-        status: 'created',
-        roomCode,
-        playerId: currentUserId,
-        playersNeeded: Math.max(0, MIN_PLAYERS - rooms[roomCode].playerOrder.length),
-        room: snapshot,
-      });
-      logRoomRoster(roomCode, `table au hasard — création par ${playerName}`);
-      emitRoomState(io, roomCode);
     });
 
     socket.on('start_game', (payload: RoomActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'start_game', 15, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
       const currentUserId = uid();
       const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
       const room = roomCode ? rooms[roomCode] : undefined;
@@ -1312,6 +1383,10 @@ export function registerSocketHandlers(io: Server): void {
     });
 
     socket.on('play_card', (payload: PlayCardPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'play_card', 20, 10_000)) {
+        ack?.({ ok: false, error: 'Ralentissez légèrement.' });
+        return;
+      }
       const currentUserId = uid();
       const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
       if (!roomCode) {
@@ -1330,6 +1405,10 @@ export function registerSocketHandlers(io: Server): void {
     });
 
     socket.on('dump_all', (payload: RoomActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'dump_all', 10, 10_000)) {
+        ack?.({ ok: false, error: 'Ralentissez légèrement.' });
+        return;
+      }
       const currentUserId = uid();
       const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
       if (!roomCode) {
@@ -1369,6 +1448,10 @@ export function registerSocketHandlers(io: Server): void {
     });
 
     socket.on('replay_game', (payload: RoomActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'replay_game', 12, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
       const currentUserId = uid();
       const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
       const room = roomCode ? rooms[roomCode] : undefined;
@@ -1419,64 +1502,116 @@ export function registerSocketHandlers(io: Server): void {
       ack?.({ ok: true });
     });
 
-    // ── Phase 3: Tournaments ────────────────────────────────────────────────
+    // ── Tournois (async) ────────────────────────────────────────────────────
 
-    socket.on('create_tournament', (payload: CreateTournamentPayload, ack?: (res: unknown) => void) => {
-      if (!checkRateLimit(socket.id, 'create_tournament', 5, 60_000)) {
+    socket.on('create_tournament', async (payload: CreateTournamentPayload, ack?: (res: unknown) => void) => {
+      if (
+        !checkSocketLimit(socket.id, 'create_tournament', 5, 60_000) ||
+        !checkIpLimit(clientIp, 'create_tournament', 10, 60_000)
+      ) {
         ack?.({ ok: false, error: 'Trop de créations de tournois. Patientez une minute.' });
         return;
       }
       const currentUserId = uid();
-      const result = createTournament({
-        name: payload?.name,
-        format: payload?.format,
-        maxPlayers: Number(payload?.maxPlayers),
-        playersPerMatch: payload?.playersPerMatch != null ? Number(payload.playersPerMatch) : undefined,
-        createdBy: currentUserId,
-      });
-      if (!result.ok) {
-        ack?.({ ok: false, error: result.error });
-        return;
+      try {
+        const result = await createTournament({
+          name: payload?.name,
+          format: payload?.format,
+          maxPlayers: Number(payload?.maxPlayers),
+          playersPerMatch: payload?.playersPerMatch != null ? Number(payload.playersPerMatch) : undefined,
+          createdBy: currentUserId,
+        });
+        if (!result.ok) {
+          ack?.({ ok: false, error: result.error });
+          return;
+        }
+        const name = (await getAccountStatus(currentUserId))?.displayName?.trim() || 'Joueur';
+        if (result.tournamentId) await joinTournament(result.tournamentId, currentUserId, name);
+        console.log(`[tournoi] créé : "${sanitizeDisplayText(payload?.name)}" (${payload?.format}) par ${currentUserId.slice(0, 8)}`);
+        ack?.({
+          ok: true,
+          tournamentId: result.tournamentId,
+          tournament: result.tournamentId ? getSnapshot(result.tournamentId) : null,
+        });
+      } catch (err) {
+        console.error('[tournoi] échec create_tournament :', err);
+        ack?.({ ok: false, error: 'Impossible de créer le tournoi.' });
       }
-      const name = getAccountStatus(currentUserId)?.displayName?.trim() || 'Joueur';
-      if (result.tournamentId) joinTournament(result.tournamentId, currentUserId, name);
-      console.log(`[tournoi] créé : "${payload?.name}" (${payload?.format}) par ${currentUserId.slice(0, 8)}`);
-      ack?.({
-        ok: true,
-        tournamentId: result.tournamentId,
-        tournament: result.tournamentId ? getSnapshot(result.tournamentId) : null,
-      });
     });
 
     socket.on('list_tournaments', (_payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'list_tournaments', 30, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
       ack?.({ ok: true, tournaments: listTournaments(uid()) });
     });
 
-    socket.on('join_tournament', (payload: TournamentActionPayload, ack?: (res: unknown) => void) => {
+    socket.on('join_tournament', async (payload: TournamentActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'join_tournament', 15, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
       const currentUserId = uid();
-      const name = getAccountStatus(currentUserId)?.displayName?.trim() || 'Joueur';
-      const result = joinTournament(payload?.tournamentId, currentUserId, name);
-      ack?.(result);
+      try {
+        const name = (await getAccountStatus(currentUserId))?.displayName?.trim() || 'Joueur';
+        const result = await joinTournament(payload?.tournamentId, currentUserId, name);
+        ack?.(result);
+      } catch (err) {
+        console.error('[tournoi] échec join_tournament :', err);
+        ack?.({ ok: false, error: 'Impossible de rejoindre le tournoi.' });
+      }
     });
 
-    socket.on('leave_tournament', (payload: TournamentActionPayload, ack?: (res: unknown) => void) => {
-      const result = leaveTournament(payload?.tournamentId, uid());
-      ack?.(result);
+    socket.on('leave_tournament', async (payload: TournamentActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'leave_tournament', 15, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
+      try {
+        const result = await leaveTournament(payload?.tournamentId, uid());
+        ack?.(result);
+      } catch (err) {
+        console.error('[tournoi] échec leave_tournament :', err);
+        ack?.({ ok: false, error: 'Impossible de quitter le tournoi.' });
+      }
     });
 
-    socket.on('cancel_tournament', (payload: TournamentActionPayload, ack?: (res: unknown) => void) => {
-      const result = cancelTournament(payload?.tournamentId, uid());
-      if (result.ok) console.log(`[tournoi] annulé : ${payload?.tournamentId}`);
-      ack?.(result);
+    socket.on('cancel_tournament', async (payload: TournamentActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'cancel_tournament', 10, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
+      try {
+        const result = await cancelTournament(payload?.tournamentId, uid());
+        if (result.ok) console.log(`[tournoi] annulé : ${payload?.tournamentId}`);
+        ack?.(result);
+      } catch (err) {
+        console.error('[tournoi] échec cancel_tournament :', err);
+        ack?.({ ok: false, error: "Impossible d'annuler le tournoi." });
+      }
     });
 
-    socket.on('start_tournament', (payload: TournamentActionPayload, ack?: (res: unknown) => void) => {
-      const result = startTournament(payload?.tournamentId, uid());
-      if (result.ok) console.log(`[tournoi] démarré : ${payload?.tournamentId}`);
-      ack?.(result);
+    socket.on('start_tournament', async (payload: TournamentActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'start_tournament', 10, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
+      try {
+        const result = await startTournament(payload?.tournamentId, uid());
+        if (result.ok) console.log(`[tournoi] démarré : ${payload?.tournamentId}`);
+        ack?.(result);
+      } catch (err) {
+        console.error('[tournoi] échec start_tournament :', err);
+        ack?.({ ok: false, error: 'Impossible de démarrer le tournoi.' });
+      }
     });
 
     socket.on('get_tournament', (payload: TournamentActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'get_tournament', 40, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
       const snapshot = getSnapshot(payload?.tournamentId);
       if (!snapshot) {
         ack?.({ ok: false, error: 'Tournoi introuvable.' });
@@ -1485,12 +1620,25 @@ export function registerSocketHandlers(io: Server): void {
       ack?.({ ok: true, tournament: snapshot });
     });
 
-    socket.on('restart_tournament_match', (payload: RestartMatchPayload, ack?: (res: unknown) => void) => {
-      const result = restartMatch(payload?.tournamentId, payload?.matchId, uid());
-      ack?.(result);
+    socket.on('restart_tournament_match', async (payload: RestartMatchPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'restart_tournament_match', 10, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
+      try {
+        const result = await restartMatch(payload?.tournamentId, payload?.matchId, uid());
+        ack?.(result);
+      } catch (err) {
+        console.error('[tournoi] échec restart_tournament_match :', err);
+        ack?.({ ok: false, error: 'Impossible de relancer le match.' });
+      }
     });
 
-    socket.on('join_tournament_match', (payload: JoinTournamentMatchPayload, ack?: (res: unknown) => void) => {
+    socket.on('join_tournament_match', async (payload: JoinTournamentMatchPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'join_tournament_match', 20, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
       const currentUserId = uid();
       const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
       const room = roomCode ? rooms[roomCode] : undefined;
@@ -1499,6 +1647,7 @@ export function registerSocketHandlers(io: Server): void {
         return;
       }
 
+      await ensureCosmeticCache(currentUserId);
       reattachPlayer(roomCode, currentUserId, socket.id);
       socket.join(roomCode);
       ack?.({ ok: true, roomCode, room: sanitizeRoomForClient(roomCode, currentUserId) });
@@ -1519,7 +1668,7 @@ export function registerSocketHandlers(io: Server): void {
       const currentUserId = uid();
       console.log(`[socket] déconnecté : ${socket.id} (${reason})`);
 
-      clearSocketRateLimits(socket.id);
+      socketRateLimiter.clearPrefix(`sock:${socket.id}:`);
       const stillLive = getSocketIdByUser(currentUserId) === socket.id;
       unbindSocket(socket.id);
       if (!stillLive) return;
@@ -1537,6 +1686,32 @@ export function registerSocketHandlers(io: Server): void {
         }
       }
     });
+
+    // Envoi initial du profil + resynchronisation éventuelle de la salle en cours.
+    void (async () => {
+      try {
+        const initialProfile = await buildProfile(initialUserId);
+        socket.emit('authenticated', {
+          userId: initialUserId,
+          deviceToken: authUser.deviceToken,
+          displayName: authUser.displayName,
+          ...initialProfile,
+        });
+
+        const existingRoom = findRoomByUserId(initialUserId);
+        if (existingRoom) {
+          const reattached = reattachPlayer(existingRoom.code, initialUserId, socket.id);
+          if (reattached) {
+            socket.join(existingRoom.code);
+            logRoomRoster(existingRoom.code, `reconnexion de ${reattached.players[initialUserId].name}`);
+            socket.emit('game_state_sync', buildGameStateSync(existingRoom.code, initialUserId));
+            emitRoomState(io, existingRoom.code);
+          }
+        }
+      } catch (err) {
+        console.error('[socket] échec initialisation profil :', err);
+      }
+    })();
   });
 }
 

@@ -1,12 +1,18 @@
 node_modules/
 dist/
 *.log
+.playwright-cli/
 
-# Phase 1: local SQLite database (per-machine, never committed)
+# [MODIF] Variables d'environnement sensibles jamais versionnées (.env.example reste suivi)
+.env
+.env.*
+!.env.example
+
+# Base SQLite locale (propre à chaque poste)
 server/data/
+data/
 
-# Binaire tiers de 32 Mo, retéléchargeable sur ngrok.com. Git garderait chaque
-# version dans l'historique À VIE : le dépôt pèserait plus lourd que le jeu.
+# Binaire tiers lourd éventuellement présent
 tools/
 
 # Rebuts de système de fichiers

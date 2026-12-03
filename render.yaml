@@ -1,19 +1,22 @@
+# [MODIF] Configuration Render Free Tier (0 €/mois) avec PostgreSQL externe (DATABASE_URL)
 services:
   - type: web
     name: la-mappe
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /health
     envVars:
+      - key: NODE_ENV
+        value: "production"
       - key: NODE_VERSION
         value: "22.13.0"
       - key: HOST
         value: "0.0.0.0"
-      - key: DB_PATH
-        value: "/var/data/la-mappe.db"
-    disk:
-      name: la-mappe-data
-      mountPath: /var/data
-      sizeGB: 1
+      # À renseigner dans le tableau de bord Render (chaîne de connexion Supabase / Neon) :
+      - key: DATABASE_URL
+        sync: false
+      # Laisser vide si le client et le serveur partagent le même domaine Render :
+      - key: CORS_ORIGIN
+        sync: false

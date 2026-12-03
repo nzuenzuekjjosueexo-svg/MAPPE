@@ -1,0 +1,8 @@
+# [MODIF] Règles d'indexation (ne remplace pas les protections côté serveur)
+User-agent: *
+Allow: /
+Disallow: /_trap/
+Disallow: /socket.io/
+Disallow: /health
+Disallow: /api/
+Disallow: /admin/

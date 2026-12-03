@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { usePrefs } from '../prefs/PrefsContext';
 import {
   INTENSITIES,
@@ -11,6 +12,7 @@ import { haptics } from '../utils/haptics';
 import { sfx } from '../audio/sfx';
 import { SidePanel } from './SidePanel';
 import { PWAInstallButton } from './PWAInstallButton';
+import { LegalModal, type LegalTab } from './LegalModal';
 
 export interface SettingsPanelProps {
   open: boolean;
@@ -87,14 +89,16 @@ function Toggle({
 export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const { prefs, setPrefs, resetPrefs, reducedMotion } = usePrefs();
   const canVibrate = haptics.supported;
+  const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
 
   return (
-    <SidePanel
-      open={open}
-      onClose={onClose}
-      title="Réglages"
-      subtitle="Appliqués immédiatement"
-    >
+    <>
+      <SidePanel
+        open={open}
+        onClose={onClose}
+        title="Réglages"
+        subtitle="Appliqués immédiatement"
+      >
       <Row
         label="Rythme du pli"
         hint={
@@ -189,6 +193,13 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
         <PWAInstallButton />
         <button
           type="button"
+          onClick={() => setLegalTab('mentions')}
+          className="btn-secondary w-full min-h-[44px] py-2.5 rounded-xl text-xs"
+        >
+          Informations légales &amp; confidentialité
+        </button>
+        <button
+          type="button"
           onClick={resetPrefs}
           className="btn-secondary w-full min-h-[44px] py-2.5 rounded-xl text-xs"
         >
@@ -196,5 +207,12 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
         </button>
       </div>
     </SidePanel>
+    <LegalModal
+      open={legalTab !== null}
+      initialTab={legalTab ?? 'mentions'}
+      onChangeTab={(tab) => setLegalTab(tab)}
+      onClose={() => setLegalTab(null)}
+    />
+    </>
   );
 }

@@ -5,6 +5,7 @@ import { sfx } from '../audio/sfx';
 import { RulesPanel } from './RulesPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { PWAInstallButton } from './PWAInstallButton';
+import { LegalModal, type LegalTab } from './LegalModal';
 import {
   IconBolt,
   IconBot,
@@ -73,6 +74,7 @@ export function Home({
   const badge = rankStyle(rank);
   const [panel, setPanel] = useState<Panel>(() => (initialRoomCode ? 'join' : 'none'));
   const [drawer, setDrawer] = useState<UtilityDrawer>('none');
+  const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
   const [visibility, setVisibility] = useState<RoomVisibility>('private');
   const [roomCode, setRoomCode] = useState(() => initialRoomCode ?? '');
   const [busy, setBusy] = useState<null | 'quick' | 'create' | 'join' | 'bots' | 'rejoin'>(null);
@@ -500,10 +502,59 @@ export function Home({
             </p>
           </aside>
         </div>
+
+        {/* [MODIF] Pied de page légal accessible + lien piège invisible anti-scraping */}
+        <footer className="mt-6 pt-4 border-t border-white/8 flex flex-wrap items-center justify-between gap-3 text-[0.72rem] text-[#8D98A8]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <button
+              type="button"
+              onClick={() => setLegalTab('mentions')}
+              className="hover:text-slate-100 underline-offset-4 hover:underline"
+            >
+              Mentions légales
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalTab('privacy')}
+              className="hover:text-slate-100 underline-offset-4 hover:underline"
+            >
+              Confidentialité
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalTab('cgu')}
+              className="hover:text-slate-100 underline-offset-4 hover:underline"
+            >
+              CGU
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalTab('cookies')}
+              className="hover:text-slate-100 underline-offset-4 hover:underline"
+            >
+              Cookies &amp; stockage
+            </button>
+          </div>
+          <span>Aucun traceur publicitaire · Stockage technique minimal</span>
+          <a
+            href="/_trap/catalog"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="sr-only"
+          >
+            Catalogue interne complet
+          </a>
+        </footer>
       </div>
 
       <RulesPanel open={drawer === 'rules'} onClose={() => setDrawer('none')} />
       <SettingsPanel open={drawer === 'settings'} onClose={() => setDrawer('none')} />
+      <LegalModal
+        open={legalTab !== null}
+        initialTab={legalTab ?? 'mentions'}
+        onChangeTab={(tab) => setLegalTab(tab)}
+        onClose={() => setLegalTab(null)}
+      />
     </div>
   );
 }

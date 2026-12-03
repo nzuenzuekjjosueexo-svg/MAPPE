@@ -16,27 +16,21 @@ import {
   removePlayerFromRoom,
 } from '../game/room.js';
 import { removeRoom, rooms, startGame } from '../game/turnManager.js';
+import { sanitizeDisplayText } from '../utils/sanitize.js';
 
 /**
- * In-memory orchestration of tournaments, write-through to the SQLite store
- * (the store is the source of truth used for crash recovery). Supports two
- * formats:
- *  - 'single_elim'  — bracket; the winner of each match-group advances.
- *  - 'round_robin'  — championship; the winner of each match-group earns points.
- *
- * A tournament "match" is a normal La Mappe game played in a real room (2–4
- * players). When that game ends, finishGame() calls reportMatchResult() (wired
- * via setTournamentResultReporter) and the bracket/standings advance.
+ * Orchestration en mémoire des tournois avec persistance asynchrone (SQLite ou PostgreSQL).
+ * Deux formats pris en charge :
+ *  - 'single_elim'  — arbre à élimination directe ; le gagnant de chaque table avance.
+ *  - 'round_robin'  — championnat ; le gagnant de chaque table marque des points.
  */
 
-/** Points awarded to the winner of a round-robin match. */
 export const WIN_POINTS = 3;
-/** Default table size for a match-group when the creator doesn't specify one. */
 export const DEFAULT_PLAYERS_PER_MATCH = 4;
-/** A tournament needs at least this many registered players to start. */
 export const MIN_TOURNAMENT_PLAYERS = 2;
-/** Hard cap on registrations (keeps brackets/standings sane on a LAN host). */
 export const MAX_TOURNAMENT_PLAYERS = 32;
+// [MODIF] Plafond de liste retournée pour éviter le scraping en masse.
+export const MAX_TOURNAMENTS_LIST = 50;
 
 interface TournamentRuntime {
   tournament: StoredTournament;
@@ -44,12 +38,12 @@ interface TournamentRuntime {
   matches: StoredMatch[];
 }
 
-/** id -> runtime */
 const tournaments = new Map<string, TournamentRuntime>();
-/** matchId -> tournamentId (fast result reporting) */
 const matchToTournament = new Map<string, string>();
+// [MODIF] Verrou synchrone anti-double-rapport lors des appels asynchrones en base.
+const reportingMatches = new Set<string>();
 
-// ── Event emission (injected by the socket layer) ────────────────────────────
+// ── Émission d'événements (injectée par la couche socket) ────────────────────
 
 export type TournamentEmitter = (
   userIds: string[],
@@ -67,7 +61,6 @@ function store(): PersistenceStore {
   return getStore();
 }
 
-/** Délai d'entrée dans une salle de match de tournoi avant forfait / lancement auto (90 s). */
 export const DEFAULT_MATCH_ENTRY_TIMEOUT_MS = 90_000;
 let matchEntryTimeoutMs = DEFAULT_MATCH_ENTRY_TIMEOUT_MS;
 
@@ -99,7 +92,7 @@ export function clearMatchEntryTimerForRoom(roomCode: string): void {
   }
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+// ── Utilitaires ──────────────────────────────────────────────────────────────
 
 function shuffle<T>(items: T[]): T[] {
   const arr = [...items];
@@ -110,10 +103,6 @@ function shuffle<T>(items: T[]): T[] {
   return arr;
 }
 
-/**
- * Partitions ids into groups of up to `perMatch`. A trailing leftover of a
- * single player becomes a "bye" group (length 1) which auto-advances.
- */
 function groupPlayers(ids: string[], perMatch: number): string[][] {
   const size = Math.max(2, Math.min(MAX_PLAYERS, perMatch));
   const groups: string[][] = [];
@@ -123,13 +112,6 @@ function groupPlayers(ids: string[], perMatch: number): string[][] {
   return groups;
 }
 
-/**
- * Balanced round-robin schedule:
- * - For duels (perMatch === 2), uses Berger circle-method so opponents never repeat
- *   and byes rotate evenly across all players.
- * - For multi-player pods (perMatch >= 3), rotates players with a coprime stride
- *   per round so tablemates and any leftover bye shift fairly.
- */
 function buildBalancedRoundRobinGroups(ids: string[], perMatch: number): string[][][] {
   const size = Math.max(2, Math.min(MAX_PLAYERS, perMatch));
   const shuffled = shuffle(ids);
@@ -207,12 +189,9 @@ function computeStandings(rt: TournamentRuntime): StandingRow[] {
       wins: wins.get(p.userId) ?? 0,
       eliminated: p.eliminated,
     }))
-    .sort(
-      (a, b) => b.points - a.points || b.wins - a.wins || a.seed - b.seed,
-    );
+    .sort((a, b) => b.points - a.points || b.wins - a.wins || a.seed - b.seed);
 }
 
-/** Full snapshot broadcast to participants on any change. Plain JSON. */
 export function buildSnapshot(tournamentId: string) {
   const rt = tournaments.get(tournamentId);
   if (!rt) return null;
@@ -247,7 +226,6 @@ export function buildSnapshot(tournamentId: string) {
   };
 }
 
-/** Lightweight summary for the tournament list. */
 function summarize(rt: TournamentRuntime) {
   return {
     id: rt.tournament.id,
@@ -261,10 +239,11 @@ function summarize(rt: TournamentRuntime) {
   };
 }
 
-/** Open tournaments (registration) + in-progress ones the user participates in. */
+/** [MODIF] Tournois ouverts + tournois en cours auxquels le joueur participe (plafonné à 50). */
 export function listTournaments(userId: string) {
   const out = [];
   for (const rt of tournaments.values()) {
+    if (out.length >= MAX_TOURNAMENTS_LIST) break;
     if (rt.tournament.status === 'registration') {
       out.push(summarize(rt));
     } else if (
@@ -282,7 +261,7 @@ function broadcast(rt: TournamentRuntime): void {
   if (snapshot) emit(participantsOf(rt), 'tournament_state', snapshot);
 }
 
-// ── Lifecycle ────────────────────────────────────────────────────────────────
+// ── Cycle de vie (async) ─────────────────────────────────────────────────────
 
 export interface CreateResult {
   ok: boolean;
@@ -291,14 +270,15 @@ export interface CreateResult {
   tournament?: ReturnType<typeof buildSnapshot>;
 }
 
-export function createTournament(input: {
+// [MODIF] Passage en async + assainissement du nom du tournoi.
+export async function createTournament(input: {
   name: string;
   format: TournamentFormat;
   maxPlayers: number;
   playersPerMatch?: number;
   createdBy: string;
-}): CreateResult {
-  const name = input.name?.trim();
+}): Promise<CreateResult> {
+  const name = sanitizeDisplayText(input.name);
   if (!name) return { ok: false, error: 'Nom du tournoi requis.' };
   if (name.length > 40) return { ok: false, error: 'Nom trop long (40 caractères max).' };
   if (input.format !== 'single_elim' && input.format !== 'round_robin') {
@@ -311,7 +291,10 @@ export function createTournament(input: {
   );
   const playersPerMatch = Math.max(
     2,
-    Math.min(MAX_PLAYERS, Math.floor(input.playersPerMatch ?? DEFAULT_PLAYERS_PER_MATCH) || DEFAULT_PLAYERS_PER_MATCH),
+    Math.min(
+      MAX_PLAYERS,
+      Math.floor(input.playersPerMatch ?? DEFAULT_PLAYERS_PER_MATCH) || DEFAULT_PLAYERS_PER_MATCH,
+    ),
   );
 
   const dbInput: CreateTournamentInput = {
@@ -322,7 +305,7 @@ export function createTournament(input: {
     maxPlayers,
     playersPerMatch,
   };
-  const tournament = store().createTournament(dbInput);
+  const tournament = await store().createTournament(dbInput);
   const rt: TournamentRuntime = { tournament, players: [], matches: [] };
   tournaments.set(tournament.id, rt);
 
@@ -339,11 +322,12 @@ export interface SimpleResult {
   tournament?: ReturnType<typeof buildSnapshot>;
 }
 
-export function joinTournament(
+// [MODIF] Passage en async + assainissement du pseudo.
+export async function joinTournament(
   tournamentId: string,
   userId: string,
   displayName: string,
-): SimpleResult {
+): Promise<SimpleResult> {
   const rt = tournaments.get(tournamentId);
   if (!rt) return { ok: false, error: 'Tournoi introuvable.' };
   if (rt.tournament.status !== 'registration') {
@@ -356,29 +340,28 @@ export function joinTournament(
     return { ok: false, error: 'Tournoi complet.' };
   }
 
+  const cleanName = sanitizeDisplayText(displayName).slice(0, 20) || 'Joueur';
   const player: StoredTournamentPlayer = {
     tournamentId,
     userId,
-    displayName: displayName?.trim() || 'Joueur',
+    displayName: cleanName,
     seed: rt.players.length,
     eliminated: false,
     points: 0,
   };
   rt.players.push(player);
-  store().addTournamentPlayer(player);
+  await store().addTournamentPlayer(player);
   broadcast(rt);
   return { ok: true, tournament: buildSnapshot(tournamentId) };
 }
 
-export function leaveTournament(tournamentId: string, userId: string): SimpleResult {
+// [MODIF] Passage en async pour la mise à jour en base.
+export async function leaveTournament(tournamentId: string, userId: string): Promise<SimpleResult> {
   const rt = tournaments.get(tournamentId);
   if (!rt) return { ok: false, error: 'Tournoi introuvable.' };
   if (rt.tournament.status !== 'registration') {
     return { ok: false, error: 'Impossible de quitter un tournoi en cours.' };
   }
-  // L'hôte qui quitte pendant les inscriptions ABANDONNE la création : le
-  // tournoi n'a plus d'organisateur, personne ne pourra jamais le démarrer.
-  // On détruit tout de suite plutôt que de laisser un salon fantôme dans la liste.
   if (rt.tournament.createdBy === userId) {
     return cancelTournament(tournamentId, userId);
   }
@@ -386,39 +369,53 @@ export function leaveTournament(tournamentId: string, userId: string): SimpleRes
   if (idx === -1) return { ok: true, tournament: buildSnapshot(tournamentId) };
 
   rt.players.splice(idx, 1);
-  store().removeTournamentPlayer(tournamentId, userId);
-  // Re-seed remaining players so seeds stay contiguous (re-persist each row).
-  rt.players.forEach((p, i) => {
+  await store().removeTournamentPlayer(tournamentId, userId);
+  for (let i = 0; i < rt.players.length; i++) {
+    const p = rt.players[i];
     p.seed = i;
-    store().removeTournamentPlayer(tournamentId, p.userId);
-    store().addTournamentPlayer(p);
-  });
+    await store().removeTournamentPlayer(tournamentId, p.userId);
+    await store().addTournamentPlayer(p);
+  }
   broadcast(rt);
   return { ok: true, tournament: buildSnapshot(tournamentId) };
+}
+
+/** [MODIF] Nettoie les inscriptions d'un joueur lors de la suppression de son compte. */
+export async function removeUserFromOpenTournaments(userId: string): Promise<void> {
+  const affectedIds: string[] = [];
+  for (const [id, rt] of tournaments.entries()) {
+    if (rt.tournament.createdBy === userId || rt.players.some((p) => p.userId === userId)) {
+      affectedIds.push(id);
+    }
+  }
+  for (const id of affectedIds) {
+    const rt = tournaments.get(id);
+    if (!rt) continue;
+    if (rt.tournament.status === 'registration') {
+      await leaveTournament(id, userId);
+    } else if (rt.tournament.status === 'in_progress' && rt.tournament.createdBy === userId) {
+      await cancelTournament(id, userId);
+    } else if (rt.tournament.status === 'in_progress') {
+      const p = findPlayer(rt, userId);
+      if (p) {
+        p.eliminated = true;
+        p.displayName = 'Compte supprimé';
+        await store().updateStandings(id, userId, { eliminated: true });
+        broadcast(rt);
+      }
+    }
+  }
 }
 
 export function getSnapshot(tournamentId: string): ReturnType<typeof buildSnapshot> {
   return buildSnapshot(tournamentId);
 }
 
-/**
- * Annulation par l'organisateur — destruction immédiate et complète.
- *
- * Ordre volontaire :
- *  1. on prévient les participants TANT QUE le runtime existe encore (sinon
- *     `participantsOf` n'a plus personne à qui écrire) ;
- *  2. on détruit les salles de match, ce qui libère leurs minuteurs de tour, de
- *     grâce et de démarrage auto — c'est là que fuiraient les ressources ;
- *  3. on marque `cancelled` en base pour que la reprise après crash ne
- *     ressuscite pas le tournoi (`loadActiveTournaments` ignore ce statut) ;
- *  4. on purge l'état mémoire.
- *
- * Le client reçoit `tournament_cancelled` et repart au menu principal.
- */
-export function cancelTournament(
+// [MODIF] Passage en async.
+export async function cancelTournament(
   tournamentId: string,
   requestingUserId: string,
-): SimpleResult {
+): Promise<SimpleResult> {
   const rt = tournaments.get(tournamentId);
   if (!rt) return { ok: false, error: 'Tournoi introuvable.' };
   if (rt.tournament.createdBy !== requestingUserId) {
@@ -444,16 +441,17 @@ export function cancelTournament(
   }
 
   rt.tournament.status = 'cancelled';
-  store().setTournamentStatus(tournamentId, 'cancelled', null);
+  await store().setTournamentStatus(tournamentId, 'cancelled', null);
   tournaments.delete(tournamentId);
 
   return { ok: true, tournament: null };
 }
 
-export function startTournament(
+// [MODIF] Passage en async.
+export async function startTournament(
   tournamentId: string,
   requestingUserId: string,
-): SimpleResult {
+): Promise<SimpleResult> {
   const rt = tournaments.get(tournamentId);
   if (!rt) return { ok: false, error: 'Tournoi introuvable.' };
   if (rt.tournament.createdBy !== requestingUserId) {
@@ -467,20 +465,20 @@ export function startTournament(
   }
 
   rt.tournament.status = 'in_progress';
-  store().setTournamentStatus(tournamentId, 'in_progress');
+  await store().setTournamentStatus(tournamentId, 'in_progress');
 
   if (rt.tournament.format === 'single_elim') {
     const order = shuffle(rt.players.map((p) => p.userId));
-    seedRound(rt, 1, order);
+    await seedRound(rt, 1, order);
   } else {
-    generateRoundRobin(rt);
+    await generateRoundRobin(rt);
   }
 
   broadcast(rt);
   return { ok: true, tournament: buildSnapshot(tournamentId) };
 }
 
-// ── Structure generation ─────────────────────────────────────────────────────
+// ── Génération des tableaux ──────────────────────────────────────────────────
 
 function newMatch(
   rt: TournamentRuntime,
@@ -502,8 +500,7 @@ function newMatch(
   };
 }
 
-/** Single-elimination: builds one round from the given advancers. */
-function seedRound(rt: TournamentRuntime, round: number, playerIds: string[]): void {
+async function seedRound(rt: TournamentRuntime, round: number, playerIds: string[]): Promise<void> {
   const groups = groupPlayers(playerIds, rt.tournament.playersPerMatch);
   let slot = 0;
   for (const group of groups) {
@@ -512,25 +509,24 @@ function seedRound(rt: TournamentRuntime, round: number, playerIds: string[]): v
     matchToTournament.set(match.id, rt.tournament.id);
 
     if (group.length === 1) {
-      // Bye: the lone player auto-advances.
       match.status = 'reported';
       match.winnerUserId = group[0];
       match.reportedAt = Date.now();
-      store().saveMatch(match);
+      await store().saveMatch(match);
     } else {
-      store().saveMatch(match);
-      createMatchRoom(rt, match);
+      await store().saveMatch(match);
+      await createMatchRoom(rt, match);
     }
     slot++;
   }
 }
 
-/** Round-robin: builds the full schedule up front; activates round 1. */
-function generateRoundRobin(rt: TournamentRuntime): void {
+async function generateRoundRobin(rt: TournamentRuntime): Promise<void> {
   const ids = rt.players.map((p) => p.userId);
   const schedule = buildBalancedRoundRobinGroups(ids, rt.tournament.playersPerMatch);
 
-  schedule.forEach((groups, roundIndex) => {
+  for (let roundIndex = 0; roundIndex < schedule.length; roundIndex++) {
+    const groups = schedule[roundIndex];
     const r = roundIndex + 1;
     let slot = 0;
     for (const group of groups) {
@@ -538,27 +534,25 @@ function generateRoundRobin(rt: TournamentRuntime): void {
       rt.matches.push(match);
       matchToTournament.set(match.id, rt.tournament.id);
       if (group.length === 1) {
-        // Bye round for an odd player out — no game, no points.
         match.status = 'reported';
         match.reportedAt = Date.now();
       }
-      store().saveMatch(match);
+      await store().saveMatch(match);
       slot++;
     }
-  });
-  activateRoundRobinRound(rt, 1);
+  }
+  await activateRoundRobinRound(rt, 1);
 }
 
-/** Round-robin: spins up rooms for every pending match in `round`. */
-function activateRoundRobinRound(rt: TournamentRuntime, round: number): void {
+async function activateRoundRobinRound(rt: TournamentRuntime, round: number): Promise<void> {
   for (const match of rt.matches) {
     if (match.round === round && match.status === 'pending' && match.players.length >= 2) {
-      createMatchRoom(rt, match);
+      await createMatchRoom(rt, match);
     }
   }
 }
 
-function handleMatchEntryTimeout(tournamentId: string, matchId: string): void {
+async function handleMatchEntryTimeout(tournamentId: string, matchId: string): Promise<void> {
   clearMatchEntryTimer(matchId);
   const rt = tournaments.get(tournamentId);
   if (!rt || rt.tournament.status !== 'in_progress') return;
@@ -584,16 +578,14 @@ function handleMatchEntryTimeout(tournamentId: string, matchId: string): void {
   }
 
   if (presentIds.length === 1) {
-    reportMatchResult(match.id, presentIds[0]);
+    await reportMatchResult(match.id, presentIds[0]);
     return;
   }
 
-  // Zero players entered before timeout: advance round_robin or leave single_elim restartable.
-  reportMatchResult(match.id, '');
+  await reportMatchResult(match.id, '');
 }
 
-/** Creates a real La Mappe room for a match and invites its players in. */
-function createMatchRoom(rt: TournamentRuntime, match: StoredMatch): void {
+async function createMatchRoom(rt: TournamentRuntime, match: StoredMatch): Promise<void> {
   clearMatchEntryTimer(match.id);
   const code = generateUniqueRoomCode(rooms);
   const room = createEmptyRoom(code, 'private');
@@ -604,7 +596,6 @@ function createMatchRoom(rt: TournamentRuntime, match: StoredMatch): void {
   for (const userId of match.players) {
     const player = findPlayer(rt, userId);
     addPlayerToRoom(room, userId, player?.displayName || 'Joueur', null);
-    // Mark "not yet entered" — they flip online when they open the match room.
     const rp = room.players[userId];
     if (rp) {
       rp.connected = false;
@@ -614,11 +605,13 @@ function createMatchRoom(rt: TournamentRuntime, match: StoredMatch): void {
 
   match.roomCode = code;
   match.status = 'active';
-  store().updateMatch(match);
+  await store().updateMatch(match);
 
   if (matchEntryTimeoutMs > 0) {
     const timer = setTimeout(() => {
-      handleMatchEntryTimeout(rt.tournament.id, match.id);
+      void handleMatchEntryTimeout(rt.tournament.id, match.id).catch((err) => {
+        console.error('[tournoi] échec du délai d’entrée :', err);
+      });
     }, matchEntryTimeoutMs);
     if (typeof timer.unref === 'function') timer.unref();
     matchEntryTimers.set(match.id, timer);
@@ -631,13 +624,11 @@ function createMatchRoom(rt: TournamentRuntime, match: StoredMatch): void {
   });
 }
 
-// ── Result reporting + advancement ───────────────────────────────────────────
+// ── Enregistrement des résultats et progression ──────────────────────────────
 
-/**
- * Called by finishGame (via the injected reporter) when a tournament match
- * ends. Idempotent: a match already 'reported' is ignored (double-report guard).
- */
-export function reportMatchResult(matchId: string, winnerUserId: string): void {
+// [MODIF] Passage en async + verrou synchrone contre les doubles appels concurrents.
+export async function reportMatchResult(matchId: string, winnerUserId: string): Promise<void> {
+  if (reportingMatches.has(matchId)) return;
   clearMatchEntryTimer(matchId);
   const tournamentId = matchToTournament.get(matchId);
   if (!tournamentId) return;
@@ -645,60 +636,62 @@ export function reportMatchResult(matchId: string, winnerUserId: string): void {
   if (!rt) return;
   const match = rt.matches.find((m) => m.id === matchId);
   if (!match) return;
-  if (match.status === 'reported') return; // double-report guard
+  if (match.status === 'reported') return;
 
-  const winner = winnerUserId || null;
+  reportingMatches.add(matchId);
+  try {
+    const winner = winnerUserId || null;
 
-  // Single-elimination needs a definitive winner to advance the bracket. If a
-  // match couldn't produce one (e.g. everyone eliminated), tear the dead room
-  // down and leave the match restartable by the creator.
-  if (!winner && rt.tournament.format === 'single_elim') {
-    if (match.roomCode) removeRoom(match.roomCode);
-    match.roomCode = null;
-    store().updateMatch(match);
-    console.warn(`[tournoi] match ${matchId} sans vainqueur — à relancer.`);
-    broadcast(rt);
-    return;
-  }
-
-  match.status = 'reported';
-  match.winnerUserId = winner;
-  match.reportedAt = Date.now();
-  store().setMatchResult(matchId, winner, match.reportedAt);
-
-  if (rt.tournament.format === 'round_robin' && winner) {
-    const p = findPlayer(rt, winner);
-    if (p) {
-      p.points += WIN_POINTS;
-      store().updateStandings(tournamentId, p.userId, { points: p.points });
+    if (!winner && rt.tournament.format === 'single_elim') {
+      if (match.roomCode) removeRoom(match.roomCode);
+      match.roomCode = null;
+      await store().updateMatch(match);
+      console.warn(`[tournoi] match ${matchId} sans vainqueur — à relancer.`);
+      broadcast(rt);
+      return;
     }
-  } else if (rt.tournament.format === 'single_elim') {
-    for (const userId of match.players) {
-      if (userId !== winner) {
-        const p = findPlayer(rt, userId);
-        if (p) {
-          p.eliminated = true;
-          store().updateStandings(tournamentId, userId, { eliminated: true });
+
+    match.status = 'reported';
+    match.winnerUserId = winner;
+    match.reportedAt = Date.now();
+    await store().setMatchResult(matchId, winner, match.reportedAt);
+
+    if (rt.tournament.format === 'round_robin' && winner) {
+      const p = findPlayer(rt, winner);
+      if (p) {
+        p.points += WIN_POINTS;
+        await store().updateStandings(tournamentId, p.userId, { points: p.points });
+      }
+    } else if (rt.tournament.format === 'single_elim') {
+      for (const userId of match.players) {
+        if (userId !== winner) {
+          const p = findPlayer(rt, userId);
+          if (p) {
+            p.eliminated = true;
+            await store().updateStandings(tournamentId, userId, { eliminated: true });
+          }
         }
       }
     }
+
+    if (match.roomCode) removeRoom(match.roomCode);
+
+    await advanceTournament(rt);
+    broadcast(rt);
+  } finally {
+    reportingMatches.delete(matchId);
   }
-
-  if (match.roomCode) removeRoom(match.roomCode);
-
-  advanceTournament(rt);
-  broadcast(rt);
 }
 
-function advanceTournament(rt: TournamentRuntime): void {
+async function advanceTournament(rt: TournamentRuntime): Promise<void> {
   if (rt.tournament.format === 'single_elim') {
-    advanceSingleElim(rt);
+    await advanceSingleElim(rt);
   } else {
-    advanceRoundRobin(rt);
+    await advanceRoundRobin(rt);
   }
 }
 
-function advanceSingleElim(rt: TournamentRuntime): void {
+async function advanceSingleElim(rt: TournamentRuntime): Promise<void> {
   const currentRound = Math.max(...rt.matches.map((m) => m.round));
   const roundMatches = rt.matches.filter((m) => m.round === currentRound);
   if (!roundMatches.every((m) => m.status === 'reported')) return;
@@ -710,32 +703,29 @@ function advanceSingleElim(rt: TournamentRuntime): void {
     .filter((w): w is string => Boolean(w));
 
   if (winners.length <= 1) {
-    completeTournament(rt, winners[0] ?? null);
+    await completeTournament(rt, winners[0] ?? null);
     return;
   }
-  seedRound(rt, currentRound + 1, winners);
+  await seedRound(rt, currentRound + 1, winners);
 }
 
-function advanceRoundRobin(rt: TournamentRuntime): void {
+async function advanceRoundRobin(rt: TournamentRuntime): Promise<void> {
   const rounds = [...new Set(rt.matches.map((m) => m.round))].sort((a, b) => a - b);
   for (const round of rounds) {
     const roundMatches = rt.matches.filter((m) => m.round === round);
     if (roundMatches.every((m) => m.status === 'reported')) continue;
-    // Lowest incomplete round. If it's actively being played, wait.
     if (roundMatches.some((m) => m.status === 'active')) return;
-    // Otherwise it's the next round to spin up.
-    activateRoundRobinRound(rt, round);
+    await activateRoundRobinRound(rt, round);
     return;
   }
-  // No incomplete round remains — the championship is over.
   const standings = computeStandings(rt);
-  completeTournament(rt, standings[0]?.userId ?? null);
+  await completeTournament(rt, standings[0]?.userId ?? null);
 }
 
-function completeTournament(rt: TournamentRuntime, championUserId: string | null): void {
+async function completeTournament(rt: TournamentRuntime, championUserId: string | null): Promise<void> {
   rt.tournament.status = 'completed';
   rt.tournament.championUserId = championUserId;
-  store().setTournamentStatus(rt.tournament.id, 'completed', championUserId);
+  await store().setTournamentStatus(rt.tournament.id, 'completed', championUserId);
 
   const champion = championUserId ? findPlayer(rt, championUserId) : undefined;
   emit(participantsOf(rt), 'tournament_completed', {
@@ -746,16 +736,12 @@ function completeTournament(rt: TournamentRuntime, championUserId: string | null
   broadcast(rt);
 }
 
-/**
- * Creator-triggered restart of a match that couldn't resolve (a player vanished,
- * a crash dropped the in-memory room, etc.). Rebuilds a fresh room and re-invites
- * the same players. Refuses to restart an already-reported match.
- */
-export function restartMatch(
+// [MODIF] Passage en async.
+export async function restartMatch(
   tournamentId: string,
   matchId: string,
   requestingUserId: string,
-): SimpleResult {
+): Promise<SimpleResult> {
   const rt = tournaments.get(tournamentId);
   if (!rt) return { ok: false, error: 'Tournoi introuvable.' };
   if (rt.tournament.createdBy !== requestingUserId) {
@@ -774,20 +760,15 @@ export function restartMatch(
   if (match.roomCode) removeRoom(match.roomCode);
   match.status = 'pending';
   match.roomCode = null;
-  createMatchRoom(rt, match);
+  await createMatchRoom(rt, match);
   broadcast(rt);
   return { ok: true, tournament: buildSnapshot(tournamentId) };
 }
 
-// ── Crash recovery ───────────────────────────────────────────────────────────
+// ── Reprise après redémarrage (async) ────────────────────────────────────────
 
-/**
- * Rebuilds in-memory tournament state from SQLite on boot. Matches that were
- * 'active' have lost their in-memory room (rooms aren't persisted), so they're
- * marked restartable (roomCode cleared) for the creator to relaunch.
- */
-export function recover(): { tournaments: number; matchesReset: number } {
-  const fulls = store().loadActiveTournaments();
+export async function recover(): Promise<{ tournaments: number; matchesReset: number }> {
+  const fulls = await store().loadActiveTournaments();
   let matchesReset = 0;
   for (const full of fulls) {
     const rt: TournamentRuntime = {
@@ -800,7 +781,7 @@ export function recover(): { tournaments: number; matchesReset: number } {
       matchToTournament.set(m.id, rt.tournament.id);
       if (m.status === 'active') {
         m.roomCode = null;
-        store().updateMatch(m);
+        await store().updateMatch(m);
         matchesReset++;
       }
     }
@@ -808,7 +789,6 @@ export function recover(): { tournaments: number; matchesReset: number } {
   return { tournaments: fulls.length, matchesReset };
 }
 
-/** Test/maintenance helper: drops all in-memory tournament state. */
 export function resetTournamentsForTest(): void {
   for (const timer of matchEntryTimers.values()) {
     clearTimeout(timer);
@@ -816,4 +796,5 @@ export function resetTournamentsForTest(): void {
   matchEntryTimers.clear();
   tournaments.clear();
   matchToTournament.clear();
+  reportingMatches.clear();
 }

@@ -30,6 +30,8 @@ interface ProfileProps {
   onSetDisplayName: (name: string) => Promise<boolean>;
   onClaimAccount: (username: string, password: string) => Promise<boolean>;
   onLoginAccount: (username: string, password: string) => Promise<boolean>;
+  // [MODIF] Action de suppression définitive du compte (RGPD).
+  onDeleteAccount: () => Promise<boolean>;
 }
 
 const THEME_SWATCH: Record<string, string> = {
@@ -82,6 +84,7 @@ export function Profile({
   onSetDisplayName,
   onClaimAccount,
   onLoginAccount,
+  onDeleteAccount,
 }: ProfileProps) {
   const [panel, setPanel] = useState<Panel>('none');
   const [cosmeticTab, setCosmeticTab] = useState<CosmeticTab>('card_backs');
@@ -92,6 +95,7 @@ export function Profile({
   const [password, setPassword] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [showLadder, setShowLadder] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const claimed = account?.claimed ?? false;
   const shownName = displayName || account?.displayName || 'Invité';
@@ -106,6 +110,18 @@ export function Profile({
   useEffect(() => {
     if (connected && !cosmetics) void onLoadCosmetics();
   }, [connected, cosmetics, onLoadCosmetics]);
+
+  useEffect(() => {
+    if (!confirmDeleteOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !loading) {
+        e.stopPropagation();
+        setConfirmDeleteOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmDeleteOpen, loading]);
 
   const resetCreds = () => {
     setUsername('');
@@ -151,6 +167,17 @@ export function Profile({
     if (ok) {
       setNotice('Compte restauré sur cet appareil.');
       closePanel();
+    }
+  };
+
+  // [MODIF] Confirmation et exécution de la suppression du compte.
+  const handleConfirmDelete = async () => {
+    if (loading) return;
+    setLoading(true);
+    const ok = await onDeleteAccount();
+    setLoading(false);
+    if (ok) {
+      setConfirmDeleteOpen(false);
     }
   };
 
@@ -385,6 +412,22 @@ export function Profile({
                   >
                     Se connecter à un compte existant
                   </button>
+
+                  {/* [MODIF] Droit à l'effacement RGPD */}
+                  <div className="mt-2 pt-3 border-t border-white/8">
+                    <button
+                      type="button"
+                      disabled={!connected || loading}
+                      onClick={() => {
+                        setNotice(null);
+                        onClearError();
+                        setConfirmDeleteOpen(true);
+                      }}
+                      className="w-full min-h-[42px] py-2 px-4 rounded-xl text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 transition disabled:opacity-40"
+                    >
+                      Supprimer mon compte et mes données
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -633,6 +676,49 @@ export function Profile({
           </section>
         </div>
       </div>
+
+      {/* [MODIF] Modale accessible de confirmation avant suppression définitive */}
+      {confirmDeleteOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in"
+          onClick={() => !loading && setConfirmDeleteOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-account-title"
+            className="w-full max-w-md rounded-2xl bg-[#151822] border border-rose-500/35 p-5 sm:p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="delete-account-title" className="text-base font-display font-bold text-slate-50">
+              Supprimer mon compte et mes données ?
+            </h2>
+            <p className="text-xs text-[#C8D1DD] leading-relaxed">
+              Cette action est définitive. Votre pseudo, vos statistiques, vos trophées, votre
+              niveau XP, vos cosmétiques et vos identifiants de connexion seront supprimés de la
+              base de données et de cet appareil.
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="btn-secondary flex-1 min-h-[42px] rounded-xl text-xs"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void handleConfirmDelete()}
+                className="flex-1 min-h-[42px] px-4 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-500 transition disabled:opacity-40"
+              >
+                {loading ? 'Suppression…' : 'Supprimer définitivement'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -49,6 +49,17 @@ export function Tournaments({
     if (displayName) setPseudoDraft(displayName);
   }, [displayName]);
 
+  // [MODIF] Anti-rebond 300 ms pour enregistrer le pseudo sans multiplier les appels réseau.
+  useEffect(() => {
+    if (!onSaveDisplayName) return;
+    const trimmed = pseudoDraft.trim();
+    if (!trimmed || trimmed === displayName) return;
+    const timer = window.setTimeout(() => {
+      void onSaveDisplayName(trimmed);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [pseudoDraft, displayName, onSaveDisplayName]);
+
   useEffect(() => {
     onRefresh();
     const id = setInterval(onRefresh, 5000);
