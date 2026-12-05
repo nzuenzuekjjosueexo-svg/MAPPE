@@ -156,7 +156,7 @@ export function Home({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <PWAInstallButton compact />
             <button
               type="button"

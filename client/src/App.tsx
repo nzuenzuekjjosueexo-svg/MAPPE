@@ -9,6 +9,7 @@ import { Tournaments } from './components/Tournaments';
 import { TournamentLobby } from './components/TournamentLobby';
 import { TournamentBracket } from './components/TournamentBracket';
 import { FxLayer } from './fx/FxLayer';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { useGame } from './hooks/useGame';
 import './styles.css';
 
@@ -328,6 +329,7 @@ export function App() {
     <>
       {renderScreen()}
       <FxLayer />
+      <OfflineIndicator />
     </>
   );
 }

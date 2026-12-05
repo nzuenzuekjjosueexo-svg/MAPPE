@@ -3,8 +3,7 @@
  * Le trafic Socket.io et les routes de contrôle sont explicitement écartés.
  */
 
-// [MODIF] Version v3 : suppression du cache Google Fonts (polices désormais servies depuis /assets/).
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL_CACHE = `lamappe-shell-${VERSION}`;
 const ASSET_CACHE = `lamappe-assets-${VERSION}`;
 const SKIN_CACHE = `lamappe-skins-${VERSION}`;
@@ -54,7 +53,7 @@ async function staleWhileRevalidate(request, cacheName) {
       if (response.ok) cache.put(request, response.clone());
       return response;
     })
-    .catch(() => cached);
+    .catch(() => cached || Response.error());
   return cached || network;
 }
 
@@ -62,9 +61,13 @@ async function cacheFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
   if (cached) return cached;
-  const response = await fetch(request);
-  if (response.ok) cache.put(request, response.clone());
-  return response;
+  try {
+    const response = await fetch(request);
+    if (response.ok) cache.put(request, response.clone());
+    return response;
+  } catch {
+    return Response.error();
+  }
 }
 
 self.addEventListener('fetch', (event) => {

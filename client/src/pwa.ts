@@ -1,41 +1,66 @@
 /**
- * Enregistrement du service worker.
- *
- * Volontairement défensif : une PWA qui ne s'installe pas est un désagrément,
- * une PWA qui empêche le jeu de démarrer est un bug. Tout échec ici est donc
- * avalé — au pire, le joueur a une application web ordinaire.
+ * Enregistrement du service worker et capture précoce de l'invitation PWA.
  */
 
-/** `import.meta.env.DEV` est remplacé à la compilation par Vite. */
-const IS_DEV = import.meta.env.DEV;
+export interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+const IS_VITE_HMR = Boolean(import.meta.hot);
+
+let deferredPrompt: BeforeInstallPromptEvent | null = null;
+const promptListeners = new Set<(prompt: BeforeInstallPromptEvent | null) => void>();
+const installedListeners = new Set<() => void>();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (e: Event) => {
+    e.preventDefault();
+    deferredPrompt = e as BeforeInstallPromptEvent;
+    for (const listener of promptListeners) listener(deferredPrompt);
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredPrompt = null;
+    for (const listener of promptListeners) listener(null);
+    for (const listener of installedListeners) listener();
+  });
+}
+
+export function getDeferredInstallPrompt(): BeforeInstallPromptEvent | null {
+  return deferredPrompt;
+}
+
+export function clearDeferredInstallPrompt(): void {
+  deferredPrompt = null;
+  for (const listener of promptListeners) listener(null);
+}
+
+export function subscribeInstallPrompt(
+  listener: (prompt: BeforeInstallPromptEvent | null) => void,
+): () => void {
+  promptListeners.add(listener);
+  return () => {
+    promptListeners.delete(listener);
+  };
+}
+
+export function subscribeAppInstalled(listener: () => void): () => void {
+  installedListeners.add(listener);
+  return () => {
+    installedListeners.delete(listener);
+  };
+}
 
 export function registerServiceWorker(): void {
   if (typeof window === 'undefined') return;
   if (!('serviceWorker' in navigator)) return;
+  if (IS_VITE_HMR) return;
 
-  /*
-   * Jamais en développement. Le serveur de dev de Vite sert des modules non
-   * groupés avec du remplacement à chaud ; un service worker qui s'interpose
-   * rendrait le rechargement à chaud imprévisible et ferait perdre des heures
-   * à chercher pourquoi une modification « ne passe pas ».
-   */
-  if (IS_DEV) return;
-
-  // Après `load` : l'enregistrement entre sinon en concurrence avec le
-  // chargement des bundles et retarde le premier rendu.
-  window.addEventListener('load', () => {
+  const register = () => {
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
       .then((registration) => {
-        /*
-         * Nouvelle version détectée pendant que l'onglet est ouvert : on
-         * l'active tout de suite plutôt que d'attendre la fermeture de tous les
-         * onglets. Un client en retard sur son serveur finit toujours par mal
-         * interpréter un événement de jeu.
-         *
-         * La page N'EST PAS rechargée pour autant : la nouvelle version prendra
-         * au prochain chargement. Recharger ici couperait une partie en cours.
-         */
         registration.addEventListener('updatefound', () => {
           const installing = registration.installing;
           if (!installing) return;
@@ -47,7 +72,13 @@ export function registerServiceWorker(): void {
         });
       })
       .catch(() => {
-        /* Pas de PWA — le jeu fonctionne exactement pareil. */
+        /* Sans PWA, le jeu reste accessible normalement. */
       });
-  });
+  };
+
+  if (document.readyState === 'complete') {
+    register();
+  } else {
+    window.addEventListener('load', register, { once: true });
+  }
 }
