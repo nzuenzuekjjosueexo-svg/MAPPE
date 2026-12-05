@@ -28,10 +28,7 @@ export function Timer({ endsAt, durationMs, active }: TimerProps) {
   const color = urgent ? '#fb7185' : progress > 0.45 ? '#22d3ee' : '#fbbf24';
 
   return (
-    <div
-      className="absolute left-1/2 -translate-x-1/2 z-[6] pointer-events-none"
-      style={{ top: 'calc(50% + 92px)' }}
-    >
+    <div className="trick-timer">
       <div className="relative grid place-items-center w-[3.6rem] h-[3.6rem]">
         <svg viewBox="0 0 60 60" className="absolute inset-0 -rotate-90" aria-hidden>
           <circle

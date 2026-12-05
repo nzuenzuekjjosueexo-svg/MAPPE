@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { SUIT_COLORS_ON_DARK } from '../utils/cards';
+import { SuitIcon } from './Icons';
 import { SidePanel } from './SidePanel';
 
 export interface RulesPanelProps {
@@ -61,9 +63,36 @@ export function RulesPanel({ open, onClose }: RulesPanelProps) {
 
       <Section title="Le paquet">
         <p>
-          <strong className="text-slate-100">28 cartes</strong> : quatre couleurs — ♥ Cœur,
-          ♦ Carreau, ♣ Trèfle, ♠ Pique — et sept rangs, du{' '}
-          <strong className="text-slate-100">3 au 9</strong>. Ni figure, ni as, ni atout.
+          <strong className="text-slate-100">28 cartes</strong> : quatre couleurs —{' '}
+          <span className="inline-flex items-center gap-1 font-medium text-slate-100 whitespace-nowrap">
+            <span style={{ color: SUIT_COLORS_ON_DARK.heart }}>
+              <SuitIcon suit="heart" />
+            </span>
+            Cœur
+          </span>
+          ,{' '}
+          <span className="inline-flex items-center gap-1 font-medium text-slate-100 whitespace-nowrap">
+            <span style={{ color: SUIT_COLORS_ON_DARK.diamond }}>
+              <SuitIcon suit="diamond" />
+            </span>
+            Carreau
+          </span>
+          ,{' '}
+          <span className="inline-flex items-center gap-1 font-medium text-slate-100 whitespace-nowrap">
+            <span style={{ color: SUIT_COLORS_ON_DARK.club }}>
+              <SuitIcon suit="club" />
+            </span>
+            Trèfle
+          </span>
+          ,{' '}
+          <span className="inline-flex items-center gap-1 font-medium text-slate-100 whitespace-nowrap">
+            <span style={{ color: SUIT_COLORS_ON_DARK.spade }}>
+              <SuitIcon suit="spade" />
+            </span>
+            Pique
+          </span>{' '}
+          — et sept rangs, du <strong className="text-slate-100">3 au 9</strong>. Ni figure, ni as,
+          ni atout.
         </p>
         <p>
           De <strong className="text-slate-100">2 à 4 joueurs</strong>. Chacun reçoit{' '}

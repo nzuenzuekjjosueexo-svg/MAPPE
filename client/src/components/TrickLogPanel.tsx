@@ -1,8 +1,8 @@
 import type { Card, PlayerView, Suit } from '../types';
-import { SUIT_COLORS_ON_DARK, SUIT_LABELS, SUIT_SYMBOLS } from '../utils/cards';
+import { SUIT_COLORS_ON_DARK, SUIT_LABELS } from '../utils/cards';
 import { MiniCard } from './MiniCard';
 import { SidePanel } from './SidePanel';
-import { IconCrown, IconLog, IconTrophy } from './Icons';
+import { IconCrown, IconLog, IconTrophy, SuitIcon } from './Icons';
 
 export interface TrickRecord {
   turnNumber: number;
@@ -61,7 +61,7 @@ export function TrickLogPanel({ open, onClose, tricks, players, selfId }: TrickL
                     className="flex items-center gap-1 text-xs font-semibold"
                     style={{ color: SUIT_COLORS_ON_DARK[trick.demandedSuit] }}
                   >
-                    <span aria-hidden="true">{SUIT_SYMBOLS[trick.demandedSuit]}</span>
+                    <SuitIcon suit={trick.demandedSuit} className="w-3.5 h-3.5 shrink-0" />
                     {SUIT_LABELS[trick.demandedSuit]}
                   </span>
                 </div>
@@ -123,10 +123,10 @@ export function TrickLogPanel({ open, onClose, tricks, players, selfId }: TrickL
                       avec le {winning.rank}
                       <span
                         aria-hidden="true"
+                        className="inline-flex items-center ml-1 align-middle"
                         style={{ color: SUIT_COLORS_ON_DARK[winning.suit] }}
                       >
-                        {' '}
-                        {SUIT_SYMBOLS[winning.suit]}
+                        <SuitIcon suit={winning.suit} className="w-3.5 h-3.5" />
                       </span>
                       <span className="sr-only"> de {SUIT_LABELS[winning.suit]}</span>
                     </>

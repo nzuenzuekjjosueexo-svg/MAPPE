@@ -18,16 +18,30 @@
    ───────────────────────────────────────────────────────────────────────── */
 .emote-wheel {
   position: fixed;
-  right: var(--emote-fab-right, calc(var(--sar, 0px) + 0.75rem));
-  bottom: var(--emote-fab-bottom, calc(var(--sab, 0px) + 9.5rem));
+  right: var(--emote-fab-right, calc(var(--sar, 0px) + 0.65rem));
+  bottom: var(--emote-fab-bottom, calc(var(--hand-bar-h, 15.8rem) + 0.5rem));
   z-index: 40;
 }
 
-/* Paysage mobile : la barre de main occupe le bord droit, on remonte le
-   bouton dans le coin bas-gauche du feutre. */
+@media (min-width: 768px) {
+  .emote-wheel {
+    right: var(--emote-fab-right, calc(var(--sar, 0px) + 0.85rem));
+    bottom: var(--emote-fab-bottom, calc(var(--hand-bar-h, 13.5rem) + 0.5rem));
+  }
+}
+
+@media (max-height: 740px) and (orientation: portrait) {
+  .emote-wheel {
+    bottom: var(--emote-fab-bottom, calc(var(--hand-bar-h, 13rem) + 0.45rem));
+  }
+}
+
+/* Paysage mobile : la barre de main occupe le bord droit, on place le bouton
+   dans le coin bas-gauche du feutre. */
 @media (max-width: 767px) and (orientation: landscape), (max-height: 500px) {
   .emote-wheel {
-    right: var(--emote-fab-right, calc(var(--sar, 0px) + 8.75rem));
+    left: var(--emote-fab-left, calc(var(--sal, 0px) + 0.75rem));
+    right: auto;
     bottom: var(--emote-fab-bottom, calc(var(--sab, 0px) + 0.75rem));
   }
 }

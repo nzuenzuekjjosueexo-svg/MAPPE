@@ -24,8 +24,10 @@ export type LayoutMode = 'desktop' | 'mobile';
 export type SeatCount = 2 | 3 | 4;
 
 export interface SeatPos {
-  /** % de la largeur de `.table-surface`. */
+  /** % de la largeur de `.table-surface` (ou `'auto'` si ancré à droite). */
   left: string;
+  /** % depuis le bord droit, pour les sièges latéraux droits. */
+  right?: string;
   /** % de la hauteur de `.table-surface`. */
   top: string;
   /**
@@ -34,6 +36,7 @@ export interface SeatPos {
    * `styles.css` l'inclut déjà : un transform inline l'écraserait sinon.
    */
   transform: string;
+  transformOrigin?: string;
   /** Direction du siège — pilote le décalage de la carte jouée. */
   anchor: SeatAnchor;
   /** Échelle propre à ce siège, à écrire dans `--seat-scale`. */
@@ -87,6 +90,8 @@ const ANCHOR_TO_CENTER: Record<SeatAnchor, { x: number; y: number }> = {
 };
 
 const SEAT_TRANSFORM = 'translate(-50%, -50%) scale(var(--seat-scale, 1))';
+const SEAT_TRANSFORM_LEFT = 'translate(0, -50%) scale(var(--seat-scale, 1))';
+const SEAT_TRANSFORM_RIGHT = 'translate(0, -50%) scale(var(--seat-scale, 1))';
 
 function seat(
   left: number,
@@ -99,10 +104,31 @@ function seat(
     left: `${left}%`,
     top: `${top}%`,
     transform: SEAT_TRANSFORM,
+    transformOrigin: 'center center',
     anchor,
     scale,
     toCenter: ANCHOR_TO_CENTER[anchor],
     hidden,
+  };
+}
+
+function edgeSeat(
+  edge: 'left' | 'right',
+  insetPct: number,
+  top: number,
+  anchor: SeatAnchor,
+  scale: number,
+): SeatPos {
+  return {
+    left: edge === 'left' ? `${insetPct}%` : 'auto',
+    right: edge === 'right' ? `${insetPct}%` : undefined,
+    top: `${top}%`,
+    transform: edge === 'left' ? SEAT_TRANSFORM_LEFT : SEAT_TRANSFORM_RIGHT,
+    transformOrigin: edge === 'left' ? 'left center' : 'right center',
+    anchor,
+    scale,
+    toCenter: ANCHOR_TO_CENTER[anchor],
+    hidden: false,
   };
 }
 
@@ -112,28 +138,32 @@ function seat(
  */
 export const SEAT_LAYOUTS: Record<LayoutMode, Record<SeatCount, SeatPos[]>> = {
   desktop: {
-    2: [seat(50, 92, 'bottom', 1), seat(50, 8, 'top', 1)],
-    3: [seat(50, 92, 'bottom', 1), seat(11, 34, 'left', 0.95), seat(89, 34, 'right', 0.95)],
+    2: [seat(50, 91.5, 'bottom', 1), seat(50, 8, 'top', 0.95)],
+    3: [
+      seat(50, 91.5, 'bottom', 1),
+      edgeSeat('left', 2, 32, 'left', 0.92),
+      edgeSeat('right', 2, 32, 'right', 0.92),
+    ],
     4: [
-      seat(50, 92, 'bottom', 1),
-      seat(9, 50, 'left', 0.95),
-      seat(50, 8, 'top', 0.95),
-      seat(91, 50, 'right', 0.95),
+      seat(50, 91.5, 'bottom', 1),
+      edgeSeat('left', 1.5, 44, 'left', 0.92),
+      seat(50, 8, 'top', 0.92),
+      edgeSeat('right', 1.5, 44, 'right', 0.92),
     ],
   },
   // Mobile portrait : mon siège vit dans la barre de main, pas sur le feutre.
   mobile: {
-    2: [seat(50, 97, 'bottom', 0.85, true), seat(50, 7, 'top', 0.9)],
+    2: [seat(50, 97, 'bottom', 0.85, true), seat(50, 8, 'top', 0.9)],
     3: [
       seat(50, 97, 'bottom', 0.85, true),
-      seat(20, 12, 'top-left', 0.86),
-      seat(80, 12, 'top-right', 0.86),
+      edgeSeat('left', 3, 15, 'top-left', 0.88),
+      edgeSeat('right', 3, 15, 'top-right', 0.88),
     ],
     4: [
       seat(50, 97, 'bottom', 0.85, true),
-      seat(12, 30, 'left', 0.84),
-      seat(50, 7, 'top', 0.86),
-      seat(88, 30, 'right', 0.84),
+      edgeSeat('left', 2.5, 24, 'left', 0.88),
+      seat(50, 8, 'top', 0.9),
+      edgeSeat('right', 2.5, 24, 'right', 0.88),
     ],
   },
 };
@@ -152,8 +182,10 @@ export function seatPositions(count: number, mode: LayoutMode): SeatPos[] {
 export function seatStyle(pos: SeatPos): CSSProperties {
   return {
     left: pos.left,
+    ...(pos.right !== undefined ? { right: pos.right } : {}),
     top: pos.top,
     transform: pos.transform,
+    ...(pos.transformOrigin ? { transformOrigin: pos.transformOrigin } : {}),
     ['--seat-scale' as string]: String(pos.scale),
   } as CSSProperties;
 }
@@ -162,16 +194,16 @@ export function seatStyle(pos: SeatPos): CSSProperties {
 
 /**
  * Décalage constant, en px, de la carte jouée vers le siège de son
- * propriétaire. Calibré pour une carte `md` ; sur mobile, multiplier par
- * `--trick-push-scale` (0.72).
+ * propriétaire. Calibré pour qu'aucune carte ni aucun nom de joueur ne se
+ * chevauche dans le pli.
  */
 export const TRICK_PUSH: Record<SeatAnchor, { dx: number; dy: number }> = {
-  bottom: { dx: 0, dy: 38 },
-  top: { dx: 0, dy: -38 },
-  left: { dx: -52, dy: 6 },
-  right: { dx: 52, dy: 6 },
-  'top-left': { dx: -40, dy: -26 },
-  'top-right': { dx: 40, dy: -26 },
+  bottom: { dx: 0, dy: 64 },
+  top: { dx: 0, dy: -64 },
+  left: { dx: -80, dy: 0 },
+  right: { dx: 80, dy: 0 },
+  'top-left': { dx: -70, dy: -46 },
+  'top-right': { dx: 70, dy: -46 },
 };
 
 /** FNV-1a 32 bits — pur, stable entre rendus, clients et sessions. */
@@ -185,19 +217,15 @@ export function stableHash(str: string): number {
 }
 
 /**
- * Désordre DÉTERMINISTE d'une carte posée : rotation dans [−9°, +9°], décalage
- * dans [−6, +6] px. Jamais de `Math.random()` au rendu, sinon la carte
- * sauterait à chaque tick de chrono.
- *
- * Distinct de `cardJitter` de `utils/pips.ts`, qui n'expose pas de `dy` et vise
- * une amplitude plus faible (éventail de la main).
+ * Désordre DÉTERMINISTE léger d'une carte posée : rotation dans [−3°, +3°],
+ * décalage dans [−2, +2] px pour conserver l'aspect naturel sans chevauchement.
  */
 export function seatJitter(id: string): { rot: number; dx: number; dy: number } {
   const h = stableHash(id);
   return {
-    rot: (h % 1801) / 100 - 9,
-    dx: ((h >>> 11) % 13) - 6,
-    dy: ((h >>> 19) % 13) - 6,
+    rot: (h % 601) / 100 - 3,
+    dx: ((h >>> 11) % 5) - 2,
+    dy: ((h >>> 19) % 5) - 2,
   };
 }
 
@@ -212,8 +240,8 @@ export function placeTrickCard(cardId: string, anchor: SeatAnchor, pushScale = 1
   const push = TRICK_PUSH[anchor];
   const j = seatJitter(cardId);
   return {
-    tx: push.dx * pushScale + j.dx,
-    ty: push.dy * pushScale + j.dy,
+    tx: Math.round(push.dx * pushScale + j.dx),
+    ty: Math.round(push.dy * pushScale + j.dy),
     rot: j.rot,
   };
 }

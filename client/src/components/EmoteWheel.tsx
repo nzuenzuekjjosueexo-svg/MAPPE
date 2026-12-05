@@ -69,9 +69,9 @@ function clampAxis(value: number, size: number, pad: number): number {
 }
 
 /** Position d'une emote sur le cercle, en px relatifs au centre de la roue. */
-function itemOffset(index: number, count: number): { x: number; y: number } {
+function itemOffset(index: number, count: number, radius: number): { x: number; y: number } {
   const a = START_ANGLE + (index * 2 * Math.PI) / Math.max(1, count);
-  return { x: Math.cos(a) * RADIUS, y: Math.sin(a) * RADIUS };
+  return { x: Math.cos(a) * radius, y: Math.sin(a) * radius };
 }
 
 /** Emote visée par un angle de glissement (secteur le plus proche). */
@@ -104,6 +104,7 @@ export function EmoteWheel({
 
   const [open, setOpen] = useState(false);
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
+  const [wheelRadius, setWheelRadius] = useState(RADIUS);
   const [active, setActive] = useState<number | null>(null);
   const [focusIndex, setFocusIndex] = useState(0);
   const [kbNav, setKbNav] = useState(false);
@@ -154,13 +155,33 @@ export function EmoteWheel({
       if (count === 0) return;
       const c = centerOf(fabRef.current);
       if (!c) return;
-      const pad = RADIUS + 42;
-      const next = {
-        x: clampAxis(c.x, window.innerWidth, pad),
-        y: clampAxis(c.y, window.innerHeight, pad),
-      };
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const radius = vw < 500 || vh < 700 ? 94 : RADIUS;
+      const padX = radius + 38;
+      const hudRect = document.querySelector('.game-hud')?.getBoundingClientRect();
+      const handRect = document.querySelector('.hand-bar')?.getBoundingClientRect();
+
+      let maxX = vw - padX;
+      if (handRect && handRect.left > vw * 0.5 && handRect.height > vh * 0.5) {
+        maxX = Math.min(maxX, handRect.left - (radius + 36));
+      }
+      const x = maxX >= padX ? Math.min(maxX, Math.max(padX, c.x)) : clampAxis(c.x, vw, padX);
+
+      const minY = (hudRect ? hudRect.bottom : 0) + radius + 34;
+      let maxY = vh - (radius + 72);
+      if (handRect && handRect.top > vh * 0.3 && handRect.height < vh * 0.65) {
+        maxY = Math.min(maxY, handRect.top - (radius + 72));
+      }
+      const y =
+        minY <= maxY
+          ? Math.min(maxY, Math.max(minY, c.y))
+          : Math.max(radius + 30, Math.min(vh - (radius + 36), (minY + maxY) / 2));
+
+      const next = { x, y };
       originRef.current = next;
       activeRef.current = null;
+      setWheelRadius(radius);
       setOrigin(next);
       setActive(null);
       setFocusIndex(0);
@@ -356,14 +377,14 @@ export function EmoteWheel({
               {
                 left: `${origin.x}px`,
                 top: `${origin.y}px`,
-                '--emote-radius': `${RADIUS}px`,
+                '--emote-radius': `${wheelRadius}px`,
               } as CSSProperties
             }
           >
             <span className="emote-wheel__ring" aria-hidden="true" />
 
             {emotes.map((emote, i) => {
-              const off = itemOffset(i, count);
+              const off = itemOffset(i, count, wheelRadius);
               return (
                 <button
                   key={emote.id}

@@ -1,4 +1,4 @@
-import { useContext, useMemo } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AnimationEvent as ReactAnimationEvent,
   CSSProperties,
@@ -231,6 +231,43 @@ export function Card({
   const isInteractive = interactive ?? Boolean(onClick);
   const isDimmed = dimmed ?? disabled;
   const jitter = useMemo(() => cardJitter(card?.id ?? ''), [card?.id]);
+  const [animFlipping, setAnimFlipping] = useState(flipping);
+  const slotElRef = useRef<HTMLDivElement | null>(null);
+  const setSlotRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      slotElRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref && 'current' in ref) ref.current = node;
+    },
+    [ref],
+  );
+
+  useEffect(() => {
+    setAnimFlipping(flipping);
+    if (!flipping) return undefined;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      setAnimFlipping(false);
+      return undefined;
+    }
+    const settle = () => setAnimFlipping(false);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') settle();
+    };
+    const el = slotElRef.current;
+    const onCancel = (ev: AnimationEvent) => {
+      if (ev.animationName === MOTION_KEYFRAME.flipping) settle();
+    };
+    el?.addEventListener('animationcancel', onCancel);
+    const timeoutId = window.setTimeout(settle, Math.max(750, 750 + motionDelayMs));
+    window.addEventListener('blur', settle);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      el?.removeEventListener('animationcancel', onCancel);
+      window.clearTimeout(timeoutId);
+      window.removeEventListener('blur', settle);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [flipping, motionDelayMs]);
 
   /**
    * Face illustrée du skin équipé, s'il en fournit une pour CETTE carte.
@@ -278,11 +315,14 @@ export function Card({
     return { ...s, ...style } as CSSProperties;
   }, [jitter.rot, faceImage, placement, motionDelayMs, collectTo, motionFrom, style]);
 
-  const label = ariaLabel ?? cardLabel(card, faceDown && !flipping);
+  const label = ariaLabel ?? cardLabel(card, faceDown && !animFlipping);
 
   const handleAnimationEnd = (e: ReactAnimationEvent<HTMLDivElement>) => {
-    if (!onMotionEnd) return;
     const name = e.animationName;
+    if (name === MOTION_KEYFRAME.flipping) {
+      setAnimFlipping(false);
+    }
+    if (!onMotionEnd) return;
     if (motion !== 'none' && name === MOTION_KEYFRAME[motion]) {
       onMotionEnd(motion);
       return;
@@ -313,7 +353,7 @@ export function Card({
   const classes = [
     'card',
     motion !== 'none' ? `card--${motion}` : '',
-    flipping ? 'card--flipping' : '',
+    animFlipping ? 'card--flipping' : '',
     className,
   ]
     .filter(Boolean)
@@ -321,7 +361,7 @@ export function Card({
 
   return (
     <div
-      ref={ref}
+      ref={setSlotRef}
       data-card-id={domId ?? card?.id}
       data-size={size}
       data-suit={card?.suit}

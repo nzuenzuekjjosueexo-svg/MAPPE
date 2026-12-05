@@ -42,8 +42,8 @@ function Row({
 }) {
   return (
     <div className="py-4 border-b border-white/8 last:border-b-0">
-      <div className="flex items-center justify-between gap-4">
-        <span className="font-semibold text-slate-100 text-sm">{label}</span>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <span className="font-semibold text-slate-100 text-sm min-w-0">{label}</span>
         {children}
       </div>
       {hint && <p className="mt-1.5 text-xs text-[#8D98A8] leading-relaxed">{hint}</p>}
@@ -78,8 +78,8 @@ function Toggle({
     >
       <span
         className={[
-          'absolute top-1 w-6 h-6 rounded-full bg-white shadow transition-transform',
-          checked ? 'translate-x-7' : 'translate-x-1',
+          'absolute left-[3px] top-[3px] w-6 h-6 rounded-full bg-white shadow transition-transform',
+          checked ? 'translate-x-6' : 'translate-x-0',
         ].join(' ')}
       />
     </button>

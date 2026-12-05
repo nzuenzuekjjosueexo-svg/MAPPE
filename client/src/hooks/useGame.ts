@@ -169,7 +169,13 @@ export type AnimStep =
       handSize?: number;
     }
   | { kind: 'reveal'; turnNumber: number; playerId: string; card: Card; order: number; total: number }
-  | { kind: 'winner_highlight'; turnNumber: number; winnerId: string; card: Card }
+  | {
+      kind: 'winner_highlight';
+      turnNumber: number;
+      winnerId: string;
+      card: Card;
+      plays?: Record<string, Card>;
+    }
   | {
       kind: 'collect_to_bank';
       turnNumber: number;
@@ -609,21 +615,36 @@ function enterStep(
         phase: 'winner',
         winnerId: step.winnerId,
         revealStep: -1,
-        slots: d.slots.map((s) => ({
-          ...s,
-          isWinner: s.playerId === step.winnerId,
-          motion: 'idle' as SlotMotion,
-        })),
+        slots: d.slots.map((s) => {
+          const card = s.card ?? step.plays?.[s.playerId] ?? null;
+          return {
+            ...s,
+            card,
+            faceUp: card !== null || s.faceUp,
+            isWinner: s.playerId === step.winnerId,
+            motion: 'idle' as SlotMotion,
+          };
+        }),
       };
 
-    case 'collect_to_bank':
+    case 'collect_to_bank': {
+      const byPlayer = new Map(step.record.plays.map((p) => [p.playerId, p.card]));
       return {
         ...base,
         phase: 'collecting',
         winnerId: step.winnerId,
         banqueSize: step.banqueSize,
-        slots: d.slots.map((s) => ({ ...s, motion: 'flying' as SlotMotion })),
+        slots: d.slots.map((s) => {
+          const card = s.card ?? byPlayer.get(s.playerId) ?? null;
+          return {
+            ...s,
+            card,
+            faceUp: card !== null || s.faceUp,
+            motion: 'flying' as SlotMotion,
+          };
+        }),
       };
+    }
 
     case 'dump_all':
       return {
@@ -751,6 +772,7 @@ function expandTurnResolved(p: TurnResolvedEvent, playerOrder: string[]): AnimSt
     turnNumber: p.turnNumber,
     winnerId: p.trickWinnerId,
     card: p.winningCard,
+    plays,
   });
   steps.push({
     kind: 'collect_to_bank',
@@ -1234,19 +1256,31 @@ export function useGame() {
   useEffect(() => {
     // requestAnimationFrame est gelé quand l'onglet est caché : la file se
     // remplit sans se vider. Au retour, on saute directement à l'état serveur.
+    const settleFlips = () => {
+      applyDisplay((d) => {
+        if (!d.slots.some((s) => s.motion === 'flipping')) return d;
+        return {
+          ...d,
+          slots: d.slots.map((s) => (s.motion === 'flipping' ? { ...s, motion: 'idle' } : s)),
+        };
+      });
+    };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') hardResync('visibility');
+      else settleFlips();
     };
     const onPageShow = (e: PageTransitionEvent) => {
       if (e.persisted) hardResync('visibility');
     };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', settleFlips);
     window.addEventListener('pageshow', onPageShow);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', settleFlips);
       window.removeEventListener('pageshow', onPageShow);
     };
-  }, [hardResync]);
+  }, [applyDisplay, hardResync]);
 
   /** Empile la distribution, en évitant le doublon replay + room_state. */
   const enqueueDeal = useCallback(

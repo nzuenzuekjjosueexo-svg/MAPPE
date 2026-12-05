@@ -1,4 +1,6 @@
 import type { SVGProps } from 'react';
+import type { Suit } from '../types';
+import { SUIT_PATHS } from '../utils/pips';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
@@ -195,6 +197,26 @@ export function IconShuffle(props: IconProps) {
   return (
     <svg {...base(props)}>
       <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+    </svg>
+  );
+}
+
+export function SuitIcon({
+  suit,
+  className = 'inline-block w-[0.95em] h-[0.95em] align-[-0.12em]',
+}: {
+  suit: Suit;
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+      className={className}
+    >
+      <path d={SUIT_PATHS[suit]} />
     </svg>
   );
 }

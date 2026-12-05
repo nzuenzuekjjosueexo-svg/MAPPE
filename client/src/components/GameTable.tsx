@@ -12,7 +12,6 @@ import { useTurnTimer } from '../hooks/useTurnTimer';
 import {
   SUIT_COLORS_ON_DARK,
   SUIT_LABELS,
-  SUIT_SYMBOLS,
   WIN_REASON_LABELS,
   cardsEqual,
 } from '../utils/cards';
@@ -46,6 +45,7 @@ import {
   IconLog,
   IconSliders,
   IconTrophy,
+  SuitIcon,
 } from './Icons';
 
 export interface GameTableProps {
@@ -144,10 +144,27 @@ export function GameTable({
 
   const trickZoneRef = useRef<HTMLDivElement | null>(null);
   const bankRef = useRef<HTMLDivElement | null>(null);
+  const gameRootRef = useRef<HTMLDivElement | null>(null);
+  const handBarRef = useRef<HTMLElement | null>(null);
 
   const layout = useLayoutMode();
   const isMobile = layout === 'mobile';
   const isHost = room.hostId === playerId;
+
+  useEffect(() => {
+    const root = gameRootRef.current;
+    const bar = handBarRef.current;
+    if (!root || !bar) return;
+    const sync = () => {
+      const h = Math.ceil(bar.getBoundingClientRect().height);
+      if (h > 0) root.style.setProperty('--hand-bar-h', `${h}px`);
+    };
+    sync();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [layout]);
 
   /* ── Verrou de défilement : la table occupe l'écran, rien ne scrolle ─────── */
   useEffect(() => {
@@ -156,6 +173,12 @@ export function GameTable({
       delete document.body.dataset.inGame;
     };
   }, []);
+
+  /* ── Fermer tout tiroir ouvert à l'apparition de la modale Fin de partie ── */
+  const hasGameOver = Boolean(display.gameOver);
+  useEffect(() => {
+    if (hasGameOver) setPanel('none');
+  }, [hasGameOver]);
 
   /* ── Distribution rejouée à chaque nouvelle donne ────────────────────────── */
   useEffect(() => {
@@ -232,7 +255,16 @@ export function GameTable({
   }, [handCards]);
 
   /* ── Zone de pli ─────────────────────────────────────────────────────────── */
-  const pushScale = isMobile ? 0.72 : 1;
+  const [compactLandscape, setCompactLandscape] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 767px) and (orientation: landscape), (max-height: 500px)');
+    const sync = () => setCompactLandscape(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  const pushScale = isMobile ? 0.78 : compactLandscape ? 0.68 : 1;
   const demandedSuit = display.demandedSuit ?? turn?.demandedSuit ?? null;
 
   /** Delta px entre le centre du pli et la pile de Banque, mesuré à la volée. */
@@ -326,9 +358,11 @@ export function GameTable({
     // sa face illustrée. Aucun appelant intermédiaire n'a à le transporter.
     <SkinContext.Provider value={resolveSkin(mySkin).id}>
     <div
+      ref={gameRootRef}
       className="game-root"
       data-table-theme={room.tableTheme}
       data-card-back={room.players[playerId]?.cardBack || undefined}
+      data-game-over={hasGameOver ? 'true' : undefined}
       {...skinProps(mySkin)}
     >
       {showDeal && (
@@ -337,8 +371,8 @@ export function GameTable({
 
       {/* ── En-tête ──────────────────────────────────────────────────────── */}
       <header className="game-hud">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="font-display font-bold text-[#f8fafc] tracking-tight text-lg sm:text-xl">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-display font-bold text-[#f8fafc] tracking-tight text-base sm:text-xl whitespace-nowrap">
             La Mappe
           </span>
           <span className="px-2 py-0.5 rounded-md text-[0.68rem] bg-[#1e212c] border border-white/10 font-mono tracking-[0.18em] font-semibold text-[#9aa4b2]">
@@ -474,10 +508,10 @@ export function GameTable({
               <div className="trick-suit-badge">
                 <span className="lbl">Couleur</span>
                 <span
-                  className="text-base leading-none"
+                  className="text-base leading-none flex items-center"
                   style={{ color: SUIT_COLORS_ON_DARK[demandedSuit] }}
                 >
-                  {SUIT_SYMBOLS[demandedSuit]}
+                  <SuitIcon suit={demandedSuit} className="w-3.5 h-3.5" />
                 </span>
                 <span
                   className="font-semibold"
@@ -506,6 +540,7 @@ export function GameTable({
                     key={slot.key}
                     className="trick-card"
                     style={style}
+                    data-anchor={anchor}
                     data-winner={slot.isWinner ? 'true' : undefined}
                     data-collecting={collecting ? 'true' : undefined}
                   >
@@ -524,27 +559,28 @@ export function GameTable({
                         ariaLabel={null}
                       />
                     )}
-                    {(!isMobile || slot.isWinner) && (
-                      <span className="trick-owner inline-flex items-center gap-1">
-                        {slot.isWinner && (
-                          <IconTrophy className="w-3 h-3 text-amber-300 shrink-0" />
-                        )}
-                        {room.players[slot.playerId]?.name ?? '—'}
-                      </span>
-                    )}
+                    <span className="trick-owner inline-flex items-center gap-1">
+                      {slot.isWinner && (
+                        <IconTrophy className="w-3 h-3 text-amber-300 shrink-0" />
+                      )}
+                      {room.players[slot.playerId]?.name ?? '—'}
+                    </span>
                   </div>
                 );
               })}
 
-              {display.slots.length === 0 && (
-                <p className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-sm text-white/45">
-                  {turn?.phase === 'waiting_leader'
-                    ? turn.leaderId === playerId
-                      ? 'À vous de mener'
-                      : `${room.players[turn.leaderId]?.name ?? 'Le meneur'} ouvre le pli…`
-                    : 'Préparation du tour…'}
-                </p>
-              )}
+              {display.slots.length === 0 &&
+                (turn?.phase === 'waiting_leader'
+                  ? turn.leaderId !== playerId && (
+                      <p className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-sm text-white/45 pointer-events-none">
+                        {`${room.players[turn.leaderId]?.name ?? 'Le meneur'} ouvre le pli…`}
+                      </p>
+                    )
+                  : (
+                      <p className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-sm text-white/45 pointer-events-none">
+                        Préparation du tour…
+                      </p>
+                    ))}
             </div>
 
             {display.turnNumber > 0 && (
@@ -575,11 +611,18 @@ export function GameTable({
 
       {/* ── Main ─────────────────────────────────────────────────────────── */}
       <footer
+        ref={handBarRef}
         className="hand-bar"
         data-awaited={isMyTurn ? 'true' : undefined}
         data-urgent={isMyTurn && timerActive && clock.urgent ? 'true' : undefined}
       >
         <div className="hand-meta">
+          {isMobile && room.players[playerId] && (
+            <span className="inline-flex items-center gap-1 max-w-full min-w-0 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-xs font-semibold text-[#f8fafc]">
+              <span className="truncate max-w-[14ch]">{room.players[playerId].name}</span>
+              <span className="text-white/45 font-normal shrink-0">(vous)</span>
+            </span>
+          )}
           <span className="flex items-center gap-1.5 font-semibold">
             {room.leaderId === playerId && (
               <IconCrown className="w-3.5 h-3.5 text-amber-300" aria-hidden />
@@ -621,7 +664,7 @@ export function GameTable({
             <button
               type="button"
               onClick={onDumpAll}
-              className="min-h-[44px] px-5 rounded-xl font-semibold text-lime-100 bg-lime-500/15 border border-lime-400/40 transition hover:bg-lime-500/25 hover:-translate-y-0.5"
+              className="min-h-[44px] px-3.5 sm:px-5 rounded-xl font-semibold text-xs sm:text-sm text-lime-100 bg-lime-500/15 border border-lime-400/40 whitespace-nowrap transition hover:bg-lime-500/25 hover:-translate-y-0.5"
             >
               Tout déposer <span className="text-lime-300/70">(≤ 21)</span>
             </button>
@@ -631,7 +674,7 @@ export function GameTable({
               type="button"
               onClick={() => selectedCard && handlePlay(selectedCard)}
               disabled={!selectedCard}
-              className="btn-primary min-h-[44px] px-7 text-sm"
+              className="btn-primary min-h-[44px] px-5 sm:px-7 text-xs sm:text-sm whitespace-nowrap"
             >
               Jouer la carte
             </button>
