@@ -29,7 +29,7 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
 // [MODIF] Compression Gzip/Deflate pour accélérer le chargement initial (notamment sur 3G).
-app.use(compression());
+app.use(compression() as unknown as express.RequestHandler);
 
 const ipBlocklist = new IpBlocklist();
 const httpRateLimiter = new SlidingRateLimiter(12_000);
