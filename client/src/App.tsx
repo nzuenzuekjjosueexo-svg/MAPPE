@@ -237,6 +237,12 @@ export function App() {
           onSetDisplayName={game.setDisplayName}
           onClaimAccount={game.claimAccount}
           onLoginAccount={game.loginAccount}
+          onFirebaseAuth={game.authenticateWithFirebase}
+          onLogoutAccount={async () => {
+            const ok = await game.logoutAccount();
+            if (ok) setPlayerName('');
+            return ok;
+          }}
           onDeleteAccount={async () => {
             const ok = await game.deleteAccount();
             if (ok) setPlayerName('');
@@ -302,6 +308,7 @@ export function App() {
       <Home
         connected={game.connected}
         displayName={game.account?.displayName ?? ''}
+        account={game.account}
         stats={game.stats}
         level={game.progression?.level ?? game.stats?.level}
         initialRoomCode={initialRoomCode}
@@ -321,6 +328,14 @@ export function App() {
         onOpenTables={game.openTableBrowser}
         onOpenTournaments={game.openTournaments}
         onOpenLeaderboard={game.openLeaderboard}
+        onFirebaseAuth={game.authenticateWithFirebase}
+        onClaimAccount={game.claimAccount}
+        onLoginAccount={game.loginAccount}
+        onLogoutAccount={async () => {
+          const ok = await game.logoutAccount();
+          if (ok) setPlayerName('');
+          return ok;
+        }}
       />
     );
   };

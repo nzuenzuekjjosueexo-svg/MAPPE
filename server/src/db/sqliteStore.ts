@@ -52,7 +52,7 @@ export interface SqliteStoreOptions {
 
 // [MODIF] Colonnes explicites pour éviter tout SELECT * inutile.
 const USER_COLS =
-  'user_id, display_name, device_token, username, password_hash, created_at, last_seen, card_back, preferred_table_theme, skin';
+  'user_id, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin';
 const STATS_COLS =
   'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies';
 const TOURNAMENT_COLS =
@@ -82,6 +82,8 @@ interface UserRow {
   device_token: string;
   username: string | null;
   password_hash: string | null;
+  firebase_uid: string | null;
+  email: string | null;
   created_at: number;
   last_seen: number;
   card_back: string;
@@ -144,6 +146,8 @@ function mapUser(row: UserRow): StoredUser {
     deviceToken: row.device_token,
     username: row.username,
     passwordHash: row.password_hash,
+    firebaseUid: row.firebase_uid ?? null,
+    email: row.email ?? null,
     createdAt: Number(row.created_at),
     lastSeen: Number(row.last_seen),
     cardBack: isCardBackId(row.card_back) ? row.card_back : DEFAULT_CARD_BACK,
@@ -253,6 +257,8 @@ export class SqliteStore implements PersistenceStore {
         device_token TEXT NOT NULL UNIQUE,
         username TEXT UNIQUE COLLATE NOCASE,
         password_hash TEXT,
+        firebase_uid TEXT,
+        email TEXT,
         created_at INTEGER NOT NULL,
         last_seen INTEGER NOT NULL,
         card_back TEXT NOT NULL DEFAULT 'classique',
@@ -317,6 +323,22 @@ export class SqliteStore implements PersistenceStore {
       );
 
       CREATE INDEX IF NOT EXISTS idx_matches_tournament ON matches(tournament_id, round, slot);
+    `);
+
+    const cols = this.db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'firebase_uid')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN firebase_uid TEXT;');
+    }
+    if (!cols.some((c) => c.name === 'email')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN email TEXT;');
+    }
+    this.db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid
+        ON users(firebase_uid)
+        WHERE firebase_uid IS NOT NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower
+        ON users(LOWER(email))
+        WHERE email IS NOT NULL;
     `);
   }
 
@@ -406,8 +428,34 @@ export class SqliteStore implements PersistenceStore {
     return this.getUserByIdSync(userId);
   }
 
+  private getUserByFirebaseUidSync(firebaseUid: string): StoredUser | null {
+    const clean = firebaseUid.trim();
+    if (!clean) return null;
+    const row = this.db
+      .prepare(`SELECT ${USER_COLS} FROM users WHERE firebase_uid = ? LIMIT 1`)
+      .get(clean) as UserRow | undefined;
+    return row ? mapUser(row) : null;
+  }
+
+  private getUserByEmailSync(email: string): StoredUser | null {
+    const clean = email.trim().toLowerCase();
+    if (!clean) return null;
+    const row = this.db
+      .prepare(`SELECT ${USER_COLS} FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`)
+      .get(clean) as UserRow | undefined;
+    return row ? mapUser(row) : null;
+  }
+
   async getUserByUsername(username: string): Promise<StoredUser | null> {
     return this.getUserByUsernameSync(username);
+  }
+
+  async getUserByFirebaseUid(firebaseUid: string): Promise<StoredUser | null> {
+    return this.getUserByFirebaseUidSync(firebaseUid);
+  }
+
+  async getUserByEmail(email: string): Promise<StoredUser | null> {
+    return this.getUserByEmailSync(email);
   }
 
   async createGuestUser(input: {
@@ -422,8 +470,8 @@ export class SqliteStore implements PersistenceStore {
         .prepare(
           `INSERT INTO users (
             user_id, display_name, device_token, username, password_hash,
-            created_at, last_seen, card_back, preferred_table_theme, skin
-          ) VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, NULL, ?)`,
+            firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin
+          ) VALUES (?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, NULL, ?)`,
         )
         .run(
           input.userId,
@@ -450,6 +498,8 @@ export class SqliteStore implements PersistenceStore {
         deviceToken: input.deviceToken,
         username: null,
         passwordHash: null,
+        firebaseUid: null,
+        email: null,
         createdAt: now,
         lastSeen: now,
         cardBack: DEFAULT_CARD_BACK,
@@ -463,6 +513,14 @@ export class SqliteStore implements PersistenceStore {
     return this.runInTransaction(() => {
       const existing = this.getUserByIdSync(user.userId);
       const createdAt = existing ? existing.createdAt : user.createdAt;
+      const firebaseUid =
+        user.firebaseUid !== undefined ? user.firebaseUid : (existing?.firebaseUid ?? null);
+      const normalizedEmail =
+        user.email !== undefined
+          ? user.email
+            ? user.email.trim().toLowerCase()
+            : null
+          : (existing?.email ?? null);
       const cardBack = existing
         ? existing.cardBack
         : isCardBackId(user.cardBack)
@@ -483,13 +541,15 @@ export class SqliteStore implements PersistenceStore {
         .prepare(
           `INSERT INTO users (
             user_id, display_name, device_token, username, password_hash,
-            created_at, last_seen, card_back, preferred_table_theme, skin
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(user_id) DO UPDATE SET
             display_name = excluded.display_name,
             device_token = excluded.device_token,
             username = excluded.username,
             password_hash = excluded.password_hash,
+            firebase_uid = excluded.firebase_uid,
+            email = excluded.email,
             last_seen = excluded.last_seen`,
         )
         .run(
@@ -498,6 +558,8 @@ export class SqliteStore implements PersistenceStore {
           user.deviceToken,
           user.username,
           user.passwordHash,
+          firebaseUid,
+          normalizedEmail,
           createdAt,
           user.lastSeen,
           cardBack,
@@ -538,6 +600,30 @@ export class SqliteStore implements PersistenceStore {
         'UPDATE users SET username = ?, password_hash = ?, last_seen = ? WHERE user_id = ?',
       )
       .run(username, passwordHash, Date.now(), userId);
+  }
+
+  async setFirebaseIdentity(
+    userId: string,
+    firebaseUid: string,
+    email: string | null,
+  ): Promise<void> {
+    const cleanUid = firebaseUid.trim();
+    const cleanEmail = email ? email.trim().toLowerCase() : null;
+    this.runInTransaction(() => {
+      const byUid = this.getUserByFirebaseUidSync(cleanUid);
+      if (byUid && byUid.userId !== userId) {
+        throw new Error('FIREBASE_UID_TAKEN');
+      }
+      if (cleanEmail) {
+        const byEmail = this.getUserByEmailSync(cleanEmail);
+        if (byEmail && byEmail.userId !== userId) {
+          throw new Error('EMAIL_TAKEN');
+        }
+      }
+      this.db
+        .prepare('UPDATE users SET firebase_uid = ?, email = ?, last_seen = ? WHERE user_id = ?')
+        .run(cleanUid, cleanEmail, Date.now(), userId);
+    });
   }
 
   // [MODIF] Suppression complète du compte utilisateur (CASCADE supprime les stats liées).

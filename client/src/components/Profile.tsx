@@ -9,7 +9,8 @@ import type {
 } from '../types';
 import { rankStyle } from '../utils/rank';
 import { SkinGallery } from './SkinGallery';
-import { IconArrowLeft, IconCheck, IconLock, IconShuffle, IconTrophy } from './Icons';
+import { AuthForm } from './AuthForm';
+import { IconArrowLeft, IconCheck, IconLock, IconMail, IconShuffle, IconTrophy } from './Icons';
 
 interface ProfileProps {
   connected: boolean;
@@ -30,6 +31,8 @@ interface ProfileProps {
   onSetDisplayName: (name: string) => Promise<boolean>;
   onClaimAccount: (username: string, password: string) => Promise<boolean>;
   onLoginAccount: (username: string, password: string) => Promise<boolean>;
+  onFirebaseAuth: (idToken: string) => Promise<boolean>;
+  onLogoutAccount: () => Promise<boolean>;
   // [MODIF] Action de suppression définitive du compte (RGPD).
   onDeleteAccount: () => Promise<boolean>;
 }
@@ -62,7 +65,7 @@ function StatCard({
   );
 }
 
-type Panel = 'none' | 'name' | 'claim' | 'login';
+type Panel = 'none' | 'name' | 'auth';
 type CosmeticTab = 'card_backs' | 'table_themes' | 'skins';
 
 export function Profile({
@@ -84,6 +87,8 @@ export function Profile({
   onSetDisplayName,
   onClaimAccount,
   onLoginAccount,
+  onFirebaseAuth,
+  onLogoutAccount,
   onDeleteAccount,
 }: ProfileProps) {
   const [panel, setPanel] = useState<Panel>('none');
@@ -91,14 +96,19 @@ export function Profile({
   const [cosmeticBusy, setCosmeticBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [nameInput, setNameInput] = useState(displayName);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [showLadder, setShowLadder] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const claimed = account?.claimed ?? false;
   const shownName = displayName || account?.displayName || 'Invité';
+  const accountLabel = claimed
+    ? account?.email
+      ? `Connecté · ${account.email}`
+      : account?.username
+        ? `Compte enregistré · @${account.username}`
+        : 'Compte connecté'
+    : 'Session invitée sur cet appareil';
   const elo = stats?.elo ?? 1000;
   const trophies = stats?.trophies ?? 0;
   const badge = rankStyle(rank);
@@ -123,14 +133,8 @@ export function Profile({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [confirmDeleteOpen, loading]);
 
-  const resetCreds = () => {
-    setUsername('');
-    setPassword('');
-  };
-
   const closePanel = () => {
     setPanel('none');
-    resetCreds();
     onClearError();
   };
 
@@ -146,27 +150,14 @@ export function Profile({
     }
   };
 
-  const handleClaim = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!username.trim() || password.length < 8 || loading) return;
+  const handleLogout = async () => {
+    if (loading) return;
     setLoading(true);
-    const ok = await onClaimAccount(username.trim(), password);
+    const ok = await onLogoutAccount();
     setLoading(false);
     if (ok) {
-      setNotice('Compte enregistré. Vous pourrez le récupérer sur un autre appareil.');
-      closePanel();
-    }
-  };
-
-  const handleLogin = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!username.trim() || !password || loading) return;
-    setLoading(true);
-    const ok = await onLoginAccount(username.trim(), password);
-    setLoading(false);
-    if (ok) {
-      setNotice('Compte restauré sur cet appareil.');
-      closePanel();
+      setNotice('Déconnecté. Session invitée active.');
+      setPanel('none');
     }
   };
 
@@ -234,11 +225,7 @@ export function Profile({
                   <h2 className="text-xl font-display font-extrabold text-slate-50 truncate">
                     {shownName}
                   </h2>
-                  <p className="text-xs text-[#B4BECB] mt-0.5 truncate">
-                    {claimed
-                      ? `Compte enregistré · @${account?.username}`
-                      : 'Session invitée sur cet appareil'}
-                  </p>
+                  <p className="text-xs text-[#B4BECB] mt-0.5 truncate">{accountLabel}</p>
                 </div>
               </div>
 
@@ -357,7 +344,7 @@ export function Profile({
                 </div>
               )}
 
-              {error && (
+              {error && panel !== 'auth' && (
                 <div
                   role="alert"
                   className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-xs bg-rose-500/12 border border-rose-500/35 text-rose-200 animate-pop-in"
@@ -387,31 +374,37 @@ export function Profile({
                     Modifier le pseudo
                   </button>
 
-                  {!claimed && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNotice(null);
-                        onClearError();
-                        setPanel('claim');
-                      }}
-                      className="btn-primary min-h-[46px] py-2.5 px-4 rounded-xl text-sm"
-                    >
-                      Enregistrer mon compte
-                    </button>
-                  )}
-
                   <button
                     type="button"
                     onClick={() => {
                       setNotice(null);
                       onClearError();
-                      setPanel('login');
+                      setPanel('auth');
                     }}
-                    className="btn-secondary min-h-[44px] py-2.5 px-4 rounded-xl text-sm"
+                    className={
+                      claimed
+                        ? 'btn-secondary min-h-[44px] py-2.5 px-4 rounded-xl text-sm'
+                        : 'btn-primary min-h-[46px] py-2.5 px-4 rounded-xl text-sm'
+                    }
                   >
-                    Se connecter à un compte existant
+                    <IconMail className="w-4 h-4 shrink-0" />
+                    <span>
+                      {claimed
+                        ? 'Changer de compte (Google / E-mail)'
+                        : 'Connexion Google / E-mail'}
+                    </span>
                   </button>
+
+                  {claimed && (
+                    <button
+                      type="button"
+                      disabled={!connected || loading}
+                      onClick={() => void handleLogout()}
+                      className="btn-secondary min-h-[44px] py-2.5 px-4 rounded-xl text-sm"
+                    >
+                      {loading ? 'Déconnexion…' : 'Se déconnecter'}
+                    </button>
+                  )}
 
                   {/* [MODIF] Droit à l'effacement RGPD */}
                   <div className="mt-2 pt-3 border-t border-white/8">
@@ -460,60 +453,21 @@ export function Profile({
                 </form>
               )}
 
-              {(panel === 'claim' || panel === 'login') && (
-                <form
-                  onSubmit={panel === 'claim' ? handleClaim : handleLogin}
-                  className="flex flex-col gap-3 animate-fade-in"
-                >
-                  <p className="text-xs text-[#8D98A8] leading-relaxed">
-                    {panel === 'claim'
-                      ? 'Choisissez un identifiant et un mot de passe (8 caractères min.) pour retrouver votre progression sur un autre appareil.'
-                      : 'Entrez vos identifiants pour restaurer votre compte.'}
-                  </p>
-                  <input
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    maxLength={20}
-                    autoFocus
-                    autoComplete="username"
-                    placeholder="Identifiant (3 à 20 caractères)"
-                    className="px-4 py-3 rounded-xl bg-[#11131B] border border-white/10 text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
-                  />
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    minLength={panel === 'claim' ? 8 : undefined}
-                    autoComplete={panel === 'claim' ? 'new-password' : 'current-password'}
-                    placeholder={panel === 'claim' ? 'Mot de passe (8 car. min.)' : 'Mot de passe'}
-                    className="px-4 py-3 rounded-xl bg-[#11131B] border border-white/10 text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
-                  />
-                  <div className="flex gap-2.5">
-                    <button
-                      type="button"
-                      onClick={closePanel}
-                      className="btn-secondary min-h-[44px] px-4 rounded-xl text-sm"
-                    >
-                      Annuler
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={
-                        !username.trim() ||
-                        !password ||
-                        (panel === 'claim' && password.length < 8) ||
-                        loading
-                      }
-                      className="btn-primary flex-1 min-h-[44px] rounded-xl text-sm"
-                    >
-                      {loading
-                        ? 'Patientez…'
-                        : panel === 'claim'
-                          ? 'Créer le compte'
-                          : 'Se connecter'}
-                    </button>
-                  </div>
-                </form>
+              {panel === 'auth' && (
+                <AuthForm
+                  connected={connected}
+                  isClaimed={claimed}
+                  serverError={error}
+                  onClearServerError={onClearError}
+                  onFirebaseIdToken={onFirebaseAuth}
+                  onClaimLegacy={onClaimAccount}
+                  onLoginLegacy={onLoginAccount}
+                  onSuccess={(msg) => {
+                    setNotice(msg);
+                    setPanel('none');
+                  }}
+                  onCancel={closePanel}
+                />
               )}
             </section>
           </div>

@@ -45,7 +45,7 @@ const { Pool } = pg;
 
 // [MODIF] Colonnes explicites uniquement (aucun SELECT *) pour sécurité et performance réseau.
 const USER_COLS =
-  'user_id, display_name, device_token, username, password_hash, created_at, last_seen, card_back, preferred_table_theme, skin';
+  'user_id, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin';
 const STATS_COLS =
   'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies';
 const TOURNAMENT_COLS =
@@ -75,6 +75,8 @@ interface UserRow {
   device_token: string;
   username: string | null;
   password_hash: string | null;
+  firebase_uid: string | null;
+  email: string | null;
   created_at: string | number;
   last_seen: string | number;
   card_back: string;
@@ -137,6 +139,8 @@ function mapUser(row: UserRow): StoredUser {
     deviceToken: row.device_token,
     username: row.username,
     passwordHash: row.password_hash,
+    firebaseUid: row.firebase_uid ?? null,
+    email: row.email ?? null,
     createdAt: Number(row.created_at),
     lastSeen: Number(row.last_seen),
     cardBack: isCardBackId(row.card_back) ? row.card_back : DEFAULT_CARD_BACK,
@@ -263,6 +267,8 @@ export class PostgresStore implements PersistenceStore {
         device_token TEXT NOT NULL UNIQUE,
         username TEXT,
         password_hash TEXT,
+        firebase_uid TEXT,
+        email TEXT,
         created_at BIGINT NOT NULL,
         last_seen BIGINT NOT NULL,
         card_back TEXT NOT NULL DEFAULT 'classique',
@@ -270,9 +276,20 @@ export class PostgresStore implements PersistenceStore {
         skin TEXT NOT NULL DEFAULT 'aucun'
       );
 
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS firebase_uid TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;
+
       CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower
         ON users (LOWER(username))
         WHERE username IS NOT NULL;
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid
+        ON users (firebase_uid)
+        WHERE firebase_uid IS NOT NULL;
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower
+        ON users (LOWER(email))
+        WHERE email IS NOT NULL;
 
       CREATE INDEX IF NOT EXISTS idx_users_device_token
         ON users (device_token);
@@ -417,6 +434,26 @@ export class PostgresStore implements PersistenceStore {
     return res.rows[0] ? mapUser(res.rows[0]) : null;
   }
 
+  async getUserByFirebaseUid(firebaseUid: string): Promise<StoredUser | null> {
+    const clean = firebaseUid.trim();
+    if (!clean) return null;
+    const res = await this.pool.query<UserRow>(
+      `SELECT ${USER_COLS} FROM users WHERE firebase_uid = $1 LIMIT 1`,
+      [clean],
+    );
+    return res.rows[0] ? mapUser(res.rows[0]) : null;
+  }
+
+  async getUserByEmail(email: string): Promise<StoredUser | null> {
+    const clean = email.trim().toLowerCase();
+    if (!clean) return null;
+    const res = await this.pool.query<UserRow>(
+      `SELECT ${USER_COLS} FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+      [clean],
+    );
+    return res.rows[0] ? mapUser(res.rows[0]) : null;
+  }
+
   async createGuestUser(input: {
     userId: string;
     deviceToken: string;
@@ -428,8 +465,8 @@ export class PostgresStore implements PersistenceStore {
       await client.query(
         `INSERT INTO users (
           user_id, display_name, device_token, username, password_hash,
-          created_at, last_seen, card_back, preferred_table_theme, skin
-        ) VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6, NULL, $7)`,
+          firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin
+        ) VALUES ($1, $2, $3, NULL, NULL, NULL, NULL, $4, $5, $6, NULL, $7)`,
         [
           input.userId,
           displayName,
@@ -456,6 +493,8 @@ export class PostgresStore implements PersistenceStore {
         deviceToken: input.deviceToken,
         username: null,
         passwordHash: null,
+        firebaseUid: null,
+        email: null,
         createdAt: now,
         lastSeen: now,
         cardBack: DEFAULT_CARD_BACK,
@@ -469,6 +508,14 @@ export class PostgresStore implements PersistenceStore {
     return this.runInTransaction(async (client) => {
       const existing = await this.getUserByIdWithClient(client, user.userId);
       const createdAt = existing ? existing.createdAt : user.createdAt;
+      const firebaseUid =
+        user.firebaseUid !== undefined ? user.firebaseUid : (existing?.firebaseUid ?? null);
+      const normalizedEmail =
+        user.email !== undefined
+          ? user.email
+            ? user.email.trim().toLowerCase()
+            : null
+          : (existing?.email ?? null);
       const cardBack = existing
         ? existing.cardBack
         : isCardBackId(user.cardBack)
@@ -488,13 +535,15 @@ export class PostgresStore implements PersistenceStore {
       await client.query(
         `INSERT INTO users (
           user_id, display_name, device_token, username, password_hash,
-          created_at, last_seen, card_back, preferred_table_theme, skin
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         ON CONFLICT (user_id) DO UPDATE SET
           display_name = EXCLUDED.display_name,
           device_token = EXCLUDED.device_token,
           username = EXCLUDED.username,
           password_hash = EXCLUDED.password_hash,
+          firebase_uid = EXCLUDED.firebase_uid,
+          email = EXCLUDED.email,
           last_seen = EXCLUDED.last_seen`,
         [
           user.userId,
@@ -502,6 +551,8 @@ export class PostgresStore implements PersistenceStore {
           user.deviceToken,
           user.username,
           user.passwordHash,
+          firebaseUid,
+          normalizedEmail,
           createdAt,
           user.lastSeen,
           cardBack,
@@ -546,6 +597,37 @@ export class PostgresStore implements PersistenceStore {
       'UPDATE users SET username = $1, password_hash = $2, last_seen = $3 WHERE user_id = $4',
       [username, passwordHash, Date.now(), userId],
     );
+  }
+
+  async setFirebaseIdentity(
+    userId: string,
+    firebaseUid: string,
+    email: string | null,
+  ): Promise<void> {
+    const cleanUid = firebaseUid.trim();
+    const cleanEmail = email ? email.trim().toLowerCase() : null;
+    await this.runInTransaction(async (client) => {
+      const uidRes = await client.query<{ user_id: string }>(
+        'SELECT user_id FROM users WHERE firebase_uid = $1 LIMIT 1',
+        [cleanUid],
+      );
+      if (uidRes.rows[0] && uidRes.rows[0].user_id !== userId) {
+        throw new Error('FIREBASE_UID_TAKEN');
+      }
+      if (cleanEmail) {
+        const emailRes = await client.query<{ user_id: string }>(
+          'SELECT user_id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
+          [cleanEmail],
+        );
+        if (emailRes.rows[0] && emailRes.rows[0].user_id !== userId) {
+          throw new Error('EMAIL_TAKEN');
+        }
+      }
+      await client.query(
+        'UPDATE users SET firebase_uid = $1, email = $2, last_seen = $3 WHERE user_id = $4',
+        [cleanUid, cleanEmail, Date.now(), userId],
+      );
+    });
   }
 
   async deleteUser(userId: string): Promise<boolean> {

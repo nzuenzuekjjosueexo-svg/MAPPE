@@ -25,6 +25,10 @@ export interface StoredUser {
   username: string | null;
   /** Hash bcrypt ; ne jamais exposer aux clients. */
   passwordHash: string | null;
+  /** Identifiant Firebase Auth (Google ou E-mail). */
+  firebaseUid?: string | null;
+  /** Adresse e-mail normalisée liée au compte. */
+  email?: string | null;
   createdAt: number;
   lastSeen: number;
   /** Dos de cartes choisi. Défaut `classique`. */
@@ -186,6 +190,8 @@ export interface PersistenceStore {
   getUserByToken(deviceToken: string): Promise<StoredUser | null>;
   getUserById(userId: string): Promise<StoredUser | null>;
   getUserByUsername(username: string): Promise<StoredUser | null>;
+  getUserByFirebaseUid(firebaseUid: string): Promise<StoredUser | null>;
+  getUserByEmail(email: string): Promise<StoredUser | null>;
 
   createGuestUser(input: {
     userId: string;
@@ -197,6 +203,7 @@ export interface PersistenceStore {
   setDisplayName(userId: string, displayName: string): Promise<void>;
   touchUser(userId: string, lastSeen?: number): Promise<void>;
   setCredentials(userId: string, username: string, passwordHash: string): Promise<void>;
+  setFirebaseIdentity(userId: string, firebaseUid: string, email: string | null): Promise<void>;
 
   // [MODIF] Suppression complète du compte et de ses données (droit RGPD).
   deleteUser(userId: string): Promise<boolean>;

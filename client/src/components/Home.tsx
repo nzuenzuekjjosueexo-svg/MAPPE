@@ -1,7 +1,9 @@
 import { FormEvent, useEffect, useState } from 'react';
-import type { RankInfo, RoomVisibility, UserStats } from '../types';
+import { createPortal } from 'react-dom';
+import type { AccountStatus, RankInfo, RoomVisibility, UserStats } from '../types';
 import { rankStyle } from '../utils/rank';
 import { sfx } from '../audio/sfx';
+import { AuthForm } from './AuthForm';
 import { RulesPanel } from './RulesPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -10,6 +12,7 @@ import {
   IconBolt,
   IconBot,
   IconGlobe,
+  IconGoogle,
   IconGrid,
   IconHelp,
   IconLock,
@@ -22,6 +25,7 @@ import {
 interface HomeProps {
   connected: boolean;
   displayName: string;
+  account: AccountStatus | null;
   stats: UserStats | null;
   level?: number;
   initialRoomCode?: string | null;
@@ -40,6 +44,10 @@ interface HomeProps {
   onOpenTables: () => void;
   onOpenTournaments: () => void;
   onOpenLeaderboard: () => void;
+  onFirebaseAuth: (idToken: string) => Promise<boolean>;
+  onClaimAccount: (username: string, password: string) => Promise<boolean>;
+  onLoginAccount: (username: string, password: string) => Promise<boolean>;
+  onLogoutAccount: () => Promise<boolean>;
   onClearError: () => void;
 }
 
@@ -49,6 +57,7 @@ type UtilityDrawer = 'none' | 'rules' | 'settings';
 export function Home({
   connected,
   displayName,
+  account,
   stats,
   level,
   initialRoomCode = null,
@@ -67,6 +76,10 @@ export function Home({
   onOpenTables,
   onOpenTournaments,
   onOpenLeaderboard,
+  onFirebaseAuth,
+  onClaimAccount,
+  onLoginAccount,
+  onLogoutAccount,
   onClearError,
 }: HomeProps) {
   const trophies = stats?.trophies ?? 0;
@@ -74,6 +87,9 @@ export function Home({
   const badge = rankStyle(rank);
   const [panel, setPanel] = useState<Panel>(() => (initialRoomCode ? 'join' : 'none'));
   const [drawer, setDrawer] = useState<UtilityDrawer>('none');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [logoutBusy, setLogoutBusy] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
   const [visibility, setVisibility] = useState<RoomVisibility>('private');
   const [roomCode, setRoomCode] = useState(() => initialRoomCode ?? '');
@@ -94,6 +110,19 @@ export function Home({
     setPanel('join');
     onConsumeInitialRoomCode?.();
   }, [initialRoomCode, onConsumeInitialRoomCode]);
+
+  useEffect(() => {
+    if (!authModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setAuthModalOpen(false);
+        onClearError();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [authModalOpen, onClearError]);
 
   const run = async (
     kind: 'quick' | 'create' | 'join' | 'bots' | 'rejoin',
@@ -431,6 +460,11 @@ export function Home({
                     <span className="text-slate-500"> · </span>
                     <span className="text-[#00D4FF] font-medium">Niveau {shownLevel}</span>
                   </p>
+                  {account?.claimed && (
+                    <p className="text-[0.7rem] text-[#8D98A8] mt-0.5 truncate">
+                      {account.email ?? (account.username ? `@${account.username}` : 'Compte connecté')}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -453,6 +487,61 @@ export function Home({
                   </div>
                   <div className="text-[0.7rem] text-[#8D98A8]">Réussite</div>
                 </div>
+              </div>
+
+              {authNotice && (
+                <div
+                  role="status"
+                  className="mt-4 px-3.5 py-2 rounded-xl text-xs bg-emerald-500/12 border border-emerald-400/35 text-emerald-200"
+                >
+                  {authNotice}
+                </div>
+              )}
+
+              <div className="mt-4 pt-3.5 border-t border-white/10">
+                {!account?.claimed ? (
+                  <button
+                    type="button"
+                    disabled={!connected}
+                    onClick={() => {
+                      setAuthNotice(null);
+                      onClearError();
+                      setAuthModalOpen(true);
+                    }}
+                    className="btn-secondary w-full min-h-[42px] px-3.5 py-2 rounded-xl text-xs border-[#00D4FF]/30 hover:border-[#00D4FF]/60"
+                  >
+                    <IconGoogle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Connexion Google / E-mail</span>
+                  </button>
+                ) : (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={!connected}
+                      onClick={() => {
+                        setAuthNotice(null);
+                        onClearError();
+                        setAuthModalOpen(true);
+                      }}
+                      className="btn-secondary flex-1 min-h-[40px] px-3 py-2 rounded-xl text-xs"
+                    >
+                      Changer de compte
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!connected || logoutBusy}
+                      onClick={async () => {
+                        setLogoutBusy(true);
+                        const ok = await onLogoutAccount();
+                        setLogoutBusy(false);
+                        if (ok) setAuthNotice('Déconnecté. Session invitée active.');
+                      }}
+                      className="btn-secondary min-h-[40px] px-3 py-2 rounded-xl text-xs text-slate-300"
+                    >
+                      {logoutBusy ? '…' : 'Déconnexion'}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -555,6 +644,63 @@ export function Home({
         onChangeTab={(tab) => setLegalTab(tab)}
         onClose={() => setLegalTab(null)}
       />
+
+      {authModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+            onClick={() => {
+              setAuthModalOpen(false);
+              onClearError();
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="home-auth-title"
+              className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#151822] border border-white/12 p-5 sm:p-6 shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 id="home-auth-title" className="text-base font-display font-bold text-slate-50">
+                    Sauvegarder ou restaurer mon compte
+                  </h2>
+                  <p className="text-xs text-[#8D98A8] mt-1">
+                    Connectez-vous avec Google ou par e-mail pour retrouver vos trophées et cosmétiques partout.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthModalOpen(false);
+                    onClearError();
+                  }}
+                  aria-label="Fermer"
+                  className="btn-secondary min-h-[34px] px-2.5 rounded-lg text-xs shrink-0"
+                >
+                  Fermer
+                </button>
+              </div>
+
+              <AuthForm
+                connected={connected}
+                isClaimed={account?.claimed ?? false}
+                serverError={error}
+                onClearServerError={onClearError}
+                onFirebaseIdToken={onFirebaseAuth}
+                onClaimLegacy={onClaimAccount}
+                onLoginLegacy={onLoginAccount}
+                onSuccess={(msg) => {
+                  setAuthNotice(msg);
+                  setAuthModalOpen(false);
+                }}
+              />
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

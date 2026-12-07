@@ -271,9 +271,11 @@ export interface RoomFullEvent {
 export interface AccountStatus {
   userId: string;
   displayName: string;
-  /** True once the user has set a username/password. */
+  /** True once the user has set a username/password or linked Google/Email. */
   claimed: boolean;
   username: string | null;
+  email: string | null;
+  hasFirebase: boolean;
 }
 
 /** Aggregated lifetime stats for a user. */

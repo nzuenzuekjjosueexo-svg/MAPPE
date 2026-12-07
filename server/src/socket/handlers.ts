@@ -85,10 +85,12 @@ import {
   getStats,
   getUserIdBySocket,
   loginAccount,
+  loginOrLinkWithFirebase,
   rebindSocket,
   setDisplayName,
   unbindSocket,
 } from '../identity.js';
+import { verifyFirebaseIdToken } from '../firebaseAuth.js';
 import {
   addBotToRoom,
   clearBotTimersForRoom,
@@ -159,6 +161,10 @@ interface ClaimAccountPayload {
 interface LoginAccountPayload {
   username: string;
   password: string;
+}
+
+interface AuthFirebasePayload {
+  idToken: string;
 }
 
 interface SetDisplayNamePayload {
@@ -912,6 +918,121 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       } catch (err) {
         console.error('[compte] échec login_account :', err);
         ack?.({ ok: false, error: 'Erreur interne.' });
+      }
+    });
+
+    socket.on('auth_firebase', async (payload: AuthFirebasePayload, ack?: (res: unknown) => void) => {
+      if (
+        !checkSocketLimit(socket.id, 'auth_firebase', 10, 60_000) ||
+        !checkIpLimit(clientIp, 'auth_firebase', 20, 60_000)
+      ) {
+        ack?.({ ok: false, error: 'Trop de tentatives. Patientez une minute.' });
+        return;
+      }
+      const prevUserId = uid();
+      const idToken = typeof payload?.idToken === 'string' ? payload.idToken : '';
+
+      try {
+        const decoded = await verifyFirebaseIdToken(idToken);
+        if (!decoded) {
+          ack?.({ ok: false, error: 'Jeton de connexion invalide ou expiré. Réessayez.' });
+          return;
+        }
+
+        const result = await loginOrLinkWithFirebase(prevUserId, decoded);
+        if (!result.ok || !result.userId) {
+          ack?.({ ok: false, error: result.error ?? 'Connexion impossible.' });
+          return;
+        }
+
+        const nextUserId = result.userId;
+        if (prevUserId !== nextUserId) {
+          const prevRoom = findRoomByUserId(prevUserId);
+          if (prevRoom) {
+            const { updated, roomDeleted } = handlePlayerLeave(prevRoom.code, prevUserId);
+            socket.leave(prevRoom.code);
+            if (roomDeleted) {
+              clearBotTimersForRoom(prevRoom.code);
+            } else if (updated) {
+              emitRoomState(io, prevRoom.code);
+            }
+          }
+          socket.data.userId = nextUserId;
+          rebindSocket(socket.id, nextUserId);
+        }
+
+        invalidateCosmeticCache(prevUserId);
+        invalidateCosmeticCache(nextUserId);
+        warmCosmeticCache(result.stored);
+        console.log(
+          `[compte] firebase auth : socket ${socket.id} → user ${nextUserId.slice(0, 8)} (${decoded.email ?? decoded.uid.slice(0, 8)})`,
+        );
+
+        const profile = await buildProfile(nextUserId);
+        ack?.({
+          ok: true,
+          userId: nextUserId,
+          deviceToken: result.deviceToken,
+          displayName: result.displayName,
+          ...profile,
+        });
+
+        if (prevUserId !== nextUserId) {
+          const activeRoom = findRoomByUserId(nextUserId);
+          if (activeRoom) {
+            const reattached = reattachPlayer(activeRoom.code, nextUserId, socket.id);
+            if (reattached) {
+              socket.join(activeRoom.code);
+              socket.emit('game_state_sync', buildGameStateSync(activeRoom.code, nextUserId));
+              emitRoomState(io, activeRoom.code);
+            }
+          }
+        }
+      } catch (err) {
+        console.error('[compte] échec auth_firebase :', err);
+        ack?.({ ok: false, error: 'Impossible de finaliser la connexion pour le moment.' });
+      }
+    });
+
+    socket.on('logout_account', async (_payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'logout_account', 6, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
+      const currentUserId = uid();
+      try {
+        const activeRoom = findRoomByUserId(currentUserId);
+        if (activeRoom) {
+          const { updated, roomDeleted } = handlePlayerLeave(activeRoom.code, currentUserId);
+          socket.leave(activeRoom.code);
+          if (roomDeleted) {
+            clearBotTimersForRoom(activeRoom.code);
+          } else if (updated) {
+            emitRoomState(io, activeRoom.code);
+          }
+        }
+
+        invalidateCosmeticCache(currentUserId);
+        const fresh = await authenticate(undefined);
+        warmCosmeticCache(fresh.stored);
+        socket.data.userId = fresh.user.userId;
+        rebindSocket(socket.id, fresh.user.userId);
+        const freshProfile = await buildProfile(fresh.user.userId);
+
+        console.log(
+          `[compte] déconnexion : ${currentUserId.slice(0, 8)} → session invitée ${fresh.user.userId.slice(0, 8)}`,
+        );
+
+        ack?.({
+          ok: true,
+          userId: fresh.user.userId,
+          deviceToken: fresh.user.deviceToken,
+          displayName: fresh.user.displayName,
+          ...freshProfile,
+        });
+      } catch (err) {
+        console.error('[compte] échec logout_account :', err);
+        ack?.({ ok: false, error: 'Déconnexion impossible pour le moment.' });
       }
     });
 

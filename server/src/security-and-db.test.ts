@@ -8,6 +8,7 @@ import {
   deleteAccount,
   getAccountStatus,
   loginAccount,
+  loginOrLinkWithFirebase,
   setDisplayName,
 } from './identity.js';
 import {
@@ -154,6 +155,62 @@ test('Tournois : assainissement, plafond de liste et nettoyage à la suppression
     assert.equal(listTournaments(host.user.userId).length, 0);
   } finally {
     resetTournamentsForTest();
+    await store.close();
+  }
+});
+
+test('Identity Firebase : liaison invité, restauration et séparation entre deux comptes', async () => {
+  const store = initStore({ filename: ':memory:' });
+  try {
+    const guest = await authenticate(undefined);
+    await setDisplayName(guest.user.userId, 'Aventurier');
+    await store.incrementStats(guest.user.userId, { gamesPlayed: 5, wins: 3 });
+
+    const linked = await loginOrLinkWithFirebase(guest.user.userId, {
+      uid: 'firebase-uid-alpha',
+      email: 'Joueur@Exemple.com',
+      emailVerified: true,
+      name: 'Alice Google',
+    });
+    assert.equal(linked.ok, true);
+    assert.equal(linked.userId, guest.user.userId);
+    assert.equal(linked.account?.claimed, true);
+    assert.equal(linked.account?.hasFirebase, true);
+    assert.equal(linked.account?.email, 'joueur@exemple.com');
+
+    const statsAfterLink = await store.getStats(guest.user.userId);
+    assert.equal(statsAfterLink.gamesPlayed, 5);
+    assert.equal(statsAfterLink.wins, 3);
+
+    const byUid = await store.getUserByFirebaseUid('firebase-uid-alpha');
+    assert.equal(byUid?.userId, guest.user.userId);
+    const byEmail = await store.getUserByEmail('JOUEUR@EXEMPLE.COM');
+    assert.equal(byEmail?.userId, guest.user.userId);
+
+    const otherGuest = await authenticate(undefined);
+    const restored = await loginOrLinkWithFirebase(otherGuest.user.userId, {
+      uid: 'firebase-uid-alpha',
+      email: 'joueur@exemple.com',
+      emailVerified: true,
+      name: 'Alice Google',
+    });
+    assert.equal(restored.ok, true);
+    assert.equal(restored.userId, guest.user.userId);
+
+    const secondAccount = await loginOrLinkWithFirebase(guest.user.userId, {
+      uid: 'firebase-uid-beta',
+      email: 'autre@exemple.com',
+      emailVerified: true,
+      name: 'Bob Email',
+    });
+    assert.equal(secondAccount.ok, true);
+    assert.notEqual(secondAccount.userId, guest.user.userId);
+    assert.equal(secondAccount.displayName, 'Bob Email');
+    assert.equal(secondAccount.account?.email, 'autre@exemple.com');
+
+    const firstStillIntact = await store.getUserByFirebaseUid('firebase-uid-alpha');
+    assert.equal(firstStillIntact?.userId, guest.user.userId);
+  } finally {
     await store.close();
   }
 });

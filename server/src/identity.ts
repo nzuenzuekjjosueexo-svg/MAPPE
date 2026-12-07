@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { getStore, type StoredStats, type StoredUser } from './db/index.js';
+import type { VerifiedFirebaseToken } from './firebaseAuth.js';
 import { sanitizeDisplayText } from './utils/sanitize.js';
 
 /**
@@ -97,9 +98,11 @@ export async function getUser(userId: string): Promise<UserRecord | undefined> {
 export interface AccountStatus {
   userId: string;
   displayName: string;
-  /** Vrai dès que l'utilisateur a défini un identifiant + mot de passe. */
+  /** Vrai dès que l'utilisateur a défini un identifiant + mot de passe ou lié Google/E-mail. */
   claimed: boolean;
   username: string | null;
+  email: string | null;
+  hasFirebase: boolean;
 }
 
 /** [MODIF] Résumé léger du compte pour l'écran de profil (async). */
@@ -109,8 +112,10 @@ export async function getAccountStatus(userId: string): Promise<AccountStatus | 
   return {
     userId: stored.userId,
     displayName: stored.displayName,
-    claimed: stored.username !== null,
+    claimed: stored.username !== null || Boolean(stored.firebaseUid),
     username: stored.username,
+    email: stored.email ?? null,
+    hasFirebase: Boolean(stored.firebaseUid),
   };
 }
 
@@ -217,6 +222,117 @@ export async function loginAccount(
     stored: user,
     account: (await getAccountStatus(user.userId)) ?? undefined,
   };
+}
+
+function candidateDisplayNameFromToken(decoded: VerifiedFirebaseToken): string {
+  if (decoded.name) {
+    const cleanName = sanitizeDisplayText(decoded.name).slice(0, 20);
+    if (cleanName) return cleanName;
+  }
+  if (decoded.email) {
+    const localPart = decoded.email.split('@')[0] ?? '';
+    const cleanEmailName = sanitizeDisplayText(localPart).slice(0, 20);
+    if (cleanEmailName) return cleanEmailName;
+  }
+  return '';
+}
+
+async function finishFirebaseLogin(userId: string): Promise<LoginResult> {
+  const store = getStore();
+  await store.touchUser(userId);
+  userCache.delete(userId);
+  const fresh = await store.getUserById(userId);
+  if (!fresh) {
+    return { ok: false, error: 'Compte introuvable.' };
+  }
+  return {
+    ok: true,
+    userId: fresh.userId,
+    deviceToken: fresh.deviceToken,
+    displayName: fresh.displayName,
+    stored: fresh,
+    account: (await getAccountStatus(fresh.userId)) ?? undefined,
+  };
+}
+
+/**
+ * Connecte un joueur via un jeton Firebase (Google ou E-mail/Mot de passe).
+ * Préserve la session invitée courante si elle n'est liée à aucun autre compte Firebase.
+ */
+export async function loginOrLinkWithFirebase(
+  currentUserId: string,
+  decoded: VerifiedFirebaseToken,
+): Promise<LoginResult> {
+  const store = getStore();
+  const cleanEmail = decoded.email ? decoded.email.trim().toLowerCase() : null;
+  const candidateName = candidateDisplayNameFromToken(decoded);
+
+  const byUid = await store.getUserByFirebaseUid(decoded.uid);
+  if (byUid) {
+    if (cleanEmail && cleanEmail !== (byUid.email ?? null)) {
+      const emailOwner = await store.getUserByEmail(cleanEmail);
+      if (!emailOwner || emailOwner.userId === byUid.userId) {
+        await store.setFirebaseIdentity(byUid.userId, decoded.uid, cleanEmail);
+      }
+    }
+    if (!byUid.displayName && candidateName) {
+      await store.setDisplayName(byUid.userId, candidateName);
+    }
+    return finishFirebaseLogin(byUid.userId);
+  }
+
+  if (cleanEmail && decoded.emailVerified) {
+    const byEmail = await store.getUserByEmail(cleanEmail);
+    if (byEmail) {
+      if (byEmail.firebaseUid && byEmail.firebaseUid !== decoded.uid) {
+        return {
+          ok: false,
+          error: 'Cette adresse e-mail est déjà associée à un autre compte.',
+        };
+      }
+      await store.setFirebaseIdentity(byEmail.userId, decoded.uid, cleanEmail);
+      if (!byEmail.displayName && candidateName) {
+        await store.setDisplayName(byEmail.userId, candidateName);
+      }
+      return finishFirebaseLogin(byEmail.userId);
+    }
+  }
+
+  if (cleanEmail) {
+    const emailOwner = await store.getUserByEmail(cleanEmail);
+    if (emailOwner && emailOwner.userId !== currentUserId) {
+      return {
+        ok: false,
+        error: 'Cette adresse e-mail est déjà utilisée par un autre compte.',
+      };
+    }
+  }
+
+  const current = await store.getUserById(currentUserId);
+  if (current && !current.firebaseUid) {
+    try {
+      await store.setFirebaseIdentity(current.userId, decoded.uid, cleanEmail);
+    } catch {
+      return { ok: false, error: 'Impossible de lier ce compte pour le moment.' };
+    }
+    if (!current.displayName && candidateName) {
+      await store.setDisplayName(current.userId, candidateName);
+    }
+    return finishFirebaseLogin(current.userId);
+  }
+
+  const created = await store.createGuestUser({
+    userId: randomUUID(),
+    deviceToken: randomUUID(),
+    displayName: candidateName,
+  });
+  try {
+    await store.setFirebaseIdentity(created.userId, decoded.uid, cleanEmail);
+  } catch {
+    await store.deleteUser(created.userId);
+    return { ok: false, error: 'Impossible de créer ce compte pour le moment.' };
+  }
+  return finishFirebaseLogin(created.userId);
 }
 
 /**

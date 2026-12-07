@@ -50,6 +50,7 @@ import { haptics } from '../utils/haptics';
 import { usePrefs } from '../prefs/PrefsContext';
 import { SUIT_LABELS, getValidPlays, serializeCardForSocket } from '../utils/cards';
 import { preloadSkin } from '../utils/skins';
+import { deleteFirebaseAuthUser, signOutFirebase } from '../firebase';
 import { DEFAULT_EMOTES } from '../components/EmoteWheel';
 import type { SeatEmote } from '../components/SeatBadge';
 
@@ -2539,6 +2540,110 @@ export function useGame() {
     [applyState, emit],
   );
 
+  const authenticateWithFirebase = useCallback(
+    async (idToken: string): Promise<boolean> => {
+      const res = await emit<{
+        ok: boolean;
+        error?: string;
+        userId?: string;
+        deviceToken?: string;
+        displayName?: string;
+        account?: AccountStatus | null;
+        stats?: UserStats | null;
+        progression?: XpProgress;
+        rank?: RankInfo;
+        rankLadder?: RankTierSummary[];
+      }>('auth_firebase', { idToken });
+
+      if (!res.ok || !res.userId || !res.deviceToken) {
+        applyState((s) => ({ ...s, error: res.error ?? 'Connexion impossible.' }));
+        return false;
+      }
+
+      persistIdentity(res.deviceToken, res.userId);
+      const socket = socketRef.current;
+      if (socket) {
+        socket.auth = { token: res.deviceToken };
+      }
+      playerIdRef.current = res.userId;
+      applyState((s) => ({
+        ...s,
+        playerId: res.userId ?? s.playerId,
+        account: res.account ?? s.account,
+        stats: res.stats ?? s.stats,
+        progression: res.progression ?? s.progression,
+        rank: res.rank ?? s.rank,
+        rankLadder: res.rankLadder ?? s.rankLadder,
+        cosmetics: null,
+        error: null,
+        statusMessage: 'Compte connecté.',
+      }));
+      return true;
+    },
+    [applyState, emit],
+  );
+
+  const logoutAccount = useCallback(async (): Promise<boolean> => {
+    await signOutFirebase();
+    const res = await emit<{
+      ok: boolean;
+      error?: string;
+      userId?: string;
+      deviceToken?: string;
+      displayName?: string;
+      account?: AccountStatus | null;
+      stats?: UserStats | null;
+      progression?: XpProgress;
+      rank?: RankInfo;
+      rankLadder?: RankTierSummary[];
+    }>('logout_account', {});
+
+    if (!res.ok) {
+      applyState((s) => ({
+        ...s,
+        error: res.error ?? 'Déconnexion impossible pour le moment.',
+      }));
+      return false;
+    }
+
+    clearPersistedIdentity();
+    currentTournamentIdRef.current = null;
+    roomRef.current = null;
+    roomCodeRef.current = null;
+    playerOrderRef.current = [];
+    appViewRef.current = 'home';
+    resetTable();
+    resetTrickLog();
+
+    const socket = socketRef.current;
+    if (res.userId && res.deviceToken) {
+      persistIdentity(res.deviceToken, res.userId);
+      if (socket) socket.auth = { token: res.deviceToken };
+      playerIdRef.current = res.userId;
+    } else {
+      playerIdRef.current = null;
+    }
+
+    applyState((s) => ({
+      ...resetToLobbyState(s),
+      playerId: res.userId ?? null,
+      account: res.account ?? null,
+      stats: res.stats ?? null,
+      progression: res.progression ?? s.progression,
+      rank: res.rank ?? s.rank,
+      rankLadder: res.rankLadder ?? s.rankLadder,
+      cosmetics: null,
+      currentTournament: null,
+      tournaments: [],
+      pendingMatch: null,
+      tournamentChampion: null,
+      appView: 'home',
+      error: null,
+      statusMessage: 'Déconnecté. Session invitée active.',
+    }));
+    return true;
+  }, [applyState, emit, resetTable, resetTrickLog]);
+
   // [MODIF] Suppression complète du compte et réinitialisation propre vers l'accueil.
   const deleteAccount = useCallback(async (): Promise<boolean> => {
     const res = await emit<{
@@ -2562,6 +2667,7 @@ export function useGame() {
       return false;
     }
 
+    await deleteFirebaseAuthUser();
     clearPersistedIdentity();
     currentTournamentIdRef.current = null;
     roomRef.current = null;
@@ -2942,6 +3048,8 @@ export function useGame() {
     setDisplayName,
     claimAccount,
     loginAccount,
+    authenticateWithFirebase,
+    logoutAccount,
     deleteAccount,
     listTournaments,
     openTournaments,
