@@ -3,7 +3,7 @@
  * Le trafic Socket.io et les routes de contrôle sont explicitement écartés.
  */
 
-const VERSION = 'v4';
+const VERSION = 'v5';
 const SHELL_CACHE = `lamappe-shell-${VERSION}`;
 const ASSET_CACHE = `lamappe-assets-${VERSION}`;
 const SKIN_CACHE = `lamappe-skins-${VERSION}`;
@@ -14,6 +14,7 @@ const SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
+  '/logo-emblem.png',
   '/favicon.svg',
   '/favicon-32.png',
   '/apple-touch-icon.png',

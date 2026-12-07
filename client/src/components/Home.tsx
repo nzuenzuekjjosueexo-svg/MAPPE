@@ -8,6 +8,7 @@ import { RulesPanel } from './RulesPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LegalModal, type LegalTab } from './LegalModal';
+import { BrandLogo } from './BrandLogo';
 import { shouldPromptTutorial, writeTutorialStatus } from '../utils/tutorialPrefs';
 import {
   IconBolt,
@@ -224,9 +225,7 @@ export function Home({
         {/* Barre supérieure studio */}
         <header className="flex flex-wrap items-center justify-between gap-3 mb-5 sm:mb-7">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#171922] border border-white/10 grid place-items-center shrink-0">
-              <span className="font-display font-extrabold text-lg text-[#00D4FF]">3</span>
-            </div>
+            <BrandLogo className="w-11 h-11 rounded-xl shrink-0" />
             <div className="min-w-0">
               <h1 className="text-xl sm:text-2xl font-display font-extrabold tracking-tight text-slate-50 truncate">
                 La Mappe

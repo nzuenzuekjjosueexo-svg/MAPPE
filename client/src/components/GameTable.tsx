@@ -37,6 +37,7 @@ import { RulesPanel } from './RulesPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { DEFAULT_EMOTES, EmoteWheel } from './EmoteWheel';
 import { XpBar } from './XpBar';
+import { BrandLogo } from './BrandLogo';
 import {
   IconBolt,
   IconCards,
@@ -388,6 +389,7 @@ export function GameTable({
       {/* ── En-tête ──────────────────────────────────────────────────────── */}
       <header className="game-hud">
         <div className="flex items-center gap-2 min-w-0">
+          <BrandLogo className="w-7 h-7 rounded-lg shrink-0" />
           <span className="font-display font-bold text-[#f8fafc] tracking-tight text-base sm:text-xl whitespace-nowrap">
             La Mappe
           </span>
