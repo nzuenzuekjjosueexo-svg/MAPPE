@@ -53,17 +53,39 @@ export interface AuthResult {
 /**
  * [MODIF] Résout un utilisateur à partir de son jeton d'appareil ou crée un compte invité (async).
  */
-export async function authenticate(deviceToken: string | undefined): Promise<AuthResult> {
+export async function authenticate(
+  deviceToken: string | undefined,
+  fallbackToken?: string,
+): Promise<AuthResult> {
   const store = getStore();
   const cleanToken = typeof deviceToken === 'string' ? deviceToken.trim() : '';
+  const cleanFallback = typeof fallbackToken === 'string' ? fallbackToken.trim() : '';
 
   if (cleanToken && cleanToken.length <= 128) {
     const existing = await store.getUserByToken(cleanToken);
     if (existing) {
+      const isUnclaimed = !existing.username && !existing.firebaseUid;
+      if (isUnclaimed && cleanFallback && cleanFallback !== cleanToken && cleanFallback.length <= 128) {
+        const fallbackUser = await store.getUserByToken(cleanFallback);
+        if (fallbackUser && (fallbackUser.username || fallbackUser.firebaseUid)) {
+          await store.touchUser(fallbackUser.userId);
+          const updated = { ...fallbackUser, lastSeen: Date.now() };
+          return { user: cache(toRecord(updated)), stored: updated, isNew: false };
+        }
+      }
       await store.touchUser(existing.userId);
       const updated = { ...existing, lastSeen: Date.now() };
       const record = cache(toRecord(updated));
       return { user: record, stored: updated, isNew: false };
+    }
+  }
+
+  if (cleanFallback && cleanFallback.length <= 128) {
+    const fallbackUser = await store.getUserByToken(cleanFallback);
+    if (fallbackUser) {
+      await store.touchUser(fallbackUser.userId);
+      const updated = { ...fallbackUser, lastSeen: Date.now() };
+      return { user: cache(toRecord(updated)), stored: updated, isNew: false };
     }
   }
 

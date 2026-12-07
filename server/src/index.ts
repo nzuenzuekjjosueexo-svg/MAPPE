@@ -17,6 +17,11 @@ import {
   isAllowedOrigin,
   SlidingRateLimiter,
 } from './security/guard.js';
+import {
+  buildClearSessionCookieHeader,
+  buildSessionCookieHeader,
+  isValidSessionToken,
+} from './security/sessionCookie.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -118,6 +123,38 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'la-mappe', time: Date.now() });
 });
 
+function cookieSecurityFlags(req: express.Request): { secure: boolean; crossSite: boolean } {
+  const secure = Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
+  const crossSite = req.headers['sec-fetch-site'] === 'cross-site';
+  return { secure, crossSite };
+}
+
+app.post('/api/session', express.json({ limit: '16kb' }), async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const rawToken = typeof req.body?.deviceToken === 'string' ? req.body.deviceToken.trim() : '';
+  if (!isValidSessionToken(rawToken)) {
+    res.status(400).json({ ok: false });
+    return;
+  }
+  try {
+    const user = await getStore().getUserByToken(rawToken);
+    if (!user) {
+      res.status(401).json({ ok: false });
+      return;
+    }
+    res.setHeader('Set-Cookie', buildSessionCookieHeader(user.deviceToken, cookieSecurityFlags(req)));
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ ok: false });
+  }
+});
+
+app.post('/api/session/clear', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Set-Cookie', buildClearSessionCookieHeader(cookieSecurityFlags(req)));
+  res.json({ ok: true });
+});
+
 if (existsSync(CLIENT_DIST)) {
   // [MODIF] Mise en cache optimisée : 1 an immuable sur les bundles hachés, 7 jours sur les skins/icônes.
   app.use(
@@ -131,11 +168,10 @@ if (existsSync(CLIENT_DIST)) {
           res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
         } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        } else if (
-          filePath.includes(`${path.sep}skins${path.sep}`) ||
-          /\.(png|svg|ico)$/i.test(filePath)
-        ) {
+        } else if (filePath.includes(`${path.sep}skins${path.sep}`)) {
           res.setHeader('Cache-Control', 'public, max-age=604800');
+        } else if (/\.(png|svg|ico)$/i.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
         } else if (filePath.endsWith(`${path.sep}index.html`)) {
           res.setHeader('Cache-Control', 'no-cache');
         }
@@ -166,6 +202,7 @@ const io = new Server(httpServer, {
       callback(null, isAllowedOrigin(origin));
     },
     methods: ['GET', 'POST'],
+    credentials: true,
   },
   allowRequest: (req, callback) => {
     const clientIp = extractClientIpFromHeaders(req.headers, req.socket.remoteAddress);

@@ -50,7 +50,20 @@ import { haptics } from '../utils/haptics';
 import { usePrefs } from '../prefs/PrefsContext';
 import { SUIT_LABELS, getValidPlays, serializeCardForSocket } from '../utils/cards';
 import { preloadSkin } from '../utils/skins';
-import { deleteFirebaseAuthUser, signOutFirebase } from '../firebase';
+import {
+  deleteFirebaseAuthUser,
+  getPendingRedirectToken,
+  signOutFirebase,
+  subscribeFirebaseUser,
+} from '../firebase';
+import {
+  clearIdentityLocally,
+  clearSessionCookie,
+  loadPersistedDeviceToken,
+  persistIdentityLocally,
+  readLocalDeviceToken,
+  syncSessionCookie,
+} from '../utils/identityStorage';
 import { DEFAULT_EMOTES } from '../components/EmoteWheel';
 import type { SeatEmote } from '../components/SeatBadge';
 
@@ -62,42 +75,8 @@ const SERVER_URL =
   import.meta.env.VITE_SERVER_URL ??
   (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
 
-/** localStorage keys for the persistent guest identity (Phase 0). */
-const DEVICE_TOKEN_KEY = 'lamappe_device_token';
-const USER_ID_KEY = 'lamappe_user_id';
-
 /** Un ack qui n'arrive jamais bloquerait un bouton « à vie » (audit §5.22). */
 const EMIT_TIMEOUT_MS = 8_000;
-
-function readDeviceToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.localStorage.getItem(DEVICE_TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function persistIdentity(deviceToken: string, userId: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(DEVICE_TOKEN_KEY, deviceToken);
-    window.localStorage.setItem(USER_ID_KEY, userId);
-  } catch {
-    /* storage unavailable (private mode) — identity lasts only this session */
-  }
-}
-
-// [MODIF] Effacement complet des identifiants stockés localement lors de la suppression du compte.
-function clearPersistedIdentity(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.removeItem(DEVICE_TOKEN_KEY);
-    window.localStorage.removeItem(USER_ID_KEY);
-  } catch {
-    /* stockage indisponible */
-  }
-}
 
 function nowMs(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -988,6 +967,8 @@ export function useGame() {
   const lastDealAtRef = useRef<number>(0);
   const emoteSeqRef = useRef<number>(0);
   const timeoutsRef = useRef<number[]>([]);
+  const loggingOutRef = useRef<boolean>(false);
+  const silentFirebaseAttemptedRef = useRef<string | null>(null);
 
   // ── Préférences (rythme, sons, vibration) lues via des refs dans le moteur ──
   const { prefs, reducedMotion, paceMult } = usePrefs();
@@ -1303,14 +1284,20 @@ export function useGame() {
   // ═════════════════════════════════════════════════════════════════════════
 
   useEffect(() => {
-    const socket = io(SERVER_URL, {
-      transports: ['websocket', 'polling'],
-      // Guest-token handshake: send our stored device token (if any) so the
-      // server resolves the same userId across reloads/reconnects.
-      auth: { token: readDeviceToken() ?? undefined },
-    });
-    socketRef.current = socket;
-    let wasDisconnected = false;
+    let cancelled = false;
+    let activeSocket: Socket | null = null;
+
+    const connectWithToken = (initialToken: string | null) => {
+      if (cancelled) return;
+      const socket = io(SERVER_URL, {
+        transports: ['websocket', 'polling'],
+        withCredentials: true,
+        // Handshake : jeton local (localStorage/IndexedDB) + cookie HttpOnly éventuel.
+        auth: { token: initialToken ?? undefined },
+      });
+      activeSocket = socket;
+      socketRef.current = socket;
+      let wasDisconnected = false;
 
     socket.on('connect', () => {
       if (wasDisconnected) {
@@ -1364,7 +1351,8 @@ export function useGame() {
     });
 
     socket.on('authenticated', (payload: AuthenticatedEvent) => {
-      persistIdentity(payload.deviceToken, payload.userId);
+      persistIdentityLocally(payload.deviceToken, payload.userId);
+      void syncSessionCookie(SERVER_URL, payload.deviceToken);
       // Keep the socket's auth token in sync for transparent reconnects.
       socket.auth = { token: payload.deviceToken };
       playerIdRef.current = payload.userId;
@@ -1955,12 +1943,26 @@ export function useGame() {
       applyState((s) => ({ ...s, tournamentChampion: payload }));
     });
 
+    };
+
+    const syncToken = readLocalDeviceToken();
+    if (syncToken) {
+      connectWithToken(syncToken);
+    } else {
+      void loadPersistedDeviceToken().then((recoveredToken) => {
+        if (!cancelled) connectWithToken(recoveredToken);
+      });
+    }
+
     return () => {
+      cancelled = true;
       // StrictMode double-monte cet effet en dev : on détache TOUT avant de
       // couper, sinon deux sockets alimenteraient la même file (audit §5.11).
-      socket.removeAllListeners();
-      socket.disconnect();
-      if (socketRef.current === socket) socketRef.current = null;
+      if (activeSocket) {
+        activeSocket.removeAllListeners();
+        activeSocket.disconnect();
+        if (socketRef.current === activeSocket) socketRef.current = null;
+      }
     };
   }, [
     applyDisplay,
@@ -2518,7 +2520,8 @@ export function useGame() {
 
       // Le serveur réattache déjà le socket en direct (rebindSocket + game_state_sync) :
       // on met à jour `socket.auth` pour d'éventuelles reconnexions futures sans couper le lien actif.
-      persistIdentity(res.deviceToken, res.userId);
+      persistIdentityLocally(res.deviceToken, res.userId);
+      void syncSessionCookie(SERVER_URL, res.deviceToken);
       const socket = socketRef.current;
       if (socket) {
         socket.auth = { token: res.deviceToken };
@@ -2541,7 +2544,7 @@ export function useGame() {
   );
 
   const authenticateWithFirebase = useCallback(
-    async (idToken: string): Promise<boolean> => {
+    async (idToken: string, silent = false): Promise<boolean> => {
       const res = await emit<{
         ok: boolean;
         error?: string;
@@ -2556,11 +2559,14 @@ export function useGame() {
       }>('auth_firebase', { idToken });
 
       if (!res.ok || !res.userId || !res.deviceToken) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Connexion impossible.' }));
+        if (!silent) {
+          applyState((s) => ({ ...s, error: res.error ?? 'Connexion impossible.' }));
+        }
         return false;
       }
 
-      persistIdentity(res.deviceToken, res.userId);
+      persistIdentityLocally(res.deviceToken, res.userId);
+      void syncSessionCookie(SERVER_URL, res.deviceToken);
       const socket = socketRef.current;
       if (socket) {
         socket.auth = { token: res.deviceToken };
@@ -2576,7 +2582,7 @@ export function useGame() {
         rankLadder: res.rankLadder ?? s.rankLadder,
         cosmetics: null,
         error: null,
-        statusMessage: 'Compte connecté.',
+        statusMessage: silent ? s.statusMessage : 'Compte connecté.',
       }));
       return true;
     },
@@ -2584,127 +2590,185 @@ export function useGame() {
   );
 
   const logoutAccount = useCallback(async (): Promise<boolean> => {
-    await signOutFirebase();
-    const res = await emit<{
-      ok: boolean;
-      error?: string;
-      userId?: string;
-      deviceToken?: string;
-      displayName?: string;
-      account?: AccountStatus | null;
-      stats?: UserStats | null;
-      progression?: XpProgress;
-      rank?: RankInfo;
-      rankLadder?: RankTierSummary[];
-    }>('logout_account', {});
+    loggingOutRef.current = true;
+    silentFirebaseAttemptedRef.current = null;
+    try {
+      await signOutFirebase();
+      const res = await emit<{
+        ok: boolean;
+        error?: string;
+        userId?: string;
+        deviceToken?: string;
+        displayName?: string;
+        account?: AccountStatus | null;
+        stats?: UserStats | null;
+        progression?: XpProgress;
+        rank?: RankInfo;
+        rankLadder?: RankTierSummary[];
+      }>('logout_account', {});
 
-    if (!res.ok) {
+      if (!res.ok) {
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? 'Déconnexion impossible pour le moment.',
+        }));
+        return false;
+      }
+
+      clearIdentityLocally();
+      await clearSessionCookie(SERVER_URL);
+      currentTournamentIdRef.current = null;
+      roomRef.current = null;
+      roomCodeRef.current = null;
+      playerOrderRef.current = [];
+      appViewRef.current = 'home';
+      resetTable();
+      resetTrickLog();
+
+      const socket = socketRef.current;
+      if (res.userId && res.deviceToken) {
+        persistIdentityLocally(res.deviceToken, res.userId);
+        void syncSessionCookie(SERVER_URL, res.deviceToken);
+        if (socket) socket.auth = { token: res.deviceToken };
+        playerIdRef.current = res.userId;
+      } else {
+        playerIdRef.current = null;
+      }
+
       applyState((s) => ({
-        ...s,
-        error: res.error ?? 'Déconnexion impossible pour le moment.',
+        ...resetToLobbyState(s),
+        playerId: res.userId ?? null,
+        account: res.account ?? null,
+        stats: res.stats ?? null,
+        progression: res.progression ?? s.progression,
+        rank: res.rank ?? s.rank,
+        rankLadder: res.rankLadder ?? s.rankLadder,
+        cosmetics: null,
+        currentTournament: null,
+        tournaments: [],
+        pendingMatch: null,
+        tournamentChampion: null,
+        appView: 'home',
+        error: null,
+        statusMessage: 'Déconnecté. Session invitée active.',
       }));
-      return false;
+      return true;
+    } finally {
+      loggingOutRef.current = false;
     }
-
-    clearPersistedIdentity();
-    currentTournamentIdRef.current = null;
-    roomRef.current = null;
-    roomCodeRef.current = null;
-    playerOrderRef.current = [];
-    appViewRef.current = 'home';
-    resetTable();
-    resetTrickLog();
-
-    const socket = socketRef.current;
-    if (res.userId && res.deviceToken) {
-      persistIdentity(res.deviceToken, res.userId);
-      if (socket) socket.auth = { token: res.deviceToken };
-      playerIdRef.current = res.userId;
-    } else {
-      playerIdRef.current = null;
-    }
-
-    applyState((s) => ({
-      ...resetToLobbyState(s),
-      playerId: res.userId ?? null,
-      account: res.account ?? null,
-      stats: res.stats ?? null,
-      progression: res.progression ?? s.progression,
-      rank: res.rank ?? s.rank,
-      rankLadder: res.rankLadder ?? s.rankLadder,
-      cosmetics: null,
-      currentTournament: null,
-      tournaments: [],
-      pendingMatch: null,
-      tournamentChampion: null,
-      appView: 'home',
-      error: null,
-      statusMessage: 'Déconnecté. Session invitée active.',
-    }));
-    return true;
   }, [applyState, emit, resetTable, resetTrickLog]);
 
   // [MODIF] Suppression complète du compte et réinitialisation propre vers l'accueil.
   const deleteAccount = useCallback(async (): Promise<boolean> => {
-    const res = await emit<{
-      ok: boolean;
-      error?: string;
-      userId?: string;
-      deviceToken?: string;
-      displayName?: string;
-      account?: AccountStatus | null;
-      stats?: UserStats | null;
-      progression?: XpProgress;
-      rank?: RankInfo;
-      rankLadder?: RankTierSummary[];
-    }>('delete_account', {});
+    loggingOutRef.current = true;
+    silentFirebaseAttemptedRef.current = null;
+    try {
+      const res = await emit<{
+        ok: boolean;
+        error?: string;
+        userId?: string;
+        deviceToken?: string;
+        displayName?: string;
+        account?: AccountStatus | null;
+        stats?: UserStats | null;
+        progression?: XpProgress;
+        rank?: RankInfo;
+        rankLadder?: RankTierSummary[];
+      }>('delete_account', {});
 
-    if (!res.ok) {
+      if (!res.ok) {
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? 'Impossible de supprimer le compte pour le moment.',
+        }));
+        return false;
+      }
+
+      await deleteFirebaseAuthUser();
+      clearIdentityLocally();
+      await clearSessionCookie(SERVER_URL);
+      currentTournamentIdRef.current = null;
+      roomRef.current = null;
+      roomCodeRef.current = null;
+      playerOrderRef.current = [];
+      appViewRef.current = 'home';
+      resetTable();
+      resetTrickLog();
+
+      const socket = socketRef.current;
+      if (res.userId && res.deviceToken) {
+        persistIdentityLocally(res.deviceToken, res.userId);
+        void syncSessionCookie(SERVER_URL, res.deviceToken);
+        if (socket) socket.auth = { token: res.deviceToken };
+        playerIdRef.current = res.userId;
+      } else {
+        playerIdRef.current = null;
+      }
+
       applyState((s) => ({
-        ...s,
-        error: res.error ?? 'Impossible de supprimer le compte pour le moment.',
+        ...resetToLobbyState(s),
+        playerId: res.userId ?? null,
+        account: res.account ?? null,
+        stats: res.stats ?? null,
+        progression: res.progression ?? s.progression,
+        rank: res.rank ?? s.rank,
+        rankLadder: res.rankLadder ?? s.rankLadder,
+        cosmetics: null,
+        currentTournament: null,
+        tournaments: [],
+        pendingMatch: null,
+        tournamentChampion: null,
+        appView: 'home',
+        error: null,
+        statusMessage: 'Votre compte et vos données ont été supprimés.',
       }));
-      return false;
+      return true;
+    } finally {
+      loggingOutRef.current = false;
     }
-
-    await deleteFirebaseAuthUser();
-    clearPersistedIdentity();
-    currentTournamentIdRef.current = null;
-    roomRef.current = null;
-    roomCodeRef.current = null;
-    playerOrderRef.current = [];
-    appViewRef.current = 'home';
-    resetTable();
-    resetTrickLog();
-
-    const socket = socketRef.current;
-    if (res.userId && res.deviceToken) {
-      persistIdentity(res.deviceToken, res.userId);
-      if (socket) socket.auth = { token: res.deviceToken };
-      playerIdRef.current = res.userId;
-    } else {
-      playerIdRef.current = null;
-    }
-
-    applyState((s) => ({
-      ...resetToLobbyState(s),
-      playerId: res.userId ?? null,
-      account: res.account ?? null,
-      stats: res.stats ?? null,
-      progression: res.progression ?? s.progression,
-      rank: res.rank ?? s.rank,
-      rankLadder: res.rankLadder ?? s.rankLadder,
-      cosmetics: null,
-      currentTournament: null,
-      tournaments: [],
-      pendingMatch: null,
-      tournamentChampion: null,
-      appView: 'home',
-      error: null,
-      statusMessage: 'Votre compte et vos données ont été supprimés.',
-    }));
-    return true;
   }, [applyState, emit, resetTable, resetTrickLog]);
+
+  // Restauration silencieuse du compte Firebase (Google / E-mail) au relancement :
+  // si le navigateur ou l'application installée a effacé/isolé localStorage mais
+  // que Firebase Auth conserve la session locale, on réassocie sans pop-up.
+  useEffect(() => {
+    if (!state.connected || !state.account || state.account.claimed) return;
+
+    let cancelled = false;
+    void getPendingRedirectToken().then((redirectToken) => {
+      if (!cancelled && redirectToken && !stateRef.current.account?.claimed && !loggingOutRef.current) {
+        void authenticateWithFirebase(redirectToken, true);
+      }
+    });
+
+    const unsubscribe = subscribeFirebaseUser((user) => {
+      if (cancelled || !user) return;
+      if (loggingOutRef.current || stateRef.current.account?.claimed) return;
+      if (silentFirebaseAttemptedRef.current === user.uid) return;
+      silentFirebaseAttemptedRef.current = user.uid;
+
+      void (async () => {
+        try {
+          const token = await user.getIdToken();
+          if (cancelled || loggingOutRef.current || stateRef.current.account?.claimed) return;
+          const ok = await authenticateWithFirebase(token, true);
+          if (!ok && !cancelled && !loggingOutRef.current && !stateRef.current.account?.claimed) {
+            const refreshed = await user.getIdToken(true);
+            if (!cancelled && !loggingOutRef.current && !stateRef.current.account?.claimed) {
+              await authenticateWithFirebase(refreshed, true);
+            }
+          }
+        } catch {
+          /* Mode silencieux : l'utilisateur reste connecté en invité en cas d'échec réseau */
+        }
+      })();
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [state.connected, state.account, authenticateWithFirebase]);
 
   const replayGame = useCallback(async () => {
     const roomCode = roomCodeRef.current;

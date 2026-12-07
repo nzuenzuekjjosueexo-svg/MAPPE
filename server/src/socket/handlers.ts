@@ -113,6 +113,7 @@ import {
   IpBlocklist,
   SlidingRateLimiter,
 } from '../security/guard.js';
+import { parseSessionCookie } from '../security/sessionCookie.js';
 
 interface JoinRoomPayload {
   roomCode: string;
@@ -656,7 +657,8 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         typeof socket.handshake.auth?.token === 'string'
           ? socket.handshake.auth.token
           : undefined;
-      const { user, stored, isNew } = await authenticate(handshakeToken);
+      const cookieToken = parseSessionCookie(socket.handshake.headers.cookie);
+      const { user, stored, isNew } = await authenticate(handshakeToken, cookieToken);
       warmCosmeticCache(stored);
       socket.data.userId = user.userId;
       socket.data.authUser = user;

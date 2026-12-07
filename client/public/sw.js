@@ -3,7 +3,7 @@
  * Le trafic Socket.io et les routes de contrôle sont explicitement écartés.
  */
 
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL_CACHE = `lamappe-shell-${VERSION}`;
 const ASSET_CACHE = `lamappe-assets-${VERSION}`;
 const SKIN_CACHE = `lamappe-skins-${VERSION}`;
@@ -15,13 +15,13 @@ const SHELL = [
   '/index.html',
   '/manifest.webmanifest',
   '/logo-emblem.png',
-  '/favicon.svg',
-  '/favicon-32.png',
-  '/apple-touch-icon.png',
-  '/icon-192.png',
-  '/icon-512.png',
-  '/icon-maskable-192.png',
-  '/icon-maskable-512.png',
+  '/favicon.svg?v=20261207',
+  '/favicon-32.png?v=20261207',
+  '/apple-touch-icon.png?v=20261207',
+  '/icon-192.png?v=20261207',
+  '/icon-512.png?v=20261207',
+  '/icon-maskable-192.png?v=20261207',
+  '/icon-maskable-512.png?v=20261207',
 ];
 
 self.addEventListener('install', (event) => {
@@ -79,6 +79,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
 
   if (url.pathname.startsWith('/socket.io/')) return;
+  if (url.pathname.startsWith('/api/')) return;
   if (url.pathname === '/health' || url.pathname.startsWith('/_trap/')) return;
 
   if (url.origin !== self.location.origin) return;

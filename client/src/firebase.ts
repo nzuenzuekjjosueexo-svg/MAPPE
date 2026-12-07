@@ -1,19 +1,29 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   createUserWithEmailAndPassword,
   deleteUser,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  onAuthStateChanged,
   sendPasswordResetEmail,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  type User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const firebaseAuth = getAuth(app);
 firebaseAuth.languageCode = 'fr';
+
+const persistenceReady: Promise<void> = setPersistence(firebaseAuth, indexedDBLocalPersistence)
+  .catch(() => setPersistence(firebaseAuth, browserLocalPersistence))
+  .catch(() => undefined);
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -58,6 +68,7 @@ export function formatFirebaseAuthError(err: unknown): string {
 
 export async function signInWithGoogle(): Promise<string> {
   try {
+    await persistenceReady;
     const credential = await signInWithPopup(firebaseAuth, googleProvider);
     return await credential.user.getIdToken();
   } catch (err) {
@@ -67,6 +78,7 @@ export async function signInWithGoogle(): Promise<string> {
 
 export async function signInWithEmail(email: string, password: string): Promise<string> {
   try {
+    await persistenceReady;
     const credential = await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
     return await credential.user.getIdToken();
   } catch (err) {
@@ -76,6 +88,7 @@ export async function signInWithEmail(email: string, password: string): Promise<
 
 export async function registerWithEmail(email: string, password: string): Promise<string> {
   try {
+    await persistenceReady;
     const credential = await createUserWithEmailAndPassword(firebaseAuth, email.trim(), password);
     return await credential.user.getIdToken();
   } catch (err) {
@@ -85,14 +98,59 @@ export async function registerWithEmail(email: string, password: string): Promis
 
 export async function resetPasswordByEmail(email: string): Promise<void> {
   try {
+    await persistenceReady;
     await sendPasswordResetEmail(firebaseAuth, email.trim());
   } catch (err) {
     throw new Error(formatFirebaseAuthError(err));
   }
 }
 
+export async function getPendingRedirectToken(): Promise<string | null> {
+  try {
+    await persistenceReady;
+    const result = await getRedirectResult(firebaseAuth);
+    if (!result?.user) return null;
+    return await result.user.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
+export async function getCurrentFirebaseIdToken(forceRefresh = false): Promise<string | null> {
+  try {
+    await persistenceReady;
+    if (typeof firebaseAuth.authStateReady === 'function') {
+      await firebaseAuth.authStateReady();
+    }
+    const user = firebaseAuth.currentUser;
+    if (!user) return null;
+    return await user.getIdToken(forceRefresh);
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeFirebaseUser(listener: (user: User | null) => void): () => void {
+  let active = true;
+  let unsubscribe: (() => void) | null = null;
+
+  void persistenceReady.then(() => {
+    if (!active) return;
+    unsubscribe = onAuthStateChanged(firebaseAuth, listener);
+  });
+
+  return () => {
+    active = false;
+    if (unsubscribe) {
+      unsubscribe();
+      unsubscribe = null;
+    }
+  };
+}
+
 export async function signOutFirebase(): Promise<void> {
   try {
+    await persistenceReady;
     await signOut(firebaseAuth);
   } catch {
     /* Ignorer si déjà déconnecté */
@@ -100,6 +158,7 @@ export async function signOutFirebase(): Promise<void> {
 }
 
 export async function deleteFirebaseAuthUser(): Promise<void> {
+  await persistenceReady;
   const user = firebaseAuth.currentUser;
   if (!user) return;
   try {
