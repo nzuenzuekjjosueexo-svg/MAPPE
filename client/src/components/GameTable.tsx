@@ -90,6 +90,20 @@ export interface GameTableProps {
   disconnectedAt?: number | null;
   /** Durée de la fenêtre de grâce, en ms. */
   graceMs?: number;
+  /** Mode match tutoriel guidé (facultatif). */
+  tutorial?: TutorialTableConfig;
+}
+
+export interface TutorialTableConfig {
+  stepLabel: string;
+  title: string;
+  body: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  onInvalidCard?: (card: CardType) => void;
+  completed?: boolean;
+  onStartVsBots?: () => void;
+  canStartVsBots?: boolean;
 }
 
 type PanelId = 'none' | 'log' | 'rules' | 'settings';
@@ -135,6 +149,7 @@ export function GameTable({
   connected = true,
   disconnectedAt = null,
   graceMs = 40_000,
+  tutorial,
 }: GameTableProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelId>('none');
@@ -346,12 +361,12 @@ export function GameTable({
   );
 
   const handleQuitClick = useCallback(() => {
-    if (room.gamePhase === 'playing' && !display.gameOver) {
+    if (!tutorial && room.gamePhase === 'playing' && !display.gameOver) {
       setConfirmLeave(true);
       return;
     }
     onLeave();
-  }, [room.gamePhase, display.gameOver, onLeave]);
+  }, [tutorial, room.gamePhase, display.gameOver, onLeave]);
 
   return (
     // Le contexte descend le skin jusqu'à chaque `Card`, qui résout elle-même
@@ -360,6 +375,7 @@ export function GameTable({
     <div
       ref={gameRootRef}
       className="game-root"
+      data-tutorial={tutorial ? 'true' : undefined}
       data-table-theme={room.tableTheme}
       data-card-back={room.players[playerId]?.cardBack || undefined}
       data-game-over={hasGameOver ? 'true' : undefined}
@@ -414,12 +430,43 @@ export function GameTable({
           <button
             type="button"
             onClick={handleQuitClick}
-            className="min-h-[38px] px-3 rounded-xl text-xs font-medium bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
+            className="min-h-[38px] px-3 rounded-xl text-xs font-medium bg-[#171922] border border-white/10 text-[#9aa4b2] whitespace-nowrap shrink-0 transition hover:bg-[#1e212c] hover:text-white"
           >
-            Quitter
+            {tutorial ? (
+              <>
+                <span className="sm:hidden">Quitter</span>
+                <span className="hidden sm:inline">Quitter le tutoriel</span>
+              </>
+            ) : (
+              'Quitter'
+            )}
           </button>
         </div>
       </header>
+
+      {tutorial && !display.gameOver && (
+        <section className="tutorial-coach-slot" aria-live="polite" aria-label="Guide du tutoriel">
+          <div className="w-full max-w-2xl rounded-xl bg-[#121926] border border-[#00D4FF]/35 px-3.5 py-2.5 sm:px-4 sm:py-3 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="text-[0.7rem] font-medium text-[#00D4FF]">
+                {tutorial.stepLabel} · {tutorial.title}
+              </div>
+              <p className="mt-0.5 text-xs sm:text-sm text-slate-100 leading-snug">
+                {tutorial.body}
+              </p>
+            </div>
+            {tutorial.actionLabel && tutorial.onAction && (
+              <button
+                type="button"
+                onClick={tutorial.onAction}
+                className="btn-primary min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm shrink-0 whitespace-nowrap"
+              >
+                {tutorial.actionLabel}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {error && (
         <div role="alert" className="game-alert animate-pop-in">
@@ -652,6 +699,7 @@ export function GameTable({
           selectedId={selectedId}
           onSelect={(card) => setSelectedId((id) => (id === card.id ? null : card.id))}
           onPlay={handlePlay}
+          onInvalid={tutorial?.onInvalidCard}
           disabled={!isMyTurn}
           compact={isMobile}
           hint={handHint}
@@ -682,11 +730,13 @@ export function GameTable({
         </div>
       </footer>
 
-      <EmoteWheel
-        emotes={DEFAULT_EMOTES}
-        onSend={(id) => onSendEmote?.(id)}
-        disabled={!connected || Boolean(display.gameOver)}
-      />
+      {!tutorial && (
+        <EmoteWheel
+          emotes={DEFAULT_EMOTES}
+          onSend={(id) => onSendEmote?.(id)}
+          disabled={!connected || Boolean(display.gameOver)}
+        />
+      )}
 
       {/* ── Panneaux ─────────────────────────────────────────────────────── */}
       <TrickLogPanel
@@ -775,191 +825,245 @@ export function GameTable({
       {display.gameOver && (
         <div className="game-over-overlay animate-fade-in">
           <div className="studio-card rounded-2xl p-6 sm:p-7 max-w-sm w-full max-h-[90dvh] overflow-y-auto no-scrollbar text-center animate-pop-in">
-            <div className="mx-auto mb-3 w-12 h-12 rounded-xl bg-[#1e212c] border border-white/10 flex items-center justify-center">
-              {iWon ? (
-                <IconTrophy className="w-6 h-6 text-amber-300" />
-              ) : (
-                <IconCards className="w-6 h-6 text-[#00d4ff]" />
-              )}
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#f8fafc] tracking-tight">
-              {iWon ? 'Vous gagnez !' : 'Partie terminée'}
-            </h2>
-            <p className="mt-2.5 text-sm text-[#9aa4b2]">
-              Victoire de <strong className="text-[#f8fafc]">{winnerName}</strong>
-            </p>
-            {display.gameOver.reason && (
-              <span className="inline-block mt-2.5 px-2.5 py-1 rounded-md text-xs bg-amber-500/10 border border-amber-400/30 text-amber-200">
-                {WIN_REASON_LABELS[display.gameOver.reason] ?? display.gameOver.reason}
-              </span>
-            )}
-
-            {/*
-              Rappel du coup spécial. Il vient du snapshot serveur, donc il
-              s'affiche même quand la chorégraphie a été sautée.
-            */}
-            {specialMove && (
-              <SpecialMoveRecap
-                move={specialMove}
-                authorName={specialAuthorName}
-                isSelf={Boolean(specialIsSelf)}
-              />
-            )}
-
-            {/*
-              Le bilan de trophées. Il arrive sur son propre événement serveur,
-              hors file d'animation : il est donc juste même si la chorégraphie
-              a été sautée. Absent en partie d'entraînement contre les robots,
-              qui ne comptent pas au classement — et on le dit.
-            */}
-            {trophyAward ? (
-              <div className="mt-4 studio-subcard rounded-xl px-4 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[0.7rem] uppercase tracking-wider text-white/50">
-                    Trophées
-                  </span>
-                  <span
-                    className={[
-                      'font-display text-2xl font-bold leading-none',
-                      trophyAward.delta > 0
-                        ? 'text-lime-300'
-                        : trophyAward.delta < 0
-                          ? 'text-rose-300'
-                          : 'text-white/60',
-                    ].join(' ')}
-                  >
-                    {formatTrophyDelta(trophyAward.delta)}
-                  </span>
+            {tutorial?.completed ? (
+              <>
+                <div className="mx-auto mb-3 w-12 h-12 rounded-xl bg-[#1e212c] border border-[#00D4FF]/35 flex items-center justify-center">
+                  <IconTrophy className="w-6 h-6 text-[#00D4FF]" />
                 </div>
-
-                <div className="mt-1 flex items-center justify-between gap-3 text-xs text-white/55">
-                  <span className={`font-semibold ${rankStyle(trophyAward.rank).textClass}`}>
-                    {trophyAward.rank.label}
-                  </span>
-                  <span className="tabular-nums">
-                    {trophyAward.previousTrophies} → {trophyAward.trophies}
-                  </span>
-                </div>
-
-                {/* Le détail n'apparaît que s'il y a quelque chose à expliquer. */}
-                {trophyAward.specialDelta !== 0 && (
-                  <p className="mt-1.5 text-[0.7rem] text-white/45">
-                    dont {formatTrophyDelta(trophyAward.baseDelta)} de barème et{' '}
-                    {formatTrophyDelta(trophyAward.specialDelta)} de coup spécial
-                  </p>
-                )}
-
-                {trophyAward.rankChanged && (
-                  <p
-                    className={[
-                      'mt-2 text-xs font-semibold',
-                      trophyAward.promoted ? 'text-lime-200' : 'text-rose-200',
-                    ].join(' ')}
-                  >
-                    {trophyAward.promoted
-                      ? `Nouveau rang : ${trophyAward.rank.label} !`
-                      : `Rang perdu : vous repassez ${trophyAward.rank.label}.`}
-                  </p>
-                )}
-              </div>
-            ) : (
-              hasBots && (
-                <p className="mt-4 text-xs text-white/40">
-                  Partie d’entraînement : aucun trophée en jeu.
+                <h2 className="text-2xl font-display font-bold text-[#f8fafc] tracking-tight">
+                  Vous savez jouer !
+                </h2>
+                <p className="mt-2 text-sm text-[#B4BECB] leading-relaxed">
+                  Vous venez de gagner votre premier match sur La Mappe avec un <strong className="text-slate-50">Kora</strong>.
                 </p>
-              )
-            )}
 
-            {xpAward && (
-              <div className="mt-4 studio-subcard rounded-xl border-[#00d4ff]/25 px-4 py-3 text-left">
-                <XpBar
-                  fromXp={xpAward.previousXp}
-                  toXp={xpAward.xp}
-                  fromLevel={xpAward.previousLevel}
-                  toLevel={xpAward.level}
-                  levelBounds={levelBounds}
-                />
-                {xpAward.leveledUp && (
-                  <p className="mt-2 text-xs font-semibold text-cyan-200 text-center">
-                    Niveau supérieur atteint : Niv. {xpAward.level} !
-                  </p>
-                )}
-                {xpAward.unlocked.length > 0 && (
-                  <div className="mt-2.5 pt-2.5 border-t border-white/10">
-                    <div className="text-[0.65rem] uppercase tracking-wider text-amber-200/80 font-semibold text-center mb-1.5">
-                      Débloqué
-                    </div>
-                    <div className="flex flex-wrap justify-center gap-1.5">
-                      {xpAward.unlocked.map((item) => (
-                        <span
-                          key={`${item.kind}-${item.id}`}
-                          className="px-2.5 py-1 rounded-lg text-[0.7rem] bg-amber-400/15 border border-amber-400/40 text-amber-100"
-                        >
-                          {item.label}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
+                <ul className="mt-4 studio-subcard p-3.5 text-left text-xs text-[#C8D1DD] space-y-2">
+                  <li>
+                    <strong className="text-slate-50">Suivre ou dormir :</strong> jouez la couleur demandée si vous l’avez, sinon défaussez une carte faible.
+                  </li>
+                  <li>
+                    <strong className="text-slate-50">Dernier pli &amp; Kora :</strong> gagner le 5<sup>e</sup> pli remporte la partie ; le gagner avec un 3 déclenche un Kora.
+                  </li>
+                  <li>
+                    <strong className="text-slate-50">Victoires rapides :</strong> annoncez <em>Tout déposer</em> (somme ≤ 21) avant de mener, ou gagnez d’office avec un <em>Triple 7</em>.
+                  </li>
+                </ul>
 
-            <div className="mt-6 flex flex-col gap-2.5">
-              {isTournamentMatch ? (
-                <>
-                  {nextMatchRoomCode && onJoinNextMatch && (
+                <div className="mt-5 flex flex-col gap-2.5">
+                  {tutorial.canStartVsBots && tutorial.onStartVsBots && (
                     <button
                       type="button"
-                      onClick={() => onJoinNextMatch(nextMatchRoomCode)}
-                      className="btn-primary w-full min-h-[46px] flex items-center justify-center gap-2 text-sm"
-                    >
-                      <IconBolt className="w-4 h-4" />
-                      Match suivant
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={onReturnToTournament}
-                    className={[
-                      'w-full min-h-[46px] flex items-center justify-center gap-2 text-sm',
-                      nextMatchRoomCode ? 'btn-secondary' : 'btn-primary',
-                    ].join(' ')}
-                  >
-                    <IconTrophy className="w-4 h-4" />
-                    Retour au tournoi
-                  </button>
-                </>
-              ) : (
-                <>
-                  {isHost ? (
-                    <button
-                      type="button"
-                      onClick={onReplay}
+                      onClick={tutorial.onStartVsBots}
                       className="btn-primary w-full min-h-[46px] text-sm"
                     >
-                      Rejouer
+                      Jouer contre les robots
                     </button>
-                  ) : (
-                    <p className="text-sm text-[#9aa4b2] py-2">En attente de l’hôte pour rejouer…</p>
                   )}
                   <button
                     type="button"
-                    onClick={() => setPanel('log')}
-                    className="btn-secondary w-full min-h-[44px] flex items-center justify-center gap-2 text-sm"
+                    onClick={onReplay}
+                    className="btn-secondary w-full min-h-[44px] text-sm"
                   >
-                    <IconLog className="w-4 h-4" />
-                    Revoir les plis
+                    Revoir le tutoriel
                   </button>
                   <button
                     type="button"
                     onClick={onLeave}
                     className="btn-secondary w-full min-h-[44px] text-sm"
                   >
-                    Quitter le salon
+                    Retour à l’accueil
                   </button>
-                </>
-              )}
-            </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="mx-auto mb-3 w-12 h-12 rounded-xl bg-[#1e212c] border border-white/10 flex items-center justify-center">
+                  {iWon ? (
+                    <IconTrophy className="w-6 h-6 text-amber-300" />
+                  ) : (
+                    <IconCards className="w-6 h-6 text-[#00d4ff]" />
+                  )}
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#f8fafc] tracking-tight">
+                  {iWon ? 'Vous gagnez !' : 'Partie terminée'}
+                </h2>
+                <p className="mt-2.5 text-sm text-[#9aa4b2]">
+                  Victoire de <strong className="text-[#f8fafc]">{winnerName}</strong>
+                </p>
+                {display.gameOver.reason && (
+                  <span className="inline-block mt-2.5 px-2.5 py-1 rounded-md text-xs bg-amber-500/10 border border-amber-400/30 text-amber-200">
+                    {WIN_REASON_LABELS[display.gameOver.reason] ?? display.gameOver.reason}
+                  </span>
+                )}
+
+                {/*
+                  Rappel du coup spécial. Il vient du snapshot serveur, donc il
+                  s'affiche même quand la chorégraphie a été sautée.
+                */}
+                {specialMove && (
+                  <SpecialMoveRecap
+                    move={specialMove}
+                    authorName={specialAuthorName}
+                    isSelf={Boolean(specialIsSelf)}
+                  />
+                )}
+
+                {/*
+                  Le bilan de trophées. Il arrive sur son propre événement serveur,
+                  hors file d'animation : il est donc juste même si la chorégraphie
+                  a été sautée. Absent en partie d'entraînement contre les robots,
+                  qui ne comptent pas au classement — et on le dit.
+                */}
+                {trophyAward ? (
+                  <div className="mt-4 studio-subcard rounded-xl px-4 py-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-[0.7rem] uppercase tracking-wider text-white/50">
+                        Trophées
+                      </span>
+                      <span
+                        className={[
+                          'font-display text-2xl font-bold leading-none',
+                          trophyAward.delta > 0
+                            ? 'text-lime-300'
+                            : trophyAward.delta < 0
+                              ? 'text-rose-300'
+                              : 'text-white/60',
+                        ].join(' ')}
+                      >
+                        {formatTrophyDelta(trophyAward.delta)}
+                      </span>
+                    </div>
+
+                    <div className="mt-1 flex items-center justify-between gap-3 text-xs text-white/55">
+                      <span className={`font-semibold ${rankStyle(trophyAward.rank).textClass}`}>
+                        {trophyAward.rank.label}
+                      </span>
+                      <span className="tabular-nums">
+                        {trophyAward.previousTrophies} → {trophyAward.trophies}
+                      </span>
+                    </div>
+
+                    {/* Le détail n'apparaît que s'il y a quelque chose à expliquer. */}
+                    {trophyAward.specialDelta !== 0 && (
+                      <p className="mt-1.5 text-[0.7rem] text-white/45">
+                        dont {formatTrophyDelta(trophyAward.baseDelta)} de barème et{' '}
+                        {formatTrophyDelta(trophyAward.specialDelta)} de coup spécial
+                      </p>
+                    )}
+
+                    {trophyAward.rankChanged && (
+                      <p
+                        className={[
+                          'mt-2 text-xs font-semibold',
+                          trophyAward.promoted ? 'text-lime-200' : 'text-rose-200',
+                        ].join(' ')}
+                      >
+                        {trophyAward.promoted
+                          ? `Nouveau rang : ${trophyAward.rank.label} !`
+                          : `Rang perdu : vous repassez ${trophyAward.rank.label}.`}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  hasBots && (
+                    <p className="mt-4 text-xs text-white/40">
+                      Partie d’entraînement : aucun trophée en jeu.
+                    </p>
+                  )
+                )}
+
+                {xpAward && (
+                  <div className="mt-4 studio-subcard rounded-xl border-[#00d4ff]/25 px-4 py-3 text-left">
+                    <XpBar
+                      fromXp={xpAward.previousXp}
+                      toXp={xpAward.xp}
+                      fromLevel={xpAward.previousLevel}
+                      toLevel={xpAward.level}
+                      levelBounds={levelBounds}
+                    />
+                    {xpAward.leveledUp && (
+                      <p className="mt-2 text-xs font-semibold text-cyan-200 text-center">
+                        Niveau supérieur atteint : Niv. {xpAward.level} !
+                      </p>
+                    )}
+                    {xpAward.unlocked.length > 0 && (
+                      <div className="mt-2.5 pt-2.5 border-t border-white/10">
+                        <div className="text-[0.65rem] uppercase tracking-wider text-amber-200/80 font-semibold text-center mb-1.5">
+                          Débloqué
+                        </div>
+                        <div className="flex flex-wrap justify-center gap-1.5">
+                          {xpAward.unlocked.map((item) => (
+                            <span
+                              key={`${item.kind}-${item.id}`}
+                              className="px-2.5 py-1 rounded-lg text-[0.7rem] bg-amber-400/15 border border-amber-400/40 text-amber-100"
+                            >
+                              {item.label}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="mt-6 flex flex-col gap-2.5">
+                  {isTournamentMatch ? (
+                    <>
+                      {nextMatchRoomCode && onJoinNextMatch && (
+                        <button
+                          type="button"
+                          onClick={() => onJoinNextMatch(nextMatchRoomCode)}
+                          className="btn-primary w-full min-h-[46px] flex items-center justify-center gap-2 text-sm"
+                        >
+                          <IconBolt className="w-4 h-4" />
+                          Match suivant
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={onReturnToTournament}
+                        className={[
+                          'w-full min-h-[46px] flex items-center justify-center gap-2 text-sm',
+                          nextMatchRoomCode ? 'btn-secondary' : 'btn-primary',
+                        ].join(' ')}
+                      >
+                        <IconTrophy className="w-4 h-4" />
+                        Retour au tournoi
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {isHost ? (
+                        <button
+                          type="button"
+                          onClick={onReplay}
+                          className="btn-primary w-full min-h-[46px] text-sm"
+                        >
+                          Rejouer
+                        </button>
+                      ) : (
+                        <p className="text-sm text-[#9aa4b2] py-2">En attente de l’hôte pour rejouer…</p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPanel('log')}
+                        className="btn-secondary w-full min-h-[44px] flex items-center justify-center gap-2 text-sm"
+                      >
+                        <IconLog className="w-4 h-4" />
+                        Revoir les plis
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onLeave}
+                        className="btn-secondary w-full min-h-[44px] text-sm"
+                      >
+                        Quitter le salon
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

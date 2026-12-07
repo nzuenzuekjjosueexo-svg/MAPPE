@@ -6,6 +6,7 @@ import { SidePanel } from './SidePanel';
 export interface RulesPanelProps {
   open: boolean;
   onClose: () => void;
+  onStartTutorial?: () => void;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -48,7 +49,7 @@ function WinCard({
   );
 }
 
-export function RulesPanel({ open, onClose }: RulesPanelProps) {
+export function RulesPanel({ open, onClose, onStartTutorial }: RulesPanelProps) {
   return (
     <SidePanel
       open={open}
@@ -56,10 +57,28 @@ export function RulesPanel({ open, onClose }: RulesPanelProps) {
       title="Les règles"
       subtitle="Tout tient en une page"
     >
-      <p className="mb-6 text-base font-medium leading-snug text-slate-100">
+      <p className="mb-5 text-base font-medium leading-snug text-slate-100">
         Un pli, une couleur demandée, la plus forte l’emporte. Celui qui remporte le dernier pli
         remporte la partie — sauf si quelqu’un a gagné avant.
       </p>
+
+      {onStartTutorial && (
+        <div className="mb-6 rounded-xl bg-[#121B28] border border-[#00D4FF]/30 p-3.5 flex flex-col gap-2.5">
+          <p className="text-xs text-[#C8D1DD] leading-relaxed">
+            Pas envie de tout lire ? Apprenez directement sur la table avec un match guidé en 1 minute.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onStartTutorial();
+            }}
+            className="btn-primary w-full min-h-[40px] rounded-xl text-xs"
+          >
+            Lancer le match tutoriel →
+          </button>
+        </div>
+      )}
 
       <Section title="Le paquet">
         <p>

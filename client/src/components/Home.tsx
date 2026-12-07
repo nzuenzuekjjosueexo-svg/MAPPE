@@ -8,9 +8,11 @@ import { RulesPanel } from './RulesPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LegalModal, type LegalTab } from './LegalModal';
+import { shouldPromptTutorial, writeTutorialStatus } from '../utils/tutorialPrefs';
 import {
   IconBolt,
   IconBot,
+  IconCards,
   IconGlobe,
   IconGoogle,
   IconGrid,
@@ -44,6 +46,7 @@ interface HomeProps {
   onOpenTables: () => void;
   onOpenTournaments: () => void;
   onOpenLeaderboard: () => void;
+  onStartTutorial: () => void;
   onFirebaseAuth: (idToken: string) => Promise<boolean>;
   onClaimAccount: (username: string, password: string) => Promise<boolean>;
   onLoginAccount: (username: string, password: string) => Promise<boolean>;
@@ -76,6 +79,7 @@ export function Home({
   onOpenTables,
   onOpenTournaments,
   onOpenLeaderboard,
+  onStartTutorial,
   onFirebaseAuth,
   onClaimAccount,
   onLoginAccount,
@@ -91,6 +95,11 @@ export function Home({
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
+  const [showTutorialPrompt, setShowTutorialPrompt] = useState(() =>
+    shouldPromptTutorial(stats?.gamesPlayed),
+  );
+  const [tutorialAskOpen, setTutorialAskOpen] = useState(false);
+  const [pendingStartAction, setPendingStartAction] = useState<(() => void) | null>(null);
   const [visibility, setVisibility] = useState<RoomVisibility>('private');
   const [roomCode, setRoomCode] = useState(() => initialRoomCode ?? '');
   const [busy, setBusy] = useState<null | 'quick' | 'create' | 'join' | 'bots' | 'rejoin'>(null);
@@ -124,6 +133,38 @@ export function Home({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [authModalOpen, onClearError]);
 
+  useEffect(() => {
+    if (!shouldPromptTutorial(stats?.gamesPlayed)) {
+      setShowTutorialPrompt(false);
+    }
+  }, [stats?.gamesPlayed]);
+
+  useEffect(() => {
+    if (!tutorialAskOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setTutorialAskOpen(false);
+        setPendingStartAction(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tutorialAskOpen]);
+
+  const dismissTutorialPrompt = () => {
+    writeTutorialStatus('dismissed');
+    setShowTutorialPrompt(false);
+  };
+
+  const launchTutorial = () => {
+    sfx.unlock();
+    setTutorialAskOpen(false);
+    setPendingStartAction(null);
+    setShowTutorialPrompt(false);
+    onStartTutorial();
+  };
+
   const run = async (
     kind: 'quick' | 'create' | 'join' | 'bots' | 'rejoin',
     fn: () => Promise<boolean>,
@@ -135,20 +176,29 @@ export function Home({
     setBusy(null);
   };
 
+  const runOrAskTutorial = (action: () => void) => {
+    if (shouldPromptTutorial(stats?.gamesPlayed)) {
+      setPendingStartAction(() => action);
+      setTutorialAskOpen(true);
+      return;
+    }
+    action();
+  };
+
   const handleQuick = () => {
     if (!hasName) return;
-    void run('quick', () => onQuickMatch(name));
+    runOrAskTutorial(() => void run('quick', () => onQuickMatch(name)));
   };
 
   const handlePlayVsBots = () => {
     if (!hasName) return;
-    void run('bots', () => onPlayVsBots(name, botCount));
+    runOrAskTutorial(() => void run('bots', () => onPlayVsBots(name, botCount)));
   };
 
   const handleCreate = (e: FormEvent) => {
     e.preventDefault();
     if (!hasName) return;
-    void run('create', () => onCreateRoom(name, visibility));
+    runOrAskTutorial(() => void run('create', () => onCreateRoom(name, visibility)));
   };
 
   const codeReady = roomCode.trim().length >= 4;
@@ -212,6 +262,35 @@ export function Home({
             className="mb-4 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs font-medium text-amber-200"
           >
             Connexion au serveur en cours…
+          </div>
+        )}
+
+        {showTutorialPrompt && (
+          <div className="mb-4 studio-hero px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in">
+            <div className="min-w-0">
+              <p className="text-sm font-display font-bold text-slate-50">
+                Nouveau sur La Mappe ?
+              </p>
+              <p className="text-xs text-[#C8D1DD] mt-0.5 leading-relaxed">
+                Voulez-vous assister à un match tutoriel guidé (1 min) pour apprendre à jouer directement sur la table ?
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={dismissTutorialPrompt}
+                className="btn-secondary min-h-[40px] px-3.5 rounded-xl text-xs whitespace-nowrap"
+              >
+                Non merci
+              </button>
+              <button
+                type="button"
+                onClick={launchTutorial}
+                className="btn-primary min-h-[40px] px-4 rounded-xl text-xs whitespace-nowrap"
+              >
+                Voir le tutoriel
+              </button>
+            </div>
           </div>
         )}
 
@@ -583,6 +662,18 @@ export function Home({
                 </span>
                 <span className="text-xs text-[#8D98A8]">→</span>
               </button>
+
+              <button
+                type="button"
+                onClick={launchTutorial}
+                className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-100 hover:bg-[#1E212C] transition flex items-center justify-between"
+              >
+                <span className="flex items-center gap-3">
+                  <IconCards className="w-4 h-4 text-[#00D4FF]" />
+                  <span>Match tutoriel (1 min)</span>
+                </span>
+                <span className="text-xs text-[#8D98A8]">→</span>
+              </button>
             </nav>
 
             <p className="px-1 text-xs text-[#8D98A8] leading-relaxed">
@@ -636,7 +727,11 @@ export function Home({
         </footer>
       </div>
 
-      <RulesPanel open={drawer === 'rules'} onClose={() => setDrawer('none')} />
+      <RulesPanel
+        open={drawer === 'rules'}
+        onClose={() => setDrawer('none')}
+        onStartTutorial={launchTutorial}
+      />
       <SettingsPanel open={drawer === 'settings'} onClose={() => setDrawer('none')} />
       <LegalModal
         open={legalTab !== null}
@@ -644,6 +739,66 @@ export function Home({
         onChangeTab={(tab) => setLegalTab(tab)}
         onClose={() => setLegalTab(null)}
       />
+
+      {tutorialAskOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+            onClick={() => {
+              setTutorialAskOpen(false);
+              setPendingStartAction(null);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="tutorial-ask-title"
+              className="w-full max-w-md rounded-2xl bg-[#151822] border border-[#00D4FF]/30 p-5 sm:p-6 shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-xl bg-[#121B28] border border-[#00D4FF]/30 grid place-items-center text-[#00D4FF] shrink-0">
+                  <IconCards className="w-5 h-5" />
+                </span>
+                <div>
+                  <h2 id="tutorial-ask-title" className="text-base font-display font-bold text-slate-50">
+                    Voulez-vous voir le match tutoriel ?
+                  </h2>
+                  <p className="text-xs text-[#8D98A8]">Facultatif · environ 1 minute</p>
+                </div>
+              </div>
+
+              <p className="text-xs sm:text-sm text-[#C8D1DD] leading-relaxed">
+                Si vous ne connaissez pas encore La Mappe, ce match guidé vous montre comment jouer directement sur la table sans avoir à lire les règles.
+              </p>
+
+              <div className="flex flex-col gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={launchTutorial}
+                  className="btn-primary w-full min-h-[44px] rounded-xl text-sm"
+                >
+                  Oui, voir le match tutoriel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextAction = pendingStartAction;
+                    dismissTutorialPrompt();
+                    setTutorialAskOpen(false);
+                    setPendingStartAction(null);
+                    nextAction?.();
+                  }}
+                  className="btn-secondary w-full min-h-[44px] rounded-xl text-sm"
+                >
+                  Non merci, jouer directement
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {authModalOpen &&
         typeof document !== 'undefined' &&

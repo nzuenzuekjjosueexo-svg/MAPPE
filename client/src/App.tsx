@@ -10,6 +10,7 @@ import { TournamentLobby } from './components/TournamentLobby';
 import { TournamentBracket } from './components/TournamentBracket';
 import { FxLayer } from './fx/FxLayer';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { TutorialMatch } from './components/TutorialMatch';
 import { useGame } from './hooks/useGame';
 import './styles.css';
 
@@ -64,9 +65,19 @@ export function App() {
    * matériel (Android) ou navigateur ramène à l'accueil depuis les écrans
    * secondaires sans recharger la page ni couper la socket.
    */
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const tutorialOpenRef = useRef(tutorialOpen);
+  tutorialOpenRef.current = tutorialOpen;
+
   const prevViewRef = useRef(appView);
   const appViewRef = useRef(appView);
   appViewRef.current = appView;
+
+  useEffect(() => {
+    if (appView === 'waiting' || appView === 'game') {
+      setTutorialOpen(false);
+    }
+  }, [appView]);
 
   useEffect(() => {
     const prev = prevViewRef.current;
@@ -82,6 +93,10 @@ export function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onPopState = () => {
+      if (tutorialOpenRef.current) {
+        setTutorialOpen(false);
+        return;
+      }
       const cur = appViewRef.current;
       if (!SUB_VIEWS.has(cur)) return;
       if (cur === 'tables') closeTableBrowser();
@@ -138,7 +153,35 @@ export function App() {
     setAppView('home');
   }, [clearError, setAppView]);
 
+  const openTutorial = useCallback(() => {
+    clearError();
+    if (typeof window !== 'undefined' && window.history.state?.view !== 'tutorial') {
+      window.history.pushState({ view: 'tutorial' }, '');
+    }
+    setTutorialOpen(true);
+  }, [clearError]);
+
+  const closeTutorial = useCallback(() => {
+    setTutorialOpen(false);
+  }, []);
+
   const renderScreen = () => {
+    if (tutorialOpen) {
+      return (
+        <TutorialMatch
+          playerName={name}
+          cardBack={game.cosmetics?.selectedCardBack}
+          skin={game.cosmetics?.selectedSkin}
+          canStartVsBots={game.connected}
+          onExit={closeTutorial}
+          onStartVsBots={() => {
+            setTutorialOpen(false);
+            void game.playVsBots(name || 'Joueur', 1);
+          }}
+        />
+      );
+    }
+
     if (game.appView === 'tables') {
       return (
         <TableBrowser
@@ -328,6 +371,7 @@ export function App() {
         onOpenTables={game.openTableBrowser}
         onOpenTournaments={game.openTournaments}
         onOpenLeaderboard={game.openLeaderboard}
+        onStartTutorial={openTutorial}
         onFirebaseAuth={game.authenticateWithFirebase}
         onClaimAccount={game.claimAccount}
         onLoginAccount={game.loginAccount}

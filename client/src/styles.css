@@ -1421,6 +1421,11 @@
     }
   }
 
+  .game-root[data-tutorial='true'] {
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas: 'hud' 'coach' 'board' 'hand';
+  }
+
   .game-hud {
     grid-area: hud;
     display: flex;
@@ -1429,6 +1434,14 @@
     gap: 0.5rem;
     min-height: 2.75rem;
     padding-inline: 0.75rem;
+  }
+
+  .tutorial-coach-slot {
+    grid-area: coach;
+    display: flex;
+    justify-content: center;
+    padding-inline: 0.65rem;
+    z-index: 20;
   }
 
   .game-board {
