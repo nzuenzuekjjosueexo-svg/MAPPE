@@ -408,6 +408,7 @@ export function TutorialMatch({
             }
           : null,
       specialMove: stage === 'special_move' || stage === 'over' ? TUTORIAL_KORA_MOVE : null,
+      specialMoment: null,
       flash: null,
       stepKind: stage === 'special_move' ? 'special_move' : null,
       stepSeq: trickIndex + 1,

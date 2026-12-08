@@ -165,8 +165,8 @@ export type AnimStep =
       gameEnding: boolean;
       record: TrickRecord;
     }
-  | { kind: 'dump_all'; playerId: string; sum: number; won: boolean }
-  | { kind: 'triple_7'; winnerId: string }
+  | { kind: 'dump_all'; playerId: string; sum: number; won: boolean; cards?: Card[] }
+  | { kind: 'triple_7'; winnerId: string; cards?: Card[] }
   | { kind: 'special_move'; move: SpecialMoveView }
   | {
       kind: 'game_over';
@@ -232,6 +232,10 @@ export interface TableFlash {
 }
 
 /** État AFFICHÉ de la table — en retard sur le serveur, le temps de l'animation. */
+export type PendingSpecialMoment =
+  | { kind: 'triple7'; playerId: string; cards: Card[] }
+  | { kind: 'dumpSuccess' | 'dumpFail'; playerId: string; sum: number; cards: Card[] };
+
 export interface TableDisplay {
   phase: TablePhase;
   turnNumber: number;
@@ -261,6 +265,8 @@ export interface TableDisplay {
    * cette file du tout — elle arrive sur `trophies_awarded`.
    */
   specialMove: SpecialMoveView | null;
+  /** Mise en scène plein écran d'un Triple 7 ou d'un Tout déposer pendant son étape. */
+  specialMoment: PendingSpecialMoment | null;
   flash: TableFlash | null;
   /** Étape en cours de lecture, null quand la file est vide. */
   stepKind: AnimStepKind | null;
@@ -290,8 +296,8 @@ export const ANIM_BASE_MS: Record<AnimStepKind, number> = {
   reveal: 350,
   winner_highlight: 1200,
   collect_to_bank: 520,
-  dump_all: 900,
-  triple_7: 1100,
+  dump_all: 2750,
+  triple_7: 3050,
   // Le moment le plus rare du jeu : on lui laisse le temps d'exister, un peu
   // plus qu'un Triple 7 mais sans faire attendre l'écran de fin.
   special_move: 2400,
@@ -365,6 +371,7 @@ function emptyDisplay(): TableDisplay {
     dealing: false,
     gameOver: null,
     specialMove: null,
+    specialMoment: null,
     flash: null,
     stepKind: null,
     stepSeq: 0,
@@ -428,6 +435,7 @@ function displayFromRoom(room: RoomView, prev: TableDisplay): TableDisplay {
     // Le serveur fait autorité : après une resynchro, le coup spécial de la
     // partie est retrouvé tel quel au lieu d'être perdu avec la file.
     specialMove: room.specialMove ?? null,
+    specialMoment: null,
     flash: null,
     stepKind: null,
     backlog: 0,
@@ -477,6 +485,7 @@ function sameDisplay(a: TableDisplay, b: TableDisplay): boolean {
     a.dealing === b.dealing &&
     a.gameOver === b.gameOver &&
     a.specialMove === b.specialMove &&
+    a.specialMoment === b.specialMoment &&
     a.flash === b.flash &&
     a.stepKind === b.stepKind &&
     a.backlog === b.backlog &&
@@ -513,6 +522,7 @@ function enterStep(
         revealStep: -1,
         revealCount: 0,
         gameOver: null,
+        specialMoment: null,
         flash: null,
         banqueSize: snapshot?.banqueSize ?? 0,
         handSizes: snapshot ? handSizesOf(snapshot) : d.handSizes,
@@ -629,26 +639,35 @@ function enterStep(
     case 'dump_all':
       return {
         ...base,
-        flash: {
-          text: step.won
-            ? `Tout déposer réussi (somme ${step.sum})`
-            : `Tout déposer échoué (somme ${step.sum})`,
-          tone: step.won ? 'win' : 'lose',
-          seq,
+        specialMoment: {
+          kind: step.won ? 'dumpSuccess' : 'dumpFail',
+          playerId: step.playerId,
+          sum: step.sum,
+          cards: step.cards ?? [],
         },
+        flash: null,
       };
 
     case 'triple_7':
-      return { ...base, flash: { text: 'Victoire immédiate — Triple 7 !', tone: 'win', seq } };
+      return {
+        ...base,
+        specialMoment: {
+          kind: 'triple7',
+          playerId: step.winnerId,
+          cards: step.cards ?? [],
+        },
+        flash: null,
+      };
 
     case 'special_move':
-      return { ...base, specialMove: step.move, flash: null };
+      return { ...base, specialMove: step.move, specialMoment: null, flash: null };
 
     case 'game_over':
       return {
         ...base,
         phase: 'over',
         flash: null,
+        specialMoment: null,
         // Le coup spécial survit à l'écran de fin : il y est rappelé sous le
         // résultat, avec le détail du transfert de trophées.
         specialMove: step.specialMove ?? d.specialMove,
@@ -695,7 +714,7 @@ function exitStep(d: TableDisplay, step: AnimStep): TableDisplay {
 
     case 'dump_all':
     case 'triple_7':
-      return d.flash ? { ...d, flash: null } : d;
+      return d.flash || d.specialMoment ? { ...d, flash: null, specialMoment: null } : d;
 
     default:
       return d;
@@ -1043,12 +1062,6 @@ export function useGame() {
         case 'winner_highlight':
           sfx.play('trick-win');
           if (step.winnerId === self) haptics.buzz('trick-win');
-          break;
-        case 'dump_all':
-          sfx.play(step.won ? 'victory' : 'invalid');
-          break;
-        case 'triple_7':
-          sfx.play('victory');
           break;
         case 'special_move':
           // Le coup part, puis la fanfare : deux temps, comme au jeu réel.
@@ -1682,12 +1695,19 @@ export function useGame() {
 
     socket.on(
       'dump_all',
-      (payload: { playerId: string; sum: number; won?: boolean; eliminated?: boolean }) => {
+      (payload: {
+        playerId: string;
+        sum: number;
+        won?: boolean;
+        eliminated?: boolean;
+        cards?: Card[];
+      }) => {
         enqueue({
           kind: 'dump_all',
           playerId: payload.playerId,
           sum: payload.sum,
           won: Boolean(payload.won),
+          cards: Array.isArray(payload.cards) ? payload.cards : undefined,
         });
         applyState((s) =>
           withEvent(
@@ -1704,16 +1724,23 @@ export function useGame() {
       },
     );
 
-    socket.on('triple_7_win', (payload: { winnerId?: string } | undefined) => {
-      enqueue({ kind: 'triple_7', winnerId: payload?.winnerId ?? '' });
-      applyState((s) =>
-        withEvent(
-          { ...s, statusMessage: 'Victoire immédiate — Triple 7 !' },
-          'triple_7_win',
-          payload ?? null,
-        ),
-      );
-    });
+    socket.on(
+      'triple_7_win',
+      (payload: { winnerId?: string; cards?: Card[] } | undefined) => {
+        enqueue({
+          kind: 'triple_7',
+          winnerId: payload?.winnerId ?? '',
+          cards: Array.isArray(payload?.cards) ? payload.cards : undefined,
+        });
+        applyState((s) =>
+          withEvent(
+            { ...s, statusMessage: 'Victoire immédiate — Triple 7 !' },
+            'triple_7_win',
+            payload ?? null,
+          ),
+        );
+      },
+    );
 
     // Trophées de fin de partie. HORS de la file d'animation : une récompense
     // ne doit jamais dépendre du rattrapage d'une chorégraphie.

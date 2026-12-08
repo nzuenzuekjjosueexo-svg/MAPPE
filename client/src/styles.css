@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 /* Mise en scène plein écran des coups spéciaux (Kora / Rafale / Carnage). */
 @import './styles/special-move.css';
+/* Ouverture de partie (MatchIntro) et moments rares (Triple 7 / Tout déposer). */
+@import './styles/moments.css';
 /* Habillage par assets — inerte tant qu'aucun skin n'est équipé. */
 @import './styles/skins.css';
 /* Emotes et humeurs d'avatar. */

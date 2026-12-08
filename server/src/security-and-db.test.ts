@@ -17,6 +17,12 @@ import {
   isAllowedOrigin,
   SlidingRateLimiter,
 } from './security/guard.js';
+import {
+  buildClearSessionCookieHeader,
+  buildSessionCookieHeader,
+  isValidSessionToken,
+  parseSessionCookie,
+} from './security/sessionCookie.js';
 import { sanitizeDisplayText } from './utils/sanitize.js';
 import {
   createTournament,
@@ -210,6 +216,56 @@ test('Identity Firebase : liaison invité, restauration et séparation entre deu
 
     const firstStillIntact = await store.getUserByFirebaseUid('firebase-uid-alpha');
     assert.equal(firstStillIntact?.userId, guest.user.userId);
+  } finally {
+    await store.close();
+  }
+});
+
+test('Session cookie : validation, parsing, attributs HttpOnly et restauration via authenticate', async () => {
+  assert.equal(isValidSessionToken('short'), false);
+  assert.equal(isValidSessionToken('valid_session_token_123456'), true);
+  assert.equal(isValidSessionToken('bad token with spaces!'), false);
+
+  assert.equal(
+    parseSessionCookie('foo=bar; lamappe_session=valid_session_token_123456; other=1'),
+    'valid_session_token_123456',
+  );
+  assert.equal(parseSessionCookie('lamappe_session=invalid!'), undefined);
+  assert.equal(parseSessionCookie(undefined), undefined);
+
+  const localCookie = buildSessionCookieHeader('valid_session_token_123456', {
+    secure: false,
+    crossSite: false,
+  });
+  assert.ok(localCookie.includes('HttpOnly'));
+  assert.ok(localCookie.includes('SameSite=Lax'));
+  assert.equal(localCookie.includes('Secure'), false);
+
+  const crossSiteCookie = buildSessionCookieHeader('valid_session_token_123456', {
+    secure: true,
+    crossSite: true,
+  });
+  assert.ok(crossSiteCookie.includes('SameSite=None'));
+  assert.ok(crossSiteCookie.includes('Secure'));
+
+  const cleared = buildClearSessionCookieHeader({ secure: true, crossSite: false });
+  assert.ok(cleared.includes('Max-Age=0'));
+  assert.ok(cleared.includes('HttpOnly'));
+
+  const store = initStore({ filename: ':memory:' });
+  try {
+    const claimedUser = await authenticate(undefined);
+    await claimAccount(claimedUser.user.userId, 'cookie_hero', 'MotDePasseFort123');
+    const guestUser = await authenticate(undefined);
+
+    const restoredFromFallback = await authenticate(
+      guestUser.user.deviceToken,
+      claimedUser.user.deviceToken,
+    );
+    assert.equal(restoredFromFallback.user.userId, claimedUser.user.userId);
+
+    const restoredMissingToken = await authenticate(undefined, claimedUser.user.deviceToken);
+    assert.equal(restoredMissingToken.user.userId, claimedUser.user.userId);
   } finally {
     await store.close();
   }

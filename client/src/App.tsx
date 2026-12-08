@@ -1,18 +1,37 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Home } from './components/Home';
-import { WaitingRoom } from './components/WaitingRoom';
-import { GameTable } from './components/GameTable';
-import { Profile } from './components/Profile';
-import { Leaderboard } from './components/Leaderboard';
-import { TableBrowser } from './components/TableBrowser';
-import { Tournaments } from './components/Tournaments';
-import { TournamentLobby } from './components/TournamentLobby';
-import { TournamentBracket } from './components/TournamentBracket';
 import { FxLayer } from './fx/FxLayer';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { TutorialMatch } from './components/TutorialMatch';
 import { useGame } from './hooks/useGame';
+import { applyPwaGlobalStatus, derivePwaStatus } from './utils/pwaStatusSync';
+import { forceSyncPwaAssets } from './pwa';
 import './styles.css';
+
+const WaitingRoom = lazy(() =>
+  import('./components/WaitingRoom').then((m) => ({ default: m.WaitingRoom })),
+);
+const GameTable = lazy(() =>
+  import('./components/GameTable').then((m) => ({ default: m.GameTable })),
+);
+const Profile = lazy(() => import('./components/Profile').then((m) => ({ default: m.Profile })));
+const Leaderboard = lazy(() =>
+  import('./components/Leaderboard').then((m) => ({ default: m.Leaderboard })),
+);
+const TableBrowser = lazy(() =>
+  import('./components/TableBrowser').then((m) => ({ default: m.TableBrowser })),
+);
+const Tournaments = lazy(() =>
+  import('./components/Tournaments').then((m) => ({ default: m.Tournaments })),
+);
+const TournamentLobby = lazy(() =>
+  import('./components/TournamentLobby').then((m) => ({ default: m.TournamentLobby })),
+);
+const TournamentBracket = lazy(() =>
+  import('./components/TournamentBracket').then((m) => ({ default: m.TournamentBracket })),
+);
+const TutorialMatch = lazy(() =>
+  import('./components/TutorialMatch').then((m) => ({ default: m.TutorialMatch })),
+);
 
 const SUB_VIEWS = new Set(['tables', 'tournaments', 'leaderboard', 'profile']);
 
@@ -78,6 +97,37 @@ export function App() {
       setTutorialOpen(false);
     }
   }, [appView]);
+
+  const isClaimed = Boolean(game.account?.claimed);
+  const rankTier = game.rank?.tier ?? null;
+  const gamePhase = game.room?.gamePhase ?? null;
+  const hasPendingTournamentMatch = Boolean(game.pendingMatch);
+
+  useEffect(() => {
+    const status = derivePwaStatus({
+      appView: game.appView,
+      isClaimed,
+      rankTier,
+      gamePhase,
+      isMyTurn: game.isMyTurn,
+      reconnecting: game.reconnecting,
+      hasPendingTournamentMatch,
+      tutorialOpen,
+    });
+    const { changed, manifestUrl } = applyPwaGlobalStatus(status);
+    if (changed) {
+      forceSyncPwaAssets(status.statusKey, manifestUrl);
+    }
+  }, [
+    game.appView,
+    isClaimed,
+    rankTier,
+    gamePhase,
+    game.isMyTurn,
+    game.reconnecting,
+    hasPendingTournamentMatch,
+    tutorialOpen,
+  ]);
 
   useEffect(() => {
     const prev = prevViewRef.current;
@@ -384,9 +434,15 @@ export function App() {
     );
   };
 
+  useEffect(() => {
+    if (game.appView === 'waiting') {
+      void import('./components/GameTable');
+    }
+  }, [game.appView]);
+
   return (
     <>
-      {renderScreen()}
+      <Suspense fallback={null}>{renderScreen()}</Suspense>
       <FxLayer />
       <OfflineIndicator />
     </>

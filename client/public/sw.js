@@ -3,7 +3,7 @@
  * Le trafic Socket.io et les routes de contrôle sont explicitement écartés.
  */
 
-const VERSION = 'v6';
+const VERSION = 'v7';
 const SHELL_CACHE = `lamappe-shell-${VERSION}`;
 const ASSET_CACHE = `lamappe-assets-${VERSION}`;
 const SKIN_CACHE = `lamappe-skins-${VERSION}`;
@@ -24,13 +24,25 @@ const SHELL = [
   '/icon-maskable-512.png?v=20261207',
 ];
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((cache) => Promise.allSettled(SHELL.map((url) => cache.add(url))))
-      .then(() => self.skipWaiting()),
+async function refreshShellUrls(urls) {
+  const cache = await caches.open(SHELL_CACHE);
+  const unique = Array.from(new Set(urls.filter((u) => typeof u === 'string' && u.startsWith('/'))));
+  await Promise.allSettled(
+    unique.map(async (url) => {
+      try {
+        const fresh = await fetch(new Request(url, { cache: 'reload' }));
+        if (fresh.ok) {
+          await cache.put(url, fresh);
+        }
+      } catch {
+        /* Hors ligne : on conserve l'entrée en cache existante. */
+      }
+    }),
   );
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(refreshShellUrls(SHELL).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -43,7 +55,33 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data === 'skip-waiting') self.skipWaiting();
+  const data = event.data;
+  if (data === 'skip-waiting') {
+    self.skipWaiting();
+    return;
+  }
+
+  if (data && typeof data === 'object' && data.type === 'REFRESH_PWA_ASSETS') {
+    const statusKey = typeof data.statusKey === 'string' ? data.statusKey : 'default';
+    const manifestUrl =
+      typeof data.manifestUrl === 'string' && data.manifestUrl.startsWith('/manifest.webmanifest')
+        ? data.manifestUrl
+        : '/manifest.webmanifest';
+    const extraIcons = Array.isArray(data.iconUrls) ? data.iconUrls : [];
+    const targets = ['/manifest.webmanifest', manifestUrl, ...SHELL.slice(3), ...extraIcons];
+
+    event.waitUntil(
+      refreshShellUrls(targets).then(async () => {
+        const allClients = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        for (const client of allClients) {
+          client.postMessage({ type: 'PWA_ASSETS_UPDATED', statusKey, updatedAt: Date.now() });
+        }
+      }),
+    );
+  }
 });
 
 async function staleWhileRevalidate(request, cacheName) {

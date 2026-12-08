@@ -1,5 +1,6 @@
 /**
- * Enregistrement du service worker et capture précoce de l'invitation PWA.
+ * Enregistrement du service worker, capture précoce de l'invitation PWA et
+ * synchronisation forcée du manifeste / des icônes lors des transitions d'état.
  */
 
 export interface BeforeInstallPromptEvent extends Event {
@@ -8,8 +9,24 @@ export interface BeforeInstallPromptEvent extends Event {
 }
 
 const IS_VITE_HMR = Boolean(import.meta.hot);
+const SW_UPDATE_THROTTLE_MS = 30_000;
+
+const ICON_ASSET_URLS = [
+  '/logo-emblem.png',
+  '/favicon.svg?v=20261207',
+  '/favicon-32.png?v=20261207',
+  '/apple-touch-icon.png?v=20261207',
+  '/icon-192.png?v=20261207',
+  '/icon-512.png?v=20261207',
+  '/icon-maskable-192.png?v=20261207',
+  '/icon-maskable-512.png?v=20261207',
+];
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
+let swRegistration: ServiceWorkerRegistration | null = null;
+let lastSwUpdateCheckAt = 0;
+let lastSyncedStatusKey: string | null = null;
+
 const promptListeners = new Set<(prompt: BeforeInstallPromptEvent | null) => void>();
 const installedListeners = new Set<() => void>();
 
@@ -52,6 +69,36 @@ export function subscribeAppInstalled(listener: () => void): () => void {
   };
 }
 
+function maybeCheckSwUpdate(): void {
+  if (!swRegistration) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const now = Date.now();
+  if (now - lastSwUpdateCheckAt < SW_UPDATE_THROTTLE_MS) return;
+  lastSwUpdateCheckAt = now;
+  void swRegistration.update().catch(() => {
+    /* Ignorer hors ligne */
+  });
+}
+
+export function forceSyncPwaAssets(statusKey: string, manifestUrl: string): void {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (IS_VITE_HMR) return;
+  if (lastSyncedStatusKey === statusKey) return;
+  lastSyncedStatusKey = statusKey;
+
+  const target = navigator.serviceWorker.controller ?? swRegistration?.active ?? null;
+  if (target) {
+    target.postMessage({
+      type: 'REFRESH_PWA_ASSETS',
+      statusKey,
+      manifestUrl,
+      iconUrls: ICON_ASSET_URLS,
+    });
+  }
+
+  maybeCheckSwUpdate();
+}
+
 export function registerServiceWorker(): void {
   if (typeof window === 'undefined') return;
   if (!('serviceWorker' in navigator)) return;
@@ -61,6 +108,7 @@ export function registerServiceWorker(): void {
     navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
       .then((registration) => {
+        swRegistration = registration;
         registration.addEventListener('updatefound', () => {
           const installing = registration.installing;
           if (!installing) return;
@@ -69,6 +117,12 @@ export function registerServiceWorker(): void {
               installing.postMessage('skip-waiting');
             }
           });
+        });
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            maybeCheckSwUpdate();
+          }
         });
       })
       .catch(() => {

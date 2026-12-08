@@ -27,6 +27,8 @@ import { formatTrophyDelta, rankStyle } from '../utils/rank';
 import { SkinContext, resolveSkin, skinProps } from '../utils/skins';
 import { Card, CardBack } from './Card';
 import { SpecialMoveOverlay, SpecialMoveRecap } from './SpecialMoveOverlay';
+import { MatchIntro, type MatchIntroPlayer } from './MatchIntro';
+import { SpecialMoment, type SpecialMomentData } from './SpecialMoment';
 import { HandFan } from './HandFan';
 import { SeatBadge, type SeatEmote } from './SeatBadge';
 import { BankPile, DeckStub } from './BankPile';
@@ -155,8 +157,11 @@ export function GameTable({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelId>('none');
   const [dropActive, setDropActive] = useState(false);
+  const [showIntro, setShowIntro] = useState(false);
   const [showDeal, setShowDeal] = useState(false);
+  const [dismissedMomentSeq, setDismissedMomentSeq] = useState<number | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const introShownForRoomRef = useRef<string | null>(null);
 
   const trickZoneRef = useRef<HTMLDivElement | null>(null);
   const bankRef = useRef<HTMLDivElement | null>(null);
@@ -196,25 +201,43 @@ export function GameTable({
     if (hasGameOver) setPanel('none');
   }, [hasGameOver]);
 
-  /* ── Distribution rejouée à chaque nouvelle donne ────────────────────────── */
+  /* ── Ouverture & distribution à chaque donne ─────────────────────────────── */
   useEffect(() => {
-    if (display.dealing) {
-      setShowDeal(true);
-      setSelectedId(null);
+    if (!display.dealing) return;
+    setSelectedId(null);
+    if (!tutorial && introShownForRoomRef.current !== room.code) {
+      introShownForRoomRef.current = room.code;
+      setShowIntro(true);
+      setShowDeal(false);
+      return;
     }
-  }, [display.dealing]);
+    setShowDeal(true);
+  }, [display.dealing, room.code, tutorial]);
 
   /**
-   * Référence STABLE : passée en lambda inline, elle changerait à chaque rendu
-   * et relancerait le minuteur interne de `DealAnimation` — l'overlay resterait
-   * affiché 2,7 s après le DERNIER rendu, soit indéfiniment en pleine partie.
+   * Références STABLES : passées en lambda inline, elles changeraient à chaque
+   * rendu et relanceraient les minuteurs internes de `MatchIntro` / `DealAnimation`.
    */
+  const handleIntroDone = useCallback(() => setShowIntro(false), []);
   const handleDealDone = useCallback(() => setShowDeal(false), []);
 
   /* ── Sièges : moi toujours en bas, sens horaire ──────────────────────────── */
   const seats = useMemo(
     () => rotateSeats(room.playerOrder, playerId),
     [room.playerOrder, playerId],
+  );
+  const introPlayers = useMemo<MatchIntroPlayer[]>(
+    () =>
+      seats.map((id) => {
+        const p = room.players[id];
+        return {
+          id,
+          name: p?.name ?? 'Joueur',
+          isBot: Boolean(p?.isBot),
+          isSelf: id === playerId,
+        };
+      }),
+    [seats, room.players, playerId],
   );
   const positions = useMemo(() => seatPositions(seats.length, layout), [seats.length, layout]);
 
@@ -320,6 +343,25 @@ export function GameTable({
     : '';
   const specialIsSelf = specialMove?.authorUserId === playerId;
 
+  const activeSpecialMoment = useMemo<SpecialMomentData | null>(() => {
+    const raw = display.specialMoment;
+    if (!raw || dismissedMomentSeq === display.stepSeq) return null;
+    const who = room.players[raw.playerId]?.name ?? 'Joueur';
+    if (raw.kind === 'triple7') {
+      return { kind: 'triple7', winnerName: who, cards: raw.cards };
+    }
+    return {
+      kind: raw.kind,
+      playerName: who,
+      sum: raw.sum,
+      cards: raw.cards,
+    };
+  }, [display.specialMoment, display.stepSeq, dismissedMomentSeq, room.players]);
+
+  const handleSpecialMomentDone = useCallback(() => {
+    setDismissedMomentSeq(display.stepSeq);
+  }, [display.stepSeq]);
+
   /* ── Reconnexions en cours ───────────────────────────────────────────────── */
   const reconnectingIds = useMemo(
     () => Object.keys(reconnectingPlayers).filter((id) => id !== playerId),
@@ -382,7 +424,16 @@ export function GameTable({
       data-game-over={hasGameOver ? 'true' : undefined}
       {...skinProps(mySkin)}
     >
-      {showDeal && (
+      {showIntro && !tutorial && (
+        <MatchIntro
+          players={introPlayers}
+          tableTheme={room.tableTheme}
+          roomCode={room.code}
+          onDone={handleIntroDone}
+        />
+      )}
+
+      {showDeal && !showIntro && (
         <DealAnimation playerCount={room.playerOrder.length} onDone={handleDealDone} />
       )}
 
@@ -822,6 +873,9 @@ export function GameTable({
           isSelf={Boolean(specialIsSelf)}
         />
       )}
+
+      {/* ── Moments rares : Triple 7 / Tout déposer ──────────────────────── */}
+      <SpecialMoment moment={activeSpecialMoment} onDone={handleSpecialMomentDone} />
 
       {/* ── Fin de partie ────────────────────────────────────────────────── */}
       {display.gameOver && (

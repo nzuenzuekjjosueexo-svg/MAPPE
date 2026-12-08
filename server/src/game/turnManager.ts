@@ -848,19 +848,26 @@ export function playerDumpAll(roomCode: string, playerId: string): DumpAllResult
     return { ok: false, error: 'Tout déposer requiert exactement 5 cartes en main.' };
   }
 
-  const sum = player.hand.reduce((s, c) => s + c.rank, 0);
-  room.banque.push(...player.hand);
+  const dumpedCards = [...player.hand];
+  const sum = dumpedCards.reduce((s, c) => s + c.rank, 0);
+  room.banque.push(...dumpedCards);
   player.hand = [];
 
   if (sum <= 21) {
     if (room.turn) clearTurnTimers(room.turn);
     finishGame(room, playerId, 'dump_all');
-    emitTurnEvent(roomCode, 'dump_all', { playerId, sum, won: true });
+    emitTurnEvent(roomCode, 'dump_all', { playerId, sum, won: true, cards: dumpedCards });
     return { ok: true, room, won: true };
   }
 
   player.eliminated = true;
-  emitTurnEvent(roomCode, 'dump_all', { playerId, sum, won: false, eliminated: true });
+  emitTurnEvent(roomCode, 'dump_all', {
+    playerId,
+    sum,
+    won: false,
+    eliminated: true,
+    cards: dumpedCards,
+  });
 
   const active = getActivePlayerIds(room);
   if (active.length === 0) {
@@ -897,7 +904,10 @@ export function applyTriple7WinIfAny(roomCode: string): string | null {
     const sevens = room.players[playerId].hand.filter((c) => c.rank === 7);
     if (sevens.length >= 3) {
       finishGame(room, playerId, 'triple_7');
-      emitTurnEvent(roomCode, 'triple_7_win', { winnerId: playerId });
+      emitTurnEvent(roomCode, 'triple_7_win', {
+        winnerId: playerId,
+        cards: sevens.slice(0, 3),
+      });
       return playerId;
     }
   }
