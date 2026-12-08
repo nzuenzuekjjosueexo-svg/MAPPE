@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { PlayerView } from '../types';
+import { resolvePlayerTitleLabel } from '../utils/playerCosmetics';
 import { EmoteBubble } from './EmoteBubble';
 import { IconBot, IconCheck, IconCrown } from './Icons';
+import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 
 /**
  * Humeur affichée par l'avatar.
@@ -115,9 +117,9 @@ export function SeatBadge({
   style,
   className = '',
 }: SeatBadgeProps) {
-  const initial = (player.name || '?').charAt(0).toUpperCase();
   const offline = !player.connected && !player.eliminated;
   const showRing = awaited && timerProgress > 0;
+  const titleLabel = player.isBot ? null : resolvePlayerTitleLabel(player.playerTitle);
 
   const seatRef = useRef<HTMLDivElement | null>(null);
   const [autoPlace, setAutoPlace] = useState<'top' | 'bottom'>('top');
@@ -148,8 +150,13 @@ export function SeatBadge({
         data-eliminated={player.eliminated ? 'true' : undefined}
         data-mood={mood !== 'idle' ? mood : undefined}
       >
-        <div className="seat-avatar">
-          {initial}
+        <PlayerAvatar
+          size="match"
+          name={player.name}
+          avatarUrl={player.avatarUrl}
+          avatarFrame={player.avatarFrame}
+          isBot={player.isBot}
+        >
           {showRing && (
             <svg className="seat-ring" viewBox="0 0 48 48" aria-hidden>
               <circle className="ring-track" cx="24" cy="24" r={RING_R} />
@@ -188,13 +195,21 @@ export function SeatBadge({
               <i />
             </span>
           )}
-        </div>
+        </PlayerAvatar>
 
         <div className="min-w-0">
-          <div className="seat-name">
-            {player.name}
-            {isSelf && <span className="text-white/40 font-normal"> (vous)</span>}
-          </div>
+          <StyledPlayerName
+            name={player.name}
+            nameStyle={player.nameStyle}
+            isBot={player.isBot}
+            suffix={
+              isSelf ? (
+                <span className="text-white/40 font-normal shrink-0">(vous)</span>
+              ) : undefined
+            }
+            nameClassName="seat-name"
+          />
+          {titleLabel && <div className="seat-title-tag truncate max-w-[16ch]">{titleLabel}</div>}
           <div className="text-[0.66rem] text-white/45 leading-tight">
             {player.eliminated
               ? 'Éliminé'

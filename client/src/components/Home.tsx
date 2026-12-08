@@ -9,6 +9,7 @@ import { SettingsPanel } from './SettingsPanel';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LegalModal, type LegalTab } from './LegalModal';
 import { BrandLogo } from './BrandLogo';
+import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import { shouldPromptTutorial, writeTutorialStatus } from '../utils/tutorialPrefs';
 import {
   IconBolt,
@@ -517,13 +518,21 @@ export function Home({
           <aside className="flex flex-col gap-4 min-w-0">
             <div className="studio-hero p-5 sm:p-6">
               <div className="flex items-center gap-3.5">
-                <span className="grid place-items-center w-12 h-12 rounded-xl bg-[#171922] border border-[#00D4FF]/30 text-xl font-display font-bold text-[#00D4FF] shrink-0">
-                  {(name || 'I').charAt(0).toUpperCase()}
-                </span>
+                <PlayerAvatar
+                  size="md"
+                  name={name || 'Invité'}
+                  avatarUrl={account?.avatarUrl}
+                  avatarFrame={account?.avatarFrame}
+                />
                 <div className="min-w-0 flex-1">
-                  <p className="text-base font-display font-bold text-slate-50 truncate">
-                    {name || 'Invité'}
-                  </p>
+                  <div className="text-base font-display font-bold text-slate-50 leading-tight">
+                    <StyledPlayerName
+                      name={name || 'Invité'}
+                      nameStyle={account?.nameStyle}
+                      playerTitle={account?.playerTitle}
+                      showTitle
+                    />
+                  </div>
                   <p
                     className="text-xs text-[#B4BECB] mt-0.5"
                     title={

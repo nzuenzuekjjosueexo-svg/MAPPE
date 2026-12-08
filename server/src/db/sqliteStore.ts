@@ -23,6 +23,7 @@ import { computeEloUpdates, ELO_DEFAULT } from '../game/elo.js';
 import {
   computeGameXp,
   cosmeticsUnlockedBetween,
+  evaluateUnlockedAchievements,
   levelFromXp,
   progressForXp,
 } from '../game/xp.js';
@@ -33,14 +34,34 @@ import {
   type TrophyAdjustment,
 } from '../game/trophies.js';
 import {
+  DEFAULT_AVATAR_FRAME,
+  DEFAULT_BATTLE_BANNER,
+  DEFAULT_BATTLE_STAT,
   DEFAULT_CARD_BACK,
+  DEFAULT_NAME_STYLE,
+  DEFAULT_PLAYER_TITLE,
   DEFAULT_SKIN,
+  DEFAULT_TRICK_FX,
+  isAchievementId,
+  isAvatarFrameId,
+  isBattleBannerId,
+  isBattleStatId,
   isCardBackId,
+  isNameStyleId,
+  isPlayerTitleId,
   isSkinId,
   isTableTheme,
+  isTrickFxId,
+  type AchievementId,
+  type AvatarFrameId,
+  type BattleBannerId,
+  type BattleStatId,
   type CardBackId,
+  type NameStyleId,
+  type PlayerTitleId,
   type SkinId,
   type TableTheme,
+  type TrickFxId,
 } from '../types/game.js';
 
 export interface SqliteStoreOptions {
@@ -52,7 +73,7 @@ export interface SqliteStoreOptions {
 
 // [MODIF] Colonnes explicites pour éviter tout SELECT * inutile.
 const USER_COLS =
-  'user_id, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin';
+  'user_id, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin, avatar_url, name_style, player_title, avatar_frame, battle_banner, battle_stat, trick_fx, achievements_json';
 const STATS_COLS =
   'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies';
 const TOURNAMENT_COLS =
@@ -89,6 +110,14 @@ interface UserRow {
   card_back: string;
   preferred_table_theme: string | null;
   skin: string;
+  avatar_url: string | null;
+  name_style: string | null;
+  player_title: string | null;
+  avatar_frame: string | null;
+  battle_banner: string | null;
+  battle_stat: string | null;
+  trick_fx: string | null;
+  achievements_json: string | null;
 }
 
 interface StatsRow {
@@ -139,6 +168,21 @@ interface MatchRow {
   reported_at: number | null;
 }
 
+function parseAchievements(raw: string | null | undefined): AchievementId[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<AchievementId>();
+    for (const item of parsed) {
+      if (isAchievementId(item)) seen.add(item);
+    }
+    return [...seen];
+  } catch {
+    return [];
+  }
+}
+
 function mapUser(row: UserRow): StoredUser {
   return {
     userId: row.user_id,
@@ -153,6 +197,14 @@ function mapUser(row: UserRow): StoredUser {
     cardBack: isCardBackId(row.card_back) ? row.card_back : DEFAULT_CARD_BACK,
     preferredTableTheme: isTableTheme(row.preferred_table_theme) ? row.preferred_table_theme : null,
     skin: isSkinId(row.skin) ? row.skin : DEFAULT_SKIN,
+    avatarUrl: row.avatar_url ?? null,
+    nameStyle: isNameStyleId(row.name_style) ? row.name_style : DEFAULT_NAME_STYLE,
+    playerTitle: isPlayerTitleId(row.player_title) ? row.player_title : DEFAULT_PLAYER_TITLE,
+    avatarFrame: isAvatarFrameId(row.avatar_frame) ? row.avatar_frame : DEFAULT_AVATAR_FRAME,
+    battleBanner: isBattleBannerId(row.battle_banner) ? row.battle_banner : DEFAULT_BATTLE_BANNER,
+    battleStat: isBattleStatId(row.battle_stat) ? row.battle_stat : DEFAULT_BATTLE_STAT,
+    trickFx: isTrickFxId(row.trick_fx) ? row.trick_fx : DEFAULT_TRICK_FX,
+    achievements: parseAchievements(row.achievements_json),
   };
 }
 
@@ -263,7 +315,15 @@ export class SqliteStore implements PersistenceStore {
         last_seen INTEGER NOT NULL,
         card_back TEXT NOT NULL DEFAULT 'classique',
         preferred_table_theme TEXT,
-        skin TEXT NOT NULL DEFAULT 'aucun'
+        skin TEXT NOT NULL DEFAULT 'aucun',
+        avatar_url TEXT,
+        name_style TEXT NOT NULL DEFAULT 'classique',
+        player_title TEXT NOT NULL DEFAULT 'aucun',
+        avatar_frame TEXT NOT NULL DEFAULT 'aucun',
+        battle_banner TEXT NOT NULL DEFAULT 'classique',
+        battle_stat TEXT NOT NULL DEFAULT 'trophies',
+        trick_fx TEXT NOT NULL DEFAULT 'classique',
+        achievements_json TEXT NOT NULL DEFAULT '[]'
       );
 
       CREATE INDEX IF NOT EXISTS idx_users_device_token ON users(device_token);
@@ -331,6 +391,30 @@ export class SqliteStore implements PersistenceStore {
     }
     if (!cols.some((c) => c.name === 'email')) {
       this.db.exec('ALTER TABLE users ADD COLUMN email TEXT;');
+    }
+    if (!cols.some((c) => c.name === 'avatar_url')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT;');
+    }
+    if (!cols.some((c) => c.name === 'name_style')) {
+      this.db.exec("ALTER TABLE users ADD COLUMN name_style TEXT NOT NULL DEFAULT 'classique';");
+    }
+    if (!cols.some((c) => c.name === 'player_title')) {
+      this.db.exec("ALTER TABLE users ADD COLUMN player_title TEXT NOT NULL DEFAULT 'aucun';");
+    }
+    if (!cols.some((c) => c.name === 'avatar_frame')) {
+      this.db.exec("ALTER TABLE users ADD COLUMN avatar_frame TEXT NOT NULL DEFAULT 'aucun';");
+    }
+    if (!cols.some((c) => c.name === 'battle_banner')) {
+      this.db.exec("ALTER TABLE users ADD COLUMN battle_banner TEXT NOT NULL DEFAULT 'classique';");
+    }
+    if (!cols.some((c) => c.name === 'battle_stat')) {
+      this.db.exec("ALTER TABLE users ADD COLUMN battle_stat TEXT NOT NULL DEFAULT 'trophies';");
+    }
+    if (!cols.some((c) => c.name === 'trick_fx')) {
+      this.db.exec("ALTER TABLE users ADD COLUMN trick_fx TEXT NOT NULL DEFAULT 'classique';");
+    }
+    if (!cols.some((c) => c.name === 'achievements_json')) {
+      this.db.exec("ALTER TABLE users ADD COLUMN achievements_json TEXT NOT NULL DEFAULT '[]';");
     }
     this.db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid
@@ -470,8 +554,10 @@ export class SqliteStore implements PersistenceStore {
         .prepare(
           `INSERT INTO users (
             user_id, display_name, device_token, username, password_hash,
-            firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin
-          ) VALUES (?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, NULL, ?)`,
+            firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin,
+            avatar_url, name_style, player_title, avatar_frame,
+            battle_banner, battle_stat, trick_fx, achievements_json
+          ) VALUES (?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?, ?, ?, '[]')`,
         )
         .run(
           input.userId,
@@ -481,6 +567,12 @@ export class SqliteStore implements PersistenceStore {
           now,
           DEFAULT_CARD_BACK,
           DEFAULT_SKIN,
+          DEFAULT_NAME_STYLE,
+          DEFAULT_PLAYER_TITLE,
+          DEFAULT_AVATAR_FRAME,
+          DEFAULT_BATTLE_BANNER,
+          DEFAULT_BATTLE_STAT,
+          DEFAULT_TRICK_FX,
         );
 
       this.db
@@ -505,6 +597,14 @@ export class SqliteStore implements PersistenceStore {
         cardBack: DEFAULT_CARD_BACK,
         preferredTableTheme: null,
         skin: DEFAULT_SKIN,
+        avatarUrl: null,
+        nameStyle: DEFAULT_NAME_STYLE,
+        playerTitle: DEFAULT_PLAYER_TITLE,
+        avatarFrame: DEFAULT_AVATAR_FRAME,
+        battleBanner: DEFAULT_BATTLE_BANNER,
+        battleStat: DEFAULT_BATTLE_STAT,
+        trickFx: DEFAULT_TRICK_FX,
+        achievements: [],
       };
     });
   }
@@ -536,13 +636,49 @@ export class SqliteStore implements PersistenceStore {
         : isSkinId(user.skin)
           ? user.skin
           : DEFAULT_SKIN;
+      const avatarUrl = existing ? (existing.avatarUrl ?? null) : (user.avatarUrl ?? null);
+      const nameStyle = existing
+        ? (existing.nameStyle ?? DEFAULT_NAME_STYLE)
+        : isNameStyleId(user.nameStyle)
+          ? user.nameStyle
+          : DEFAULT_NAME_STYLE;
+      const playerTitle = existing
+        ? (existing.playerTitle ?? DEFAULT_PLAYER_TITLE)
+        : isPlayerTitleId(user.playerTitle)
+          ? user.playerTitle
+          : DEFAULT_PLAYER_TITLE;
+      const avatarFrame = existing
+        ? (existing.avatarFrame ?? DEFAULT_AVATAR_FRAME)
+        : isAvatarFrameId(user.avatarFrame)
+          ? user.avatarFrame
+          : DEFAULT_AVATAR_FRAME;
+      const battleBanner = existing
+        ? (existing.battleBanner ?? DEFAULT_BATTLE_BANNER)
+        : isBattleBannerId(user.battleBanner)
+          ? user.battleBanner
+          : DEFAULT_BATTLE_BANNER;
+      const battleStat = existing
+        ? (existing.battleStat ?? DEFAULT_BATTLE_STAT)
+        : isBattleStatId(user.battleStat)
+          ? user.battleStat
+          : DEFAULT_BATTLE_STAT;
+      const trickFx = existing
+        ? (existing.trickFx ?? DEFAULT_TRICK_FX)
+        : isTrickFxId(user.trickFx)
+          ? user.trickFx
+          : DEFAULT_TRICK_FX;
+      const achievements = existing
+        ? (existing.achievements ?? [])
+        : (user.achievements ?? []).filter(isAchievementId);
 
       this.db
         .prepare(
           `INSERT INTO users (
             user_id, display_name, device_token, username, password_hash,
-            firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin,
+            avatar_url, name_style, player_title, avatar_frame,
+            battle_banner, battle_stat, trick_fx, achievements_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(user_id) DO UPDATE SET
             display_name = excluded.display_name,
             device_token = excluded.device_token,
@@ -565,6 +701,14 @@ export class SqliteStore implements PersistenceStore {
           cardBack,
           preferredTableTheme,
           skin,
+          avatarUrl,
+          nameStyle,
+          playerTitle,
+          avatarFrame,
+          battleBanner,
+          battleStat,
+          trickFx,
+          JSON.stringify(achievements),
         );
 
       this.db
@@ -658,6 +802,36 @@ export class SqliteStore implements PersistenceStore {
       .run(theme, userId);
   }
 
+  async setAvatarUrl(userId: string, avatarUrl: string | null): Promise<void> {
+    this.db
+      .prepare('UPDATE users SET avatar_url = ?, last_seen = ? WHERE user_id = ?')
+      .run(avatarUrl, Date.now(), userId);
+  }
+
+  async setNameStyle(userId: string, nameStyle: NameStyleId): Promise<void> {
+    this.db.prepare('UPDATE users SET name_style = ? WHERE user_id = ?').run(nameStyle, userId);
+  }
+
+  async setPlayerTitle(userId: string, playerTitle: PlayerTitleId): Promise<void> {
+    this.db.prepare('UPDATE users SET player_title = ? WHERE user_id = ?').run(playerTitle, userId);
+  }
+
+  async setAvatarFrame(userId: string, avatarFrame: AvatarFrameId): Promise<void> {
+    this.db.prepare('UPDATE users SET avatar_frame = ? WHERE user_id = ?').run(avatarFrame, userId);
+  }
+
+  async setBattleBanner(userId: string, battleBanner: BattleBannerId): Promise<void> {
+    this.db.prepare('UPDATE users SET battle_banner = ? WHERE user_id = ?').run(battleBanner, userId);
+  }
+
+  async setBattleStat(userId: string, battleStat: BattleStatId): Promise<void> {
+    this.db.prepare('UPDATE users SET battle_stat = ? WHERE user_id = ?').run(battleStat, userId);
+  }
+
+  async setTrickFx(userId: string, trickFx: TrickFxId): Promise<void> {
+    this.db.prepare('UPDATE users SET trick_fx = ? WHERE user_id = ?').run(trickFx, userId);
+  }
+
   async recordGameResult(input: GameResultInput): Promise<GameRewards> {
     return this.runInTransaction(() => {
       const winnerExists =
@@ -689,6 +863,34 @@ export class SqliteStore implements PersistenceStore {
         winnerUserId,
         input.specialMove ?? null,
       );
+
+      for (const userId of validParticipantIds) {
+        const storedUser = this.getUserByIdSync(userId);
+        if (!storedUser) continue;
+        const updatedStats = this.getStatsSync(userId);
+        const evalResult = evaluateUnlockedAchievements(
+          updatedStats,
+          storedUser.achievements ?? [],
+          {
+            isWinner: userId === winnerUserId,
+            winReason: input.winReason,
+            didSpecialMove: input.specialMove?.authorUserId === userId,
+          },
+        );
+        if (evalResult.newlyUnlocked.length > 0) {
+          this.db
+            .prepare('UPDATE users SET achievements_json = ? WHERE user_id = ?')
+            .run(JSON.stringify(evalResult.all), userId);
+          const xpAward = xp.find((a) => a.userId === userId);
+          if (xpAward) {
+            for (const c of evalResult.newlyUnlockedCosmetics) {
+              if (!xpAward.unlocked.some((u) => u.kind === c.kind && u.id === c.id)) {
+                xpAward.unlocked.push(c);
+              }
+            }
+          }
+        }
+      }
 
       return { xp, trophies };
     });
@@ -814,6 +1016,10 @@ export class SqliteStore implements PersistenceStore {
         `SELECT
           u.user_id,
           u.display_name,
+          u.avatar_url,
+          u.name_style,
+          u.player_title,
+          u.avatar_frame,
           s.elo,
           s.wins,
           s.games_played,
@@ -826,6 +1032,10 @@ export class SqliteStore implements PersistenceStore {
       .all(n) as Array<{
       user_id: string;
       display_name: string;
+      avatar_url: string | null;
+      name_style: string | null;
+      player_title: string | null;
+      avatar_frame: string | null;
       elo: number;
       wins: number;
       games_played: number;
@@ -842,6 +1052,10 @@ export class SqliteStore implements PersistenceStore {
         gamesPlayed: Number(r.games_played),
         trophies,
         rank: rankForTrophies(trophies),
+        avatarUrl: r.avatar_url ?? null,
+        nameStyle: isNameStyleId(r.name_style) ? r.name_style : DEFAULT_NAME_STYLE,
+        playerTitle: isPlayerTitleId(r.player_title) ? r.player_title : DEFAULT_PLAYER_TITLE,
+        avatarFrame: isAvatarFrameId(r.avatar_frame) ? r.avatar_frame : DEFAULT_AVATAR_FRAME,
       };
     });
   }

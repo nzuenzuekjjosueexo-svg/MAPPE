@@ -1,33 +1,59 @@
 import { randomInt } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 import type {
+  AchievementId,
+  AvatarFrameId,
+  BattleBannerId,
+  BattleStatId,
   CardBackId,
   EmoteBroadcast,
   EmoteId,
+  NameStyleId,
+  PlayerTitleId,
   PublicRoomSummary,
   RoomState,
   RoomVisibility,
   SkinId,
   TableTheme,
+  TrickFxId,
 } from '../types/game.js';
 import {
   CARD_BACKS,
+  DEFAULT_AVATAR_FRAME,
+  DEFAULT_BATTLE_BANNER,
+  DEFAULT_BATTLE_STAT,
   DEFAULT_CARD_BACK,
+  DEFAULT_NAME_STYLE,
+  DEFAULT_PLAYER_TITLE,
   DEFAULT_SKIN,
+  DEFAULT_TRICK_FX,
+  isAvatarFrameId,
+  isBattleBannerId,
+  isBattleStatId,
   isCardBackId,
   isEmoteId,
+  isNameStyleId,
+  isPlayerTitleId,
   isSkinId,
   isTableTheme,
+  isTrickFxId,
 } from '../types/game.js';
 import {
+  AVATAR_FRAME_CATALOGUE,
+  BATTLE_BANNER_CATALOGUE,
+  BATTLE_STAT_CATALOGUE,
   buildCosmeticEntries,
   CARD_BACK_CATALOGUE,
   findCosmetic,
   findUncataloguedIds,
+  formatBattleStatLabel,
   isCosmeticUnlocked,
+  NAME_STYLE_CATALOGUE,
+  PLAYER_TITLE_CATALOGUE,
   progressForXp,
   SKIN_CATALOGUE,
   TABLE_THEME_CATALOGUE,
+  TRICK_FX_CATALOGUE,
   type CosmeticKind,
 } from '../game/xp.js';
 import { rankForTrophies, RANK_LADDER } from '../game/trophies.js';
@@ -59,7 +85,7 @@ import {
   setTurnEventEmitter,
   startGame,
 } from '../game/turnManager.js';
-import type { StoredUser, TournamentFormat } from '../db/types.js';
+import type { StoredStats, StoredUser, TournamentFormat } from '../db/types.js';
 import {
   cancelTournament,
   clearMatchEntryTimerForRoom,
@@ -108,6 +134,7 @@ import {
 } from './serialize.js';
 import type { SerializedCard } from './serialize.js';
 import { sanitizeDisplayText } from '../utils/sanitize.js';
+import { validateAvatarUrl } from '../utils/avatar.js';
 import {
   extractClientIpFromHeaders,
   IpBlocklist,
@@ -172,6 +199,10 @@ interface SetDisplayNamePayload {
   displayName: string;
 }
 
+interface SetAvatarPayload {
+  avatarUrl: string | null;
+}
+
 interface CreateTournamentPayload {
   name: string;
   format: TournamentFormat;
@@ -202,6 +233,15 @@ function isBotId(userId: string): boolean {
 
 const cardBackCache = new Map<string, CardBackId>();
 const skinCache = new Map<string, SkinId>();
+const avatarCache = new Map<string, string | null>();
+const nameStyleCache = new Map<string, NameStyleId>();
+const playerTitleCache = new Map<string, PlayerTitleId>();
+const avatarFrameCache = new Map<string, AvatarFrameId>();
+const battleBannerCache = new Map<string, BattleBannerId>();
+const battleStatCache = new Map<string, BattleStatId>();
+const battleStatLabelCache = new Map<string, string>();
+const trickFxCache = new Map<string, TrickFxId>();
+const achievementsCache = new Map<string, AchievementId[]>();
 
 function botCardBack(botId: string): CardBackId {
   let hash = 0;
@@ -212,17 +252,46 @@ function botCardBack(botId: string): CardBackId {
 }
 
 // [MODIF] Pré-alimentation du cache synchrone pour éviter toute requête asynchrone dans sanitizeRoomForClient.
-function warmCosmeticCache(user: StoredUser | null | undefined): void {
+function warmCosmeticCache(
+  user: StoredUser | null | undefined,
+  stats?: StoredStats | null,
+): void {
   if (!user) return;
+  const battleStat = user.battleStat ?? DEFAULT_BATTLE_STAT;
   cardBackCache.set(user.userId, user.cardBack ?? DEFAULT_CARD_BACK);
   skinCache.set(user.userId, user.skin ?? DEFAULT_SKIN);
+  avatarCache.set(user.userId, user.avatarUrl ?? null);
+  nameStyleCache.set(user.userId, user.nameStyle ?? DEFAULT_NAME_STYLE);
+  playerTitleCache.set(user.userId, user.playerTitle ?? DEFAULT_PLAYER_TITLE);
+  avatarFrameCache.set(user.userId, user.avatarFrame ?? DEFAULT_AVATAR_FRAME);
+  battleBannerCache.set(user.userId, user.battleBanner ?? DEFAULT_BATTLE_BANNER);
+  battleStatCache.set(user.userId, battleStat);
+  trickFxCache.set(user.userId, user.trickFx ?? DEFAULT_TRICK_FX);
+  achievementsCache.set(user.userId, user.achievements ?? []);
+  if (stats) {
+    battleStatLabelCache.set(user.userId, formatBattleStatLabel(battleStat, stats));
+  }
 }
 
 async function ensureCosmeticCache(userId: string): Promise<void> {
   if (isBotId(userId)) return;
-  if (cardBackCache.has(userId) && skinCache.has(userId)) return;
-  const user = await getStore().getUserById(userId);
-  if (user) warmCosmeticCache(user);
+  if (
+    cardBackCache.has(userId) &&
+    skinCache.has(userId) &&
+    avatarCache.has(userId) &&
+    nameStyleCache.has(userId) &&
+    playerTitleCache.has(userId) &&
+    avatarFrameCache.has(userId) &&
+    battleBannerCache.has(userId) &&
+    battleStatCache.has(userId) &&
+    battleStatLabelCache.has(userId) &&
+    trickFxCache.has(userId) &&
+    achievementsCache.has(userId)
+  ) {
+    return;
+  }
+  const [user, stats] = await Promise.all([getStore().getUserById(userId), getStats(userId)]);
+  if (user) warmCosmeticCache(user, stats);
 }
 
 function cardBackFor(userId: string): CardBackId {
@@ -235,30 +304,98 @@ function skinFor(userId: string): SkinId {
   return skinCache.get(userId) ?? DEFAULT_SKIN;
 }
 
+function avatarFor(userId: string): string | null {
+  if (isBotId(userId)) return null;
+  return avatarCache.get(userId) ?? null;
+}
+
+function nameStyleFor(userId: string): NameStyleId {
+  if (isBotId(userId)) return DEFAULT_NAME_STYLE;
+  return nameStyleCache.get(userId) ?? DEFAULT_NAME_STYLE;
+}
+
+function playerTitleFor(userId: string): PlayerTitleId {
+  if (isBotId(userId)) return DEFAULT_PLAYER_TITLE;
+  return playerTitleCache.get(userId) ?? DEFAULT_PLAYER_TITLE;
+}
+
+function avatarFrameFor(userId: string): AvatarFrameId {
+  if (isBotId(userId)) return DEFAULT_AVATAR_FRAME;
+  return avatarFrameCache.get(userId) ?? DEFAULT_AVATAR_FRAME;
+}
+
+function battleBannerFor(userId: string): BattleBannerId {
+  if (isBotId(userId)) return DEFAULT_BATTLE_BANNER;
+  return battleBannerCache.get(userId) ?? DEFAULT_BATTLE_BANNER;
+}
+
+function battleStatFor(userId: string): BattleStatId {
+  if (isBotId(userId)) return 'wins';
+  return battleStatCache.get(userId) ?? DEFAULT_BATTLE_STAT;
+}
+
+function battleStatLabelFor(userId: string): string | null {
+  if (isBotId(userId)) return 'IA · Table';
+  return battleStatLabelCache.get(userId) ?? null;
+}
+
+function trickFxFor(userId: string): TrickFxId {
+  if (isBotId(userId)) return DEFAULT_TRICK_FX;
+  return trickFxCache.get(userId) ?? DEFAULT_TRICK_FX;
+}
+
 function invalidateCosmeticCache(userId: string): void {
   cardBackCache.delete(userId);
   skinCache.delete(userId);
+  avatarCache.delete(userId);
+  nameStyleCache.delete(userId);
+  playerTitleCache.delete(userId);
+  avatarFrameCache.delete(userId);
+  battleBannerCache.delete(userId);
+  battleStatCache.delete(userId);
+  battleStatLabelCache.delete(userId);
+  trickFxCache.delete(userId);
+  achievementsCache.delete(userId);
 }
 
 // [MODIF] Construction asynchrone du catalogue cosmétique (SQLite / PostgreSQL).
 async function buildCosmeticCatalogue(userId: string) {
-  const stats = await getStats(userId);
+  const [stats, user] = await Promise.all([getStats(userId), getStore().getUserById(userId)]);
   const level = stats.level;
-  const user = await getStore().getUserById(userId);
-  warmCosmeticCache(user);
+  warmCosmeticCache(user, stats);
+  const achievements: AchievementId[] = user?.achievements ?? [];
   const selectedCardBack: CardBackId = user?.cardBack ?? DEFAULT_CARD_BACK;
   const preferredTableTheme: TableTheme | null = user?.preferredTableTheme ?? null;
   const selectedSkin: SkinId = user?.skin ?? DEFAULT_SKIN;
+  const selectedNameStyle: NameStyleId = user?.nameStyle ?? DEFAULT_NAME_STYLE;
+  const selectedPlayerTitle: PlayerTitleId = user?.playerTitle ?? DEFAULT_PLAYER_TITLE;
+  const selectedAvatarFrame: AvatarFrameId = user?.avatarFrame ?? DEFAULT_AVATAR_FRAME;
+  const selectedBattleBanner: BattleBannerId = user?.battleBanner ?? DEFAULT_BATTLE_BANNER;
+  const selectedBattleStat: BattleStatId = user?.battleStat ?? DEFAULT_BATTLE_STAT;
+  const selectedTrickFx: TrickFxId = user?.trickFx ?? DEFAULT_TRICK_FX;
 
   return {
     level,
     progression: progressForXp(stats.xp),
+    achievements,
     selectedCardBack,
     preferredTableTheme,
     selectedSkin,
-    cardBacks: buildCosmeticEntries(CARD_BACK_CATALOGUE, level, selectedCardBack),
-    tableThemes: buildCosmeticEntries(TABLE_THEME_CATALOGUE, level, preferredTableTheme),
-    skins: buildCosmeticEntries(SKIN_CATALOGUE, level, selectedSkin),
+    selectedNameStyle,
+    selectedPlayerTitle,
+    selectedAvatarFrame,
+    selectedBattleBanner,
+    selectedBattleStat,
+    selectedTrickFx,
+    cardBacks: buildCosmeticEntries(CARD_BACK_CATALOGUE, level, selectedCardBack, achievements),
+    tableThemes: buildCosmeticEntries(TABLE_THEME_CATALOGUE, level, preferredTableTheme, achievements),
+    skins: buildCosmeticEntries(SKIN_CATALOGUE, level, selectedSkin, achievements),
+    nameStyles: buildCosmeticEntries(NAME_STYLE_CATALOGUE, level, selectedNameStyle, achievements),
+    playerTitles: buildCosmeticEntries(PLAYER_TITLE_CATALOGUE, level, selectedPlayerTitle, achievements),
+    avatarFrames: buildCosmeticEntries(AVATAR_FRAME_CATALOGUE, level, selectedAvatarFrame, achievements),
+    battleBanners: buildCosmeticEntries(BATTLE_BANNER_CATALOGUE, level, selectedBattleBanner, achievements),
+    battleStats: buildCosmeticEntries(BATTLE_STAT_CATALOGUE, level, selectedBattleStat, achievements),
+    trickFx: buildCosmeticEntries(TRICK_FX_CATALOGUE, level, selectedTrickFx, achievements),
   };
 }
 
@@ -495,6 +632,14 @@ function sanitizeRoomForClient(roomCode: string, viewerUserId?: string) {
           isBot: isBotId(p.userId),
           cardBack: cardBackFor(p.userId),
           skin: skinFor(p.userId),
+          avatarUrl: avatarFor(p.userId),
+          nameStyle: nameStyleFor(p.userId),
+          playerTitle: playerTitleFor(p.userId),
+          avatarFrame: avatarFrameFor(p.userId),
+          battleBanner: battleBannerFor(p.userId),
+          battleStat: battleStatFor(p.userId),
+          battleStatLabel: battleStatLabelFor(p.userId),
+          trickFx: trickFxFor(p.userId),
           graceEndsAt: p.connected ? null : getGraceEndsAt(roomCode, p.userId),
         },
       ]),
@@ -622,7 +767,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       await Promise.all(
         result.participants
           .filter((p) => !isBotId(p.userId))
-          .map((p) => emitStatsToUser(io, p.userId)),
+          .map(async (p) => {
+            invalidateCosmeticCache(p.userId);
+            await ensureCosmeticCache(p.userId);
+            await emitStatsToUser(io, p.userId);
+          }),
       );
 
       for (const award of rewards.xp) {
@@ -679,6 +828,29 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
 
     bindSocket(socket.id, initialUserId);
     const uid = (): string => (socket.data.userId as string) || initialUserId;
+
+    const ensureJoinedAndReattached = (roomCode: string, userId: string): boolean => {
+      const room = rooms[roomCode];
+      const player = room?.players[userId];
+      if (!room || !player || player.left) return false;
+      const needsHeal =
+        !player.connected ||
+        player.socketId !== socket.id ||
+        getGraceEndsAt(roomCode, userId) !== null;
+      socket.join(roomCode);
+      if (needsHeal) {
+        reattachPlayer(roomCode, userId, socket.id);
+        emitRoomState(io, roomCode);
+        return true;
+      }
+      return false;
+    };
+
+    // Dès la connexion synchrone, annuler un éventuel délai de grâce sans attendre buildProfile().
+    const preExistingRoom = findRoomByUserId(initialUserId);
+    if (preExistingRoom) {
+      ensureJoinedAndReattached(preExistingRoom.code, initialUserId);
+    }
 
     console.log(
       `[socket] connecté : ${socket.id} → user ${initialUserId.slice(0, 8)}` +
@@ -739,23 +911,52 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
       const currentUserId = uid();
       const kind = payload?.kind as CosmeticKind | undefined;
-      if (kind !== 'card_back' && kind !== 'table_theme' && kind !== 'skin') {
+      if (
+        kind !== 'card_back' &&
+        kind !== 'table_theme' &&
+        kind !== 'skin' &&
+        kind !== 'name_style' &&
+        kind !== 'player_title' &&
+        kind !== 'avatar_frame' &&
+        kind !== 'battle_banner' &&
+        kind !== 'battle_stat' &&
+        kind !== 'trick_fx'
+      ) {
         ack?.({ ok: false, error: 'Type de cosmétique inconnu.' });
         return;
       }
 
       try {
-        const level = (await getStats(currentUserId)).level;
-        const id = payload?.id ?? null;
         const store = getStore();
+        const [stats, user] = await Promise.all([getStats(currentUserId), store.getUserById(currentUserId)]);
+        const level = stats.level;
+        const achievements = user?.achievements ?? [];
+        const id = payload?.id ?? null;
 
         if (id === null) {
-          if (kind !== 'table_theme') {
+          if (kind === 'table_theme') {
+            await store.setPreferredTableTheme(currentUserId, null);
+          } else if (kind === 'name_style') {
+            await store.setNameStyle(currentUserId, DEFAULT_NAME_STYLE);
+          } else if (kind === 'player_title') {
+            await store.setPlayerTitle(currentUserId, DEFAULT_PLAYER_TITLE);
+          } else if (kind === 'avatar_frame') {
+            await store.setAvatarFrame(currentUserId, DEFAULT_AVATAR_FRAME);
+          } else if (kind === 'battle_banner') {
+            await store.setBattleBanner(currentUserId, DEFAULT_BATTLE_BANNER);
+          } else if (kind === 'battle_stat') {
+            await store.setBattleStat(currentUserId, DEFAULT_BATTLE_STAT);
+          } else if (kind === 'trick_fx') {
+            await store.setTrickFx(currentUserId, DEFAULT_TRICK_FX);
+          } else {
             ack?.({ ok: false, error: 'Ce cosmétique ne peut pas être retiré.' });
             return;
           }
-          await store.setPreferredTableTheme(currentUserId, null);
+          invalidateCosmeticCache(currentUserId);
           ack?.({ ok: true, ...(await buildCosmeticCatalogue(currentUserId)) });
+          await emitStatsToUser(io, currentUserId);
+          const room = findRoomByUserId(currentUserId);
+          if (room) emitRoomState(io, room.code);
           return;
         }
 
@@ -763,7 +964,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           ack?.({ ok: false, error: 'Cosmétique introuvable.' });
           return;
         }
-        if (!isCosmeticUnlocked(kind, id, level)) {
+        if (!isCosmeticUnlocked(kind, id, level, achievements)) {
           ack?.({ ok: false, error: 'Cosmétique pas encore débloqué.' });
           return;
         }
@@ -774,6 +975,18 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           await store.setPreferredTableTheme(currentUserId, id);
         } else if (kind === 'skin' && isSkinId(id)) {
           await store.setSkin(currentUserId, id);
+        } else if (kind === 'name_style' && isNameStyleId(id)) {
+          await store.setNameStyle(currentUserId, id);
+        } else if (kind === 'player_title' && isPlayerTitleId(id)) {
+          await store.setPlayerTitle(currentUserId, id);
+        } else if (kind === 'avatar_frame' && isAvatarFrameId(id)) {
+          await store.setAvatarFrame(currentUserId, id);
+        } else if (kind === 'battle_banner' && isBattleBannerId(id)) {
+          await store.setBattleBanner(currentUserId, id);
+        } else if (kind === 'battle_stat' && isBattleStatId(id)) {
+          await store.setBattleStat(currentUserId, id);
+        } else if (kind === 'trick_fx' && isTrickFxId(id)) {
+          await store.setTrickFx(currentUserId, id);
         } else {
           ack?.({ ok: false, error: 'Cosmétique invalide.' });
           return;
@@ -781,6 +994,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
 
         invalidateCosmeticCache(currentUserId);
         ack?.({ ok: true, ...(await buildCosmeticCatalogue(currentUserId)) });
+        await emitStatsToUser(io, currentUserId);
 
         const room = findRoomByUserId(currentUserId);
         if (room) emitRoomState(io, room.code);
@@ -826,6 +1040,31 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       } catch (err) {
         console.error('[profil] échec set_display_name :', err);
         ack?.({ ok: false, error: 'Erreur interne.' });
+      }
+    });
+
+    socket.on('set_avatar', async (payload: SetAvatarPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'set_avatar', 15, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de modifications de photo. Patientez une minute.' });
+        return;
+      }
+      const currentUserId = uid();
+      const validated = validateAvatarUrl(payload?.avatarUrl ?? null);
+      if (!validated.ok) {
+        ack?.({ ok: false, error: validated.error });
+        return;
+      }
+
+      try {
+        await getStore().setAvatarUrl(currentUserId, validated.value);
+        avatarCache.set(currentUserId, validated.value);
+        const profile = await buildProfile(currentUserId);
+        ack?.({ ok: true, ...profile });
+        const room = findRoomByUserId(currentUserId);
+        if (room) emitRoomState(io, room.code);
+      } catch (err) {
+        console.error('[profil] échec set_avatar :', err);
+        ack?.({ ok: false, error: 'Impossible d’enregistrer la photo.' });
       }
     });
 
@@ -979,15 +1218,13 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           ...profile,
         });
 
-        if (prevUserId !== nextUserId) {
-          const activeRoom = findRoomByUserId(nextUserId);
-          if (activeRoom) {
-            const reattached = reattachPlayer(activeRoom.code, nextUserId, socket.id);
-            if (reattached) {
-              socket.join(activeRoom.code);
-              socket.emit('game_state_sync', buildGameStateSync(activeRoom.code, nextUserId));
-              emitRoomState(io, activeRoom.code);
-            }
+        const activeRoom = findRoomByUserId(nextUserId);
+        if (activeRoom) {
+          const reattached = reattachPlayer(activeRoom.code, nextUserId, socket.id);
+          if (reattached) {
+            socket.join(activeRoom.code);
+            socket.emit('game_state_sync', buildGameStateSync(activeRoom.code, nextUserId));
+            emitRoomState(io, activeRoom.code);
           }
         }
       } catch (err) {
@@ -1496,6 +1733,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         return;
       }
 
+      ensureJoinedAndReattached(roomCode, currentUserId);
       const result = startGame(roomCode);
       ack?.(sanitizeActionAck(result));
       if (result.ok) {
@@ -1522,6 +1760,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         return;
       }
 
+      ensureJoinedAndReattached(roomCode, currentUserId);
       const result = playerPlayCard(roomCode, currentUserId, card);
       ack?.(sanitizeActionAck(result));
       if (result.ok) emitRoomState(io, roomCode);
@@ -1538,6 +1777,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         ack?.({ ok: false, error: 'Code de salle requis.' });
         return;
       }
+      ensureJoinedAndReattached(roomCode, currentUserId);
       const result = playerDumpAll(roomCode, currentUserId);
       ack?.(sanitizeActionAck(result));
       if (result.ok) emitRoomState(io, roomCode);
@@ -1560,6 +1800,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         ack?.({ ok: false, error: 'Ralentissez un peu sur les emotes.' });
         return;
       }
+      ensureJoinedAndReattached(roomCode, currentUserId);
       const broadcast: EmoteBroadcast = {
         roomCode,
         userId: currentUserId,
@@ -1587,6 +1828,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         return;
       }
 
+      ensureJoinedAndReattached(roomCode, currentUserId);
       const result = replayGame(roomCode);
       ack?.(sanitizeActionAck(result));
       if (result.ok) {
@@ -1797,9 +2039,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       if (!stillLive) return;
 
       for (const roomCode of Object.keys(rooms)) {
-        if (!rooms[roomCode]?.players[currentUserId]) continue;
+        const player = rooms[roomCode]?.players[currentUserId];
+        if (!player || player.left) continue;
+        if (player.socketId && player.socketId !== socket.id) continue;
 
-        const { updated, roomDeleted } = handleSocketDisconnect(roomCode, currentUserId);
+        const { updated, roomDeleted } = handleSocketDisconnect(roomCode, currentUserId, socket.id);
         if (roomDeleted) {
           clearBotTimersForRoom(roomCode);
           logRoomRoster(roomCode, 'déconnexion (salle vide)');

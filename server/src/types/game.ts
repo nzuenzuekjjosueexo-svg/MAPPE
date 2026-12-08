@@ -130,6 +130,119 @@ export function isSkinId(value: unknown): value is SkinId {
   return typeof value === 'string' && (SKINS as readonly string[]).includes(value);
 }
 
+// ── Cosmétiques d'identité (façon Brawl Stars : pseudo, titre, cadre) ────────
+
+export const NAME_STYLES = [
+  'classique',
+  'cyan-neon',
+  'emeraude',
+  'rubis',
+  'or-royal',
+  'amethyste',
+  'chromatique',
+] as const;
+export type NameStyleId = (typeof NAME_STYLES)[number];
+export const DEFAULT_NAME_STYLE: NameStyleId = 'classique';
+
+export function isNameStyleId(value: unknown): value is NameStyleId {
+  return typeof value === 'string' && (NAME_STYLES as readonly string[]).includes(value);
+}
+
+export const ACHIEVEMENT_IDS = [
+  'triple_7_win',
+  'dump_all_5',
+  'special_move',
+  'wins_25',
+  'games_50',
+] as const;
+export type AchievementId = (typeof ACHIEVEMENT_IDS)[number];
+
+export function isAchievementId(value: unknown): value is AchievementId {
+  return typeof value === 'string' && (ACHIEVEMENT_IDS as readonly string[]).includes(value);
+}
+
+export const PLAYER_TITLES = [
+  'aucun',
+  'apprenti',
+  'roi-du-3',
+  'tout-ou-rien',
+  'chasseur-de-7',
+  'stratege',
+  'maitre-kora',
+  'legende',
+  'vainqueur-777',
+  'as-du-21',
+  'dompteur-kora',
+  'centurion',
+  'habitue-table',
+] as const;
+export type PlayerTitleId = (typeof PLAYER_TITLES)[number];
+export const DEFAULT_PLAYER_TITLE: PlayerTitleId = 'aucun';
+
+export function isPlayerTitleId(value: unknown): value is PlayerTitleId {
+  return typeof value === 'string' && (PLAYER_TITLES as readonly string[]).includes(value);
+}
+
+export const AVATAR_FRAMES = [
+  'aucun',
+  'cyan',
+  'emeraude',
+  'braise',
+  'or-royal',
+  'prismatique',
+] as const;
+export type AvatarFrameId = (typeof AVATAR_FRAMES)[number];
+export const DEFAULT_AVATAR_FRAME: AvatarFrameId = 'aucun';
+
+export function isAvatarFrameId(value: unknown): value is AvatarFrameId {
+  return typeof value === 'string' && (AVATAR_FRAMES as readonly string[]).includes(value);
+}
+
+// ── Cartes de combat & effets de pli ─────────────────────────────────────────
+
+export const BATTLE_BANNERS = [
+  'classique',
+  'aurore',
+  'emeraude',
+  'braise',
+  'or-imperial',
+  'galaxie',
+] as const;
+export type BattleBannerId = (typeof BATTLE_BANNERS)[number];
+export const DEFAULT_BATTLE_BANNER: BattleBannerId = 'classique';
+
+export function isBattleBannerId(value: unknown): value is BattleBannerId {
+  return typeof value === 'string' && (BATTLE_BANNERS as readonly string[]).includes(value);
+}
+
+export const BATTLE_STATS = [
+  'trophies',
+  'wins',
+  'level',
+  'triple7',
+  'dumpAll',
+] as const;
+export type BattleStatId = (typeof BATTLE_STATS)[number];
+export const DEFAULT_BATTLE_STAT: BattleStatId = 'trophies';
+
+export function isBattleStatId(value: unknown): value is BattleStatId {
+  return typeof value === 'string' && (BATTLE_STATS as readonly string[]).includes(value);
+}
+
+export const TRICK_FX = [
+  'classique',
+  'foudre',
+  'flammes',
+  'pluie-or',
+  'nova-prismatique',
+] as const;
+export type TrickFxId = (typeof TRICK_FX)[number];
+export const DEFAULT_TRICK_FX: TrickFxId = 'classique';
+
+export function isTrickFxId(value: unknown): value is TrickFxId {
+  return typeof value === 'string' && (TRICK_FX as readonly string[]).includes(value);
+}
+
 // ── Emotes de table ──────────────────────────────────────────────────────────
 
 /**

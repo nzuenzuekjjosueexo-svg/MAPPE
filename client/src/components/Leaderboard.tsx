@@ -1,6 +1,7 @@
 import type { LeaderboardEntry } from '../types';
 import { rankStyle } from '../utils/rank';
 import { IconArrowLeft, IconMedal, IconRefresh } from './Icons';
+import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 
 interface LeaderboardProps {
   connected: boolean;
@@ -92,16 +93,27 @@ export function Leaderboard({
                     >
                       {index + 1}
                     </span>
-                    <span className="grid place-items-center w-9 h-9 rounded-lg bg-[#11131B] border border-white/10 text-sm font-display font-bold text-slate-100 shrink-0">
-                      {(entry.displayName || 'I').charAt(0).toUpperCase()}
-                    </span>
+                    <PlayerAvatar
+                      size="sm"
+                      name={entry.displayName || 'Invité'}
+                      avatarUrl={entry.avatarUrl}
+                      avatarFrame={entry.avatarFrame}
+                    />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-slate-50 truncate">
-                        {entry.displayName || 'Invité'}
-                        {isSelf && (
-                          <span className="ml-1.5 text-xs font-normal text-[#00D4FF]">(vous)</span>
-                        )}
-                      </p>
+                      <StyledPlayerName
+                        name={entry.displayName || 'Invité'}
+                        nameStyle={entry.nameStyle}
+                        playerTitle={entry.playerTitle}
+                        showTitle
+                        suffix={
+                          isSelf ? (
+                            <span className="ml-0.5 text-xs font-normal text-[#00D4FF] shrink-0">
+                              (vous)
+                            </span>
+                          ) : undefined
+                        }
+                        nameClassName="text-sm font-semibold text-slate-50"
+                      />
                       <p className="text-xs text-[#8D98A8] truncate mt-0.5">
                         <span className={badge.textClass}>{badge.label}</span>
                         <span> · </span>

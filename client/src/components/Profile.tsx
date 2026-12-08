@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import type {
   AccountStatus,
   CosmeticCatalogueAck,
@@ -8,9 +8,29 @@ import type {
   XpProgress,
 } from '../types';
 import { rankStyle } from '../utils/rank';
+import { processAvatarFile } from '../utils/avatarImage';
+import {
+  formatLiveBattleStatLabel,
+  resolveBattleBannerClass,
+  resolvePlayerTitleLabel,
+  resolveTrickFxMeta,
+} from '../utils/playerCosmetics';
+import { usePrefs } from '../prefs/PrefsContext';
+import { centerOf, fx } from '../fx/engine';
 import { SkinGallery } from './SkinGallery';
 import { AuthForm } from './AuthForm';
-import { IconArrowLeft, IconCheck, IconLock, IconMail, IconShuffle, IconTrophy } from './Icons';
+import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
+import {
+  IconArrowLeft,
+  IconBolt,
+  IconCamera,
+  IconCheck,
+  IconLock,
+  IconMail,
+  IconShuffle,
+  IconTrash,
+  IconTrophy,
+} from './Icons';
 
 interface ProfileProps {
   connected: boolean;
@@ -25,6 +45,13 @@ interface ProfileProps {
   onSelectCardBack: (id: string) => Promise<boolean>;
   onSelectTableTheme: (id: string | null) => Promise<boolean>;
   onSelectSkin: (id: string) => Promise<boolean>;
+  onSelectNameStyle: (id: string) => Promise<boolean>;
+  onSelectPlayerTitle: (id: string) => Promise<boolean>;
+  onSelectAvatarFrame: (id: string) => Promise<boolean>;
+  onSelectBattleBanner: (id: string) => Promise<boolean>;
+  onSelectBattleStat: (id: string) => Promise<boolean>;
+  onSelectTrickFx: (id: string) => Promise<boolean>;
+  onSetAvatar: (avatarUrl: string | null) => Promise<boolean>;
   error: string | null;
   onBack: () => void;
   onClearError: () => void;
@@ -66,7 +93,15 @@ function StatCard({
 }
 
 type Panel = 'none' | 'name' | 'auth';
-type CosmeticTab = 'card_backs' | 'table_themes' | 'skins';
+type CosmeticTab =
+  | 'name_styles'
+  | 'player_titles'
+  | 'avatar_frames'
+  | 'battle_cards'
+  | 'trick_fx'
+  | 'card_backs'
+  | 'table_themes'
+  | 'skins';
 
 export function Profile({
   connected,
@@ -81,6 +116,13 @@ export function Profile({
   onSelectCardBack,
   onSelectTableTheme,
   onSelectSkin,
+  onSelectNameStyle,
+  onSelectPlayerTitle,
+  onSelectAvatarFrame,
+  onSelectBattleBanner,
+  onSelectBattleStat,
+  onSelectTrickFx,
+  onSetAvatar,
   error,
   onBack,
   onClearError,
@@ -91,10 +133,14 @@ export function Profile({
   onLogoutAccount,
   onDeleteAccount,
 }: ProfileProps) {
+  const { fxMult } = usePrefs();
   const [panel, setPanel] = useState<Panel>('none');
-  const [cosmeticTab, setCosmeticTab] = useState<CosmeticTab>('card_backs');
+  const [cosmeticTab, setCosmeticTab] = useState<CosmeticTab>('name_styles');
   const [cosmeticBusy, setCosmeticBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [nameInput, setNameInput] = useState(displayName);
   const [notice, setNotice] = useState<string | null>(null);
   const [showLadder, setShowLadder] = useState(false);
@@ -102,6 +148,11 @@ export function Profile({
 
   const claimed = account?.claimed ?? false;
   const shownName = displayName || account?.displayName || 'Invité';
+  const activeNameStyle = cosmetics?.selectedNameStyle ?? account?.nameStyle ?? 'classique';
+  const activePlayerTitle = cosmetics?.selectedPlayerTitle ?? account?.playerTitle ?? 'aucun';
+  const activeAvatarFrame = cosmetics?.selectedAvatarFrame ?? account?.avatarFrame ?? 'aucun';
+  const activeBattleBanner = cosmetics?.selectedBattleBanner ?? account?.battleBanner ?? 'classique';
+  const activeBattleStat = cosmetics?.selectedBattleStat ?? account?.battleStat ?? 'trophies';
   const accountLabel = claimed
     ? account?.email
       ? `Connecté · ${account.email}`
@@ -186,6 +237,76 @@ export function Profile({
     setCosmeticBusy(null);
   };
 
+  const chooseNameStyle = async (id: string) => {
+    if (cosmeticBusy) return;
+    setCosmeticBusy(`name:${id}`);
+    await onSelectNameStyle(id);
+    setCosmeticBusy(null);
+  };
+
+  const choosePlayerTitle = async (id: string) => {
+    if (cosmeticBusy) return;
+    setCosmeticBusy(`title:${id}`);
+    await onSelectPlayerTitle(id);
+    setCosmeticBusy(null);
+  };
+
+  const chooseAvatarFrame = async (id: string) => {
+    if (cosmeticBusy) return;
+    setCosmeticBusy(`frame:${id}`);
+    await onSelectAvatarFrame(id);
+    setCosmeticBusy(null);
+  };
+
+  const chooseBattleBanner = async (id: string) => {
+    if (cosmeticBusy) return;
+    setCosmeticBusy(`banner:${id}`);
+    await onSelectBattleBanner(id);
+    setCosmeticBusy(null);
+  };
+
+  const chooseBattleStat = async (id: string) => {
+    if (cosmeticBusy) return;
+    setCosmeticBusy(`stat:${id}`);
+    await onSelectBattleStat(id);
+    setCosmeticBusy(null);
+  };
+
+  const chooseTrickFx = async (id: string) => {
+    if (cosmeticBusy) return;
+    setCosmeticBusy(`fx:${id}`);
+    await onSelectTrickFx(id);
+    setCosmeticBusy(null);
+  };
+
+  const handlePhotoSelect = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || avatarBusy) return;
+    setAvatarError(null);
+    setNotice(null);
+    setAvatarBusy(true);
+    try {
+      const compressed = await processAvatarFile(file);
+      const ok = await onSetAvatar(compressed);
+      if (ok) setNotice('Photo de profil mise à jour. Elle apparaîtra dans vos matchs.');
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : 'Impossible de charger cette photo.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handlePhotoRemove = async () => {
+    if (avatarBusy) return;
+    setAvatarError(null);
+    setNotice(null);
+    setAvatarBusy(true);
+    const ok = await onSetAvatar(null);
+    setAvatarBusy(false);
+    if (ok) setNotice('Photo de profil retirée.');
+  };
+
   const ratio =
     stats && stats.gamesPlayed > 0 ? Math.round((stats.wins / stats.gamesPlayed) * 100) : 0;
 
@@ -218,16 +339,67 @@ export function Profile({
           <div className="flex flex-col gap-4 min-w-0">
             <section className="studio-hero p-5 sm:p-6">
               <div className="flex items-center gap-4">
-                <span className="grid place-items-center w-14 h-14 rounded-xl bg-[#171922] border border-[#00D4FF]/30 text-2xl font-display font-extrabold text-[#00D4FF] shrink-0">
-                  {shownName.charAt(0).toUpperCase()}
-                </span>
+                <PlayerAvatar
+                  size="lg"
+                  name={shownName}
+                  avatarUrl={account?.avatarUrl}
+                  avatarFrame={activeAvatarFrame}
+                />
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-xl font-display font-extrabold text-slate-50 truncate">
-                    {shownName}
+                  <h2 className="text-xl font-display font-extrabold text-slate-50 leading-tight">
+                    <StyledPlayerName
+                      name={shownName}
+                      nameStyle={activeNameStyle}
+                      playerTitle={activePlayerTitle}
+                      showTitle
+                    />
                   </h2>
-                  <p className="text-xs text-[#B4BECB] mt-0.5 truncate">{accountLabel}</p>
+                  <p className="text-xs text-[#B4BECB] mt-1 truncate">{accountLabel}</p>
                 </div>
               </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={handlePhotoSelect}
+                  aria-label="Choisir une photo de profil"
+                />
+                <button
+                  type="button"
+                  disabled={!connected || avatarBusy}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="btn-secondary min-h-[38px] px-3 py-1.5 rounded-xl text-xs"
+                >
+                  <IconCamera className="w-3.5 h-3.5 text-[#00D4FF]" />
+                  <span>
+                    {avatarBusy
+                      ? 'Enregistrement…'
+                      : account?.avatarUrl
+                        ? 'Changer la photo'
+                        : 'Ajouter une photo'}
+                  </span>
+                </button>
+                {account?.avatarUrl && (
+                  <button
+                    type="button"
+                    disabled={!connected || avatarBusy}
+                    onClick={() => void handlePhotoRemove()}
+                    className="btn-secondary min-h-[38px] px-3 py-1.5 rounded-xl text-xs text-rose-300"
+                  >
+                    <IconTrash className="w-3.5 h-3.5" />
+                    <span>Retirer</span>
+                  </button>
+                )}
+              </div>
+
+              {avatarError && (
+                <p role="alert" className="mt-2 text-xs text-rose-300">
+                  {avatarError}
+                </p>
+              )}
 
               {/* Niveau XP */}
               <div className="mt-5">
@@ -479,9 +651,14 @@ export function Profile({
               <span className="text-xs text-[#8D98A8]">Niveau {level}</span>
             </div>
 
-            <div className="grid grid-cols-3 gap-1 seg-track mb-4">
+            <div className="grid grid-cols-4 gap-1 seg-track mb-4">
               {(
                 [
+                  ['name_styles', 'Pseudo'],
+                  ['player_titles', 'Titres'],
+                  ['avatar_frames', 'Cadres'],
+                  ['battle_cards', 'Carte'],
+                  ['trick_fx', 'Effets'],
                   ['card_backs', 'Dos'],
                   ['table_themes', 'Décors'],
                   ['skins', 'Apparence'],
@@ -493,12 +670,355 @@ export function Profile({
                   data-active={cosmeticTab === tabId}
                   onClick={() => setCosmeticTab(tabId)}
                   aria-pressed={cosmeticTab === tabId}
-                  className="seg-btn min-h-[38px] py-1.5 px-2 text-xs"
+                  className="seg-btn min-h-[38px] py-1.5 px-1.5 text-[0.7rem] sm:text-xs whitespace-nowrap"
                 >
                   {label}
                 </button>
               ))}
             </div>
+
+            {cosmeticTab === 'name_styles' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {(cosmetics?.nameStyles ?? []).map((entry) => {
+                  const locked = !entry.unlocked;
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      disabled={locked || cosmeticBusy !== null}
+                      onClick={() => void chooseNameStyle(entry.id)}
+                      className={[
+                        'flex flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition min-w-0',
+                        entry.selected
+                          ? 'bg-[#00D4FF]/10 border-[#00D4FF]/60'
+                          : 'bg-[#1E212C] border-white/8 hover:border-white/20',
+                        locked ? 'opacity-50 cursor-not-allowed' : '',
+                      ].join(' ')}
+                    >
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="text-base font-display font-extrabold min-w-0 truncate">
+                          <StyledPlayerName name={shownName} nameStyle={entry.id} />
+                        </span>
+                        {entry.selected && <IconCheck className="w-4 h-4 text-[#00D4FF] shrink-0" />}
+                      </div>
+                      <div className="text-xs font-semibold text-slate-200">{entry.label}</div>
+                      <div className="text-[0.68rem] text-[#8D98A8] flex items-center gap-1 w-full truncate">
+                        {locked ? (
+                          <>
+                            <IconLock className="w-3 h-3 shrink-0" />
+                            <span>Niveau {entry.requiredLevel}</span>
+                          </>
+                        ) : entry.selected ? (
+                          <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                        ) : (
+                          <span className="truncate">{entry.hint}</span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {cosmeticTab === 'player_titles' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {(cosmetics?.playerTitles ?? []).map((entry) => {
+                  const locked = !entry.unlocked;
+                  const isExploit = Boolean(entry.achievementId);
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      disabled={locked || cosmeticBusy !== null}
+                      onClick={() => void choosePlayerTitle(entry.id)}
+                      className={[
+                        'flex flex-col items-start gap-1 rounded-xl border p-3.5 text-left transition min-w-0',
+                        entry.selected
+                          ? 'bg-[#00D4FF]/10 border-[#00D4FF]/60'
+                          : 'bg-[#1E212C] border-white/8 hover:border-white/20',
+                        locked ? 'opacity-55 cursor-not-allowed' : '',
+                      ].join(' ')}
+                    >
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          {isExploit && (
+                            <IconTrophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          )}
+                          <span
+                            className={
+                              entry.id === 'aucun'
+                                ? 'text-xs font-semibold text-slate-300'
+                                : 'player-title-tag text-xs truncate'
+                            }
+                          >
+                            {entry.label}
+                          </span>
+                        </span>
+                        {entry.selected && <IconCheck className="w-4 h-4 text-[#00D4FF] shrink-0" />}
+                      </div>
+                      <div className="text-[0.68rem] text-[#8D98A8] flex items-center gap-1 w-full truncate">
+                        {locked ? (
+                          <>
+                            <IconLock className="w-3 h-3 shrink-0" />
+                            <span className="truncate">
+                              {entry.unlockLabel ?? `Niveau ${entry.requiredLevel}`}
+                            </span>
+                          </>
+                        ) : entry.selected ? (
+                          <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                        ) : (
+                          <span className="truncate">{entry.hint}</span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {cosmeticTab === 'battle_cards' && (
+              <div className="flex flex-col gap-4">
+                {/* Aperçu en direct de la carte affichée avant chaque match */}
+                <div className="rounded-xl bg-[#11131B] border border-white/10 p-4 flex flex-col items-center gap-2">
+                  <div className="text-[0.65rem] uppercase tracking-wider text-[#8D98A8] font-semibold">
+                    Aperçu avant match
+                  </div>
+                  <div
+                    className={[
+                      'w-48 rounded-2xl px-3.5 py-3 flex flex-col items-center gap-1.5 text-center',
+                      resolveBattleBannerClass(activeBattleBanner),
+                    ].join(' ')}
+                  >
+                    <PlayerAvatar
+                      size="intro"
+                      name={shownName}
+                      avatarUrl={account?.avatarUrl}
+                      avatarFrame={activeAvatarFrame}
+                    />
+                    <StyledPlayerName
+                      name={shownName}
+                      nameStyle={activeNameStyle}
+                      nameClassName="text-sm font-bold truncate max-w-full"
+                    />
+                    {resolvePlayerTitleLabel(activePlayerTitle) && (
+                      <span className="player-title-tag text-[0.68rem] truncate max-w-full">
+                        {resolvePlayerTitleLabel(activePlayerTitle)}
+                      </span>
+                    )}
+                    <span className="px-2 py-0.5 rounded-md text-[0.68rem] font-bold text-slate-100 bg-black/55 border border-white/15">
+                      {formatLiveBattleStatLabel(activeBattleStat, stats, level)}
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-200 mb-2">Bannière</h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {(cosmetics?.battleBanners ?? []).map((entry) => {
+                      const locked = !entry.unlocked;
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          disabled={locked || cosmeticBusy !== null}
+                          onClick={() => void chooseBattleBanner(entry.id)}
+                          className={[
+                            'flex flex-col items-start gap-1.5 rounded-xl border p-2.5 text-left transition min-w-0',
+                            entry.selected
+                              ? 'bg-[#00D4FF]/10 border-[#00D4FF]/60'
+                              : 'bg-[#1E212C] border-white/8 hover:border-white/20',
+                            locked ? 'opacity-50 cursor-not-allowed' : '',
+                          ].join(' ')}
+                        >
+                          <div
+                            className={`h-7 w-full rounded-lg ${resolveBattleBannerClass(entry.id)}`}
+                            aria-hidden
+                          />
+                          <div className="flex items-center justify-between gap-1 w-full">
+                            <span className="text-xs font-semibold text-slate-100 truncate">
+                              {entry.label}
+                            </span>
+                            {entry.selected && <IconCheck className="w-3.5 h-3.5 text-[#00D4FF] shrink-0" />}
+                          </div>
+                          <div className="text-[0.65rem] text-[#8D98A8] flex items-center gap-1 w-full truncate">
+                            {locked ? (
+                              <>
+                                <IconLock className="w-3 h-3 shrink-0" />
+                                <span>Niv. {entry.requiredLevel}</span>
+                              </>
+                            ) : entry.selected ? (
+                              <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                            ) : (
+                              <span className="truncate">{entry.hint}</span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-200 mb-2">Statistique mise en avant</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(cosmetics?.battleStats ?? []).map((entry) => {
+                      const locked = !entry.unlocked;
+                      const previewVal = formatLiveBattleStatLabel(entry.id, stats, level);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          disabled={locked || cosmeticBusy !== null}
+                          onClick={() => void chooseBattleStat(entry.id)}
+                          className={[
+                            'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition min-w-0',
+                            entry.selected
+                              ? 'bg-[#00D4FF]/10 border-[#00D4FF]/60'
+                              : 'bg-[#1E212C] border-white/8 hover:border-white/20',
+                            locked ? 'opacity-50 cursor-not-allowed' : '',
+                          ].join(' ')}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-100 truncate">
+                              {entry.label}
+                            </div>
+                            <div className="text-[0.65rem] text-[#8D98A8] flex items-center gap-1 truncate">
+                              {locked ? (
+                                <>
+                                  <IconLock className="w-3 h-3 shrink-0" />
+                                  <span>Niv. {entry.requiredLevel}</span>
+                                </>
+                              ) : (
+                                <span className="truncate">{previewVal}</span>
+                              )}
+                            </div>
+                          </div>
+                          {entry.selected && <IconCheck className="w-4 h-4 text-[#00D4FF] shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {cosmeticTab === 'trick_fx' && (
+              <div className="flex flex-col gap-2.5">
+                {(cosmetics?.trickFx ?? []).map((entry) => {
+                  const locked = !entry.unlocked;
+                  const meta = resolveTrickFxMeta(entry.id);
+                  return (
+                    <div
+                      key={entry.id}
+                      className={[
+                        'flex items-center gap-2.5 rounded-xl border p-3 transition min-w-0',
+                        entry.selected
+                          ? 'bg-[#00D4FF]/10 border-[#00D4FF]/60'
+                          : 'bg-[#1E212C] border-white/8 hover:border-white/20',
+                      ].join(' ')}
+                    >
+                      <button
+                        type="button"
+                        disabled={locked || cosmeticBusy !== null}
+                        onClick={() => void chooseTrickFx(entry.id)}
+                        className={[
+                          'flex-1 flex items-center gap-3 text-left min-w-0',
+                          locked ? 'opacity-50 cursor-not-allowed' : '',
+                        ].join(' ')}
+                      >
+                        <span
+                          className="w-8 h-8 rounded-lg border border-white/15 bg-[#11131B] shrink-0 grid place-items-center"
+                          style={{ color: meta.accent }}
+                          aria-hidden
+                        >
+                          <IconBolt className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-semibold text-slate-100 truncate">
+                              {entry.label}
+                            </span>
+                            {entry.selected && (
+                              <IconCheck className="w-3.5 h-3.5 text-[#00D4FF] shrink-0" />
+                            )}
+                          </div>
+                          <div className="text-[0.68rem] text-[#8D98A8] flex items-center gap-1 truncate">
+                            {locked ? (
+                              <>
+                                <IconLock className="w-3 h-3 shrink-0" />
+                                <span>Niveau {entry.requiredLevel}</span>
+                              </>
+                            ) : entry.selected ? (
+                              <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                            ) : (
+                              <span className="truncate">{entry.hint}</span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          const c = centerOf(e.currentTarget);
+                          if (c) fx.trickWin(entry.id, c.x, c.y, Math.max(1, fxMult));
+                        }}
+                        className="btn-secondary min-h-[34px] px-2.5 py-1 rounded-lg text-[0.7rem] shrink-0"
+                      >
+                        Tester l’effet
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {cosmeticTab === 'avatar_frames' && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {(cosmetics?.avatarFrames ?? []).map((entry) => {
+                  const locked = !entry.unlocked;
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      disabled={locked || cosmeticBusy !== null}
+                      onClick={() => void chooseAvatarFrame(entry.id)}
+                      className={[
+                        'flex flex-col items-center gap-2 rounded-xl border p-3 text-center transition',
+                        entry.selected
+                          ? 'bg-[#00D4FF]/10 border-[#00D4FF]/60'
+                          : 'bg-[#1E212C] border-white/8 hover:border-white/20',
+                        locked ? 'opacity-50 cursor-not-allowed' : '',
+                      ].join(' ')}
+                    >
+                      <PlayerAvatar
+                        size="md"
+                        name={shownName}
+                        avatarUrl={account?.avatarUrl}
+                        avatarFrame={entry.id}
+                      />
+                      <div className="min-w-0 w-full">
+                        <div className="text-xs font-semibold text-slate-100 truncate">
+                          {entry.label}
+                        </div>
+                        <div className="text-[0.68rem] text-[#8D98A8] truncate flex items-center justify-center gap-1 mt-0.5">
+                          {locked ? (
+                            <>
+                              <IconLock className="w-3 h-3 shrink-0" />
+                              <span>Niv. {entry.requiredLevel}</span>
+                            </>
+                          ) : entry.selected ? (
+                            <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                          ) : (
+                            <span>{entry.hint}</span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {cosmeticTab === 'card_backs' && (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">

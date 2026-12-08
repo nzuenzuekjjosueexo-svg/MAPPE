@@ -76,6 +76,22 @@ export interface PlayerView {
   cardBack?: string;
   /** Skin équipé (habillage par assets). `'aucun'` = rendu CSS d'origine. */
   skin?: string;
+  /** Photo de profil (data URL compressée ou photo Google). */
+  avatarUrl?: string | null;
+  /** Style de pseudo façon Brawl Stars. */
+  nameStyle?: NameStyleId;
+  /** Titre de joueur affiché sous le pseudo. */
+  playerTitle?: PlayerTitleId;
+  /** Cadre autour de l'avatar. */
+  avatarFrame?: AvatarFrameId;
+  /** Bannière de carte de combat avant match. */
+  battleBanner?: BattleBannerId;
+  /** Identifiant de stat mise en avant sur la carte de combat. */
+  battleStat?: BattleStatId;
+  /** Libellé formaté de la stat affichée dans MatchIntro. */
+  battleStatLabel?: string | null;
+  /** Effet de victoire déclenché au gain d'un pli. */
+  trickFx?: TrickFxId;
   /**
    * Epoch ms de fin de la fenêtre de reconnexion. Non-null UNIQUEMENT pendant
    * celle-ci : la table affiche un compte à rebours au lieu d'un joueur figé.
@@ -276,6 +292,14 @@ export interface AccountStatus {
   username: string | null;
   email: string | null;
   hasFirebase: boolean;
+  avatarUrl?: string | null;
+  nameStyle?: NameStyleId;
+  playerTitle?: PlayerTitleId;
+  avatarFrame?: AvatarFrameId;
+  battleBanner?: BattleBannerId;
+  battleStat?: BattleStatId;
+  trickFx?: TrickFxId;
+  achievements?: AchievementId[];
 }
 
 /** Aggregated lifetime stats for a user. */
@@ -306,6 +330,10 @@ export interface LeaderboardEntry {
   trophies?: number;
   /** Rang dérivé côté serveur. */
   rank?: RankInfo;
+  avatarUrl?: string | null;
+  nameStyle?: NameStyleId;
+  playerTitle?: PlayerTitleId;
+  avatarFrame?: AvatarFrameId;
 }
 
 /** Broadcast when an absent player is folded out after the grace window. */
@@ -365,12 +393,25 @@ export interface XpProgress {
   isMaxLevel: boolean;
 }
 
+export type CosmeticKind =
+  | 'card_back'
+  | 'table_theme'
+  | 'skin'
+  | 'name_style'
+  | 'player_title'
+  | 'avatar_frame'
+  | 'battle_banner'
+  | 'battle_stat'
+  | 'trick_fx';
+
 export interface UnlockedCosmetic {
   id: string;
-  kind: 'card_back' | 'table_theme' | 'skin';
+  kind: CosmeticKind;
   label: string;
   hint: string;
   requiredLevel: number;
+  achievementId?: AchievementId;
+  unlockLabel?: string;
 }
 
 /** Gain d'XP d'une partie. Poussé via l'événement `xp_awarded`. */
@@ -566,17 +607,75 @@ export interface TournamentCancelledEvent {
   reason: string;
 }
 
-// ── Cosmétiques (dos de cartes, décors, skins) ───────────────────────────────
+// ── Cosmétiques (dos de cartes, décors, skins, identité) ─────────────────────
 
 export type CardBackId = 'classique' | 'quadrille' | 'vagues' | 'braise' | 'astral' | 'or-royal';
+
+export type NameStyleId =
+  | 'classique'
+  | 'cyan-neon'
+  | 'emeraude'
+  | 'rubis'
+  | 'or-royal'
+  | 'amethyste'
+  | 'chromatique';
+
+export type AchievementId =
+  | 'triple_7_win'
+  | 'dump_all_5'
+  | 'special_move'
+  | 'wins_25'
+  | 'games_50';
+
+export type PlayerTitleId =
+  | 'aucun'
+  | 'apprenti'
+  | 'roi-du-3'
+  | 'tout-ou-rien'
+  | 'chasseur-de-7'
+  | 'stratege'
+  | 'maitre-kora'
+  | 'legende'
+  | 'vainqueur-777'
+  | 'as-du-21'
+  | 'dompteur-kora'
+  | 'centurion'
+  | 'habitue-table';
+
+export type AvatarFrameId =
+  | 'aucun'
+  | 'cyan'
+  | 'emeraude'
+  | 'braise'
+  | 'or-royal'
+  | 'prismatique';
+
+export type BattleBannerId =
+  | 'classique'
+  | 'aurore'
+  | 'emeraude'
+  | 'braise'
+  | 'or-imperial'
+  | 'galaxie';
+
+export type BattleStatId = 'trophies' | 'wins' | 'level' | 'triple7' | 'dumpAll';
+
+export type TrickFxId =
+  | 'classique'
+  | 'foudre'
+  | 'flammes'
+  | 'pluie-or'
+  | 'nova-prismatique';
 
 /** Une entrée de catalogue enrichie de l'état du joueur courant. */
 export interface CosmeticEntryView {
   id: string;
-  kind: 'card_back' | 'table_theme' | 'skin';
+  kind: CosmeticKind;
   label: string;
   hint: string;
   requiredLevel: number;
+  achievementId?: AchievementId;
+  unlockLabel?: string;
   unlocked: boolean;
   selected: boolean;
 }
@@ -587,10 +686,23 @@ export interface CosmeticCatalogueAck {
   error?: string;
   level?: number;
   progression?: XpProgress;
+  achievements?: AchievementId[];
   selectedCardBack?: string;
   preferredTableTheme?: string | null;
   selectedSkin?: string;
+  selectedNameStyle?: NameStyleId;
+  selectedPlayerTitle?: PlayerTitleId;
+  selectedAvatarFrame?: AvatarFrameId;
+  selectedBattleBanner?: BattleBannerId;
+  selectedBattleStat?: BattleStatId;
+  selectedTrickFx?: TrickFxId;
   cardBacks?: CosmeticEntryView[];
   tableThemes?: CosmeticEntryView[];
   skins?: CosmeticEntryView[];
+  nameStyles?: CosmeticEntryView[];
+  playerTitles?: CosmeticEntryView[];
+  avatarFrames?: CosmeticEntryView[];
+  battleBanners?: CosmeticEntryView[];
+  battleStats?: CosmeticEntryView[];
+  trickFx?: CosmeticEntryView[];
 }

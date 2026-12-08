@@ -1,10 +1,20 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
-import type { TableTheme } from '../types';
+import type {
+  AvatarFrameId,
+  BattleBannerId,
+  NameStyleId,
+  PlayerTitleId,
+  TableTheme,
+} from '../types';
 import { usePrefs } from '../prefs/PrefsContext';
 import { sfx } from '../audio/sfx';
 import { haptics } from '../utils/haptics';
 import { fx } from '../fx/engine';
-import { IconBot } from './Icons';
+import {
+  resolveBattleBannerClass,
+  resolvePlayerTitleLabel,
+} from '../utils/playerCosmetics';
+import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 
 /* ==========================================================================
    Ouverture de partie — remplace le simple fondu d'avant-distribution.
@@ -29,6 +39,12 @@ export interface MatchIntroPlayer {
   isBot?: boolean;
   /** Le joueur local : pastille dorée, placée en bas de scène. */
   isSelf?: boolean;
+  avatarUrl?: string | null;
+  nameStyle?: NameStyleId;
+  playerTitle?: PlayerTitleId;
+  avatarFrame?: AvatarFrameId;
+  battleBanner?: BattleBannerId;
+  battleStatLabel?: string | null;
 }
 
 export interface MatchIntroProps {
@@ -105,15 +121,6 @@ const SPOTS: Record<2 | 3 | 4, IntroSpot[]> = {
 function spotsFor(count: number): IntroSpot[] {
   const table = SPOTS[Math.min(4, Math.max(2, count)) as 2 | 3 | 4];
   return Array.from({ length: Math.max(0, count) }, (_, i) => table[i % table.length]);
-}
-
-/** Initiales affichées dans la pastille : « Jo » ou « JD ». */
-function initials(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return '?';
-  const parts = trimmed.split(/\s+/);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
 }
 
 interface IntroPlan {
@@ -270,10 +277,12 @@ export function MatchIntro({ players, tableTheme, roomCode, onDone }: MatchIntro
         {roster.map((p, i) => {
           const spot = spots[i];
           if (!spot) return null;
+          const bannerClass = resolveBattleBannerClass(p.battleBanner);
+          const titleLabel = !p.isBot ? resolvePlayerTitleLabel(p.playerTitle) : null;
           return (
             <div
               key={p.id}
-              className="intro-player"
+              className={`intro-player intro-battle-card ${bannerClass}`}
               data-self={p.isSelf ? 'true' : undefined}
               data-bot={p.isBot ? 'true' : undefined}
               style={
@@ -286,11 +295,27 @@ export function MatchIntro({ players, tableTheme, roomCode, onDone }: MatchIntro
                 } as CSSProperties
               }
             >
-              <span className="intro-player__disc">
-                {p.isBot ? <IconBot className="w-5 h-5" /> : initials(p.name)}
-              </span>
-              <span className="intro-player__name">{p.name}</span>
-              {p.isBot && <span className="intro-player__tag">BOT</span>}
+              <PlayerAvatar
+                size="intro"
+                name={p.name}
+                avatarUrl={p.avatarUrl}
+                avatarFrame={p.avatarFrame}
+                isBot={p.isBot}
+              />
+              <StyledPlayerName
+                name={p.name}
+                nameStyle={p.nameStyle}
+                isBot={p.isBot}
+                nameClassName="intro-player__name"
+              />
+              {titleLabel && <span className="intro-player__title">{titleLabel}</span>}
+              {p.isBot ? (
+                <span className="intro-player__tag">BOT</span>
+              ) : (
+                p.battleStatLabel && (
+                  <span className="intro-player__stat">{p.battleStatLabel}</span>
+                )
+              )}
             </div>
           );
         })}

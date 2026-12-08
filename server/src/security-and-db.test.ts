@@ -23,6 +23,8 @@ import {
   isValidSessionToken,
   parseSessionCookie,
 } from './security/sessionCookie.js';
+import { validateAvatarUrl } from './utils/avatar.js';
+import { findUncataloguedIds } from './game/xp.js';
 import { sanitizeDisplayText } from './utils/sanitize.js';
 import {
   createTournament,
@@ -266,6 +268,141 @@ test('Session cookie : validation, parsing, attributs HttpOnly et restauration v
 
     const restoredMissingToken = await authenticate(undefined, claimedUser.user.deviceToken);
     assert.equal(restoredMissingToken.user.userId, claimedUser.user.userId);
+  } finally {
+    await store.close();
+  }
+});
+
+test('Avatar validation : magic bytes PNG/JPEG/WebP, Google URL, rejet SVG/XSS et taille max', () => {
+  const validPng = `data:image/png;base64,${Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+  ]).toString('base64')}`;
+  const validJpeg = `data:image/jpeg;base64,${Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+  ]).toString('base64')}`;
+  const validWebp = `data:image/webp;base64,${Buffer.from('RIFF\x24\x00\x00\x00WEBPVP8 ', 'latin1').toString('base64')}`;
+
+  assert.deepEqual(validateAvatarUrl(null), { ok: true, value: null });
+  assert.deepEqual(validateAvatarUrl(''), { ok: true, value: null });
+  assert.deepEqual(validateAvatarUrl(validPng), { ok: true, value: validPng });
+  assert.deepEqual(validateAvatarUrl(validJpeg), { ok: true, value: validJpeg });
+  assert.deepEqual(validateAvatarUrl(validWebp), { ok: true, value: validWebp });
+
+  const googleUrl = 'https://lh3.googleusercontent.com/a/ACg8ocSamplePhoto=s96-c';
+  assert.deepEqual(validateAvatarUrl(googleUrl), { ok: true, value: googleUrl });
+
+  const svgPayload = `data:image/svg+xml;base64,${Buffer.from('<svg onload="alert(1)"/>').toString('base64')}`;
+  assert.equal(validateAvatarUrl(svgPayload).ok, false);
+
+  const spoofedPng = `data:image/png;base64,${Buffer.from('<script>alert(1)</script>').toString('base64')}`;
+  assert.equal(validateAvatarUrl(spoofedPng).ok, false);
+
+  assert.equal(validateAvatarUrl('https://evil.example.com/avatar.png').ok, false);
+  assert.equal(validateAvatarUrl(`data:image/png;base64,${'A'.repeat(85_000)}`).ok, false);
+});
+
+test('Cosmétiques identité & avatar : persistance SQLite, classement et intégrité du catalogue', async () => {
+  assert.deepEqual(findUncataloguedIds(), []);
+
+  const store = initStore({ filename: ':memory:' });
+  try {
+    const { user } = await authenticate(undefined);
+    await setDisplayName(user.userId, 'Brawler');
+    const validPng = `data:image/png;base64,${Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]).toString('base64')}`;
+
+    await store.setAvatarUrl(user.userId, validPng);
+    await store.setNameStyle(user.userId, 'chromatique');
+    await store.setPlayerTitle(user.userId, 'roi-du-3');
+    await store.setAvatarFrame(user.userId, 'or-royal');
+    await store.setBattleBanner(user.userId, 'braise');
+    await store.setBattleStat(user.userId, 'triple7');
+    await store.setTrickFx(user.userId, 'pluie-or');
+
+    const stored = await store.getUserById(user.userId);
+    assert.equal(stored?.avatarUrl, validPng);
+    assert.equal(stored?.nameStyle, 'chromatique');
+    assert.equal(stored?.playerTitle, 'roi-du-3');
+    assert.equal(stored?.avatarFrame, 'or-royal');
+    assert.equal(stored?.battleBanner, 'braise');
+    assert.equal(stored?.battleStat, 'triple7');
+    assert.equal(stored?.trickFx, 'pluie-or');
+
+    const status = await getAccountStatus(user.userId);
+    assert.equal(status?.avatarUrl, validPng);
+    assert.equal(status?.nameStyle, 'chromatique');
+    assert.equal(status?.playerTitle, 'roi-du-3');
+    assert.equal(status?.avatarFrame, 'or-royal');
+    assert.equal(status?.battleBanner, 'braise');
+    assert.equal(status?.battleStat, 'triple7');
+    assert.equal(status?.trickFx, 'pluie-or');
+    assert.deepEqual(status?.achievements, []);
+
+    const { user: rival } = await authenticate(undefined);
+    const koraAward = await store.recordGameResult({
+      roomCode: 'FX01',
+      startedAt: Date.now() - 1000,
+      endedAt: Date.now(),
+      winReason: 'last_trick',
+      winnerUserId: user.userId,
+      specialMove: {
+        kind: 'kora',
+        label: 'KORA',
+        penalties: 1,
+        authorBonus: 5,
+        targetPenalty: -5,
+        hint: '',
+        authorUserId: user.userId,
+        targetUserIds: [rival.userId],
+        turns: [5],
+      },
+      participants: [
+        { userId: user.userId, placement: 1, eliminated: false },
+        { userId: rival.userId, placement: null, eliminated: false },
+      ],
+    });
+    assert.ok(
+      koraAward[user.userId]?.unlocked.some(
+        (u) => u.kind === 'player_title' && u.id === 'dompteur-kora',
+      ),
+      'kora win unlocks dompteur-kora title',
+    );
+    const afterKora = await store.getUserById(user.userId);
+    assert.ok(afterKora?.achievements.includes('special_move'));
+
+    const triple7Award = await store.recordGameResult({
+      roomCode: 'FX02',
+      startedAt: Date.now() - 1000,
+      endedAt: Date.now(),
+      winReason: 'triple_7',
+      winnerUserId: user.userId,
+      specialMove: null,
+      participants: [
+        { userId: user.userId, placement: 1, eliminated: false },
+        { userId: rival.userId, placement: null, eliminated: false },
+      ],
+    });
+    assert.ok(
+      triple7Award[user.userId]?.unlocked.some(
+        (u) => u.kind === 'player_title' && u.id === 'vainqueur-777',
+      ),
+      'triple_7 win unlocks vainqueur-777 title',
+    );
+    const statusAfter = await getAccountStatus(user.userId);
+    assert.ok(statusAfter?.achievements.includes('special_move'));
+    assert.ok(statusAfter?.achievements.includes('triple_7_win'));
+
+    const lb = await store.getLeaderboard(10);
+    const row = lb.find((r) => r.userId === user.userId);
+    assert.equal(row?.avatarUrl, validPng);
+    assert.equal(row?.nameStyle, 'chromatique');
+    assert.equal(row?.playerTitle, 'roi-du-3');
+    assert.equal(row?.avatarFrame, 'or-royal');
+
+    await store.setAvatarUrl(user.userId, null);
+    const cleared = await store.getUserById(user.userId);
+    assert.equal(cleared?.avatarUrl, null);
   } finally {
     await store.close();
   }

@@ -7,10 +7,17 @@
  */
 
 import type {
+  AchievementId,
+  AvatarFrameId,
+  BattleBannerId,
+  BattleStatId,
   CardBackId,
+  NameStyleId,
+  PlayerTitleId,
   SkinId,
   SpecialMoveSummary,
   TableTheme,
+  TrickFxId,
   WinReason,
 } from '../types/game.js';
 import type { CosmeticDefinition, XpProgress } from '../game/xp.js';
@@ -37,6 +44,22 @@ export interface StoredUser {
   preferredTableTheme: TableTheme | null;
   /** Skin équipé (`'aucun'` conserve le rendu CSS d'origine). */
   skin: SkinId;
+  /** Photo de profil (data URI compressée ou URL Google), null si absente. */
+  avatarUrl?: string | null;
+  /** Style visuel du pseudo façon Brawl Stars. */
+  nameStyle?: NameStyleId;
+  /** Titre de joueur affiché sous/près du pseudo. */
+  playerTitle?: PlayerTitleId;
+  /** Cadre autour de l'avatar. */
+  avatarFrame?: AvatarFrameId;
+  /** Bannière de carte de combat avant match. */
+  battleBanner?: BattleBannerId;
+  /** Statistique mise en avant sur la carte de combat. */
+  battleStat?: BattleStatId;
+  /** Effet visuel à la victoire d'un pli. */
+  trickFx?: TrickFxId;
+  /** Exploits débloqués par le joueur. */
+  achievements?: AchievementId[];
 }
 
 /** Statistiques cumulées d'un joueur. Miroir de la table `stats`. */
@@ -97,6 +120,10 @@ export interface LeaderboardEntry {
   gamesPlayed: number;
   trophies: number;
   rank: RankInfo;
+  avatarUrl?: string | null;
+  nameStyle?: NameStyleId;
+  playerTitle?: PlayerTitleId;
+  avatarFrame?: AvatarFrameId;
 }
 
 /** Participant d'une partie enregistrée. */
@@ -214,6 +241,13 @@ export interface PersistenceStore {
   setCardBack(userId: string, cardBack: CardBackId): Promise<void>;
   setPreferredTableTheme(userId: string, theme: TableTheme | null): Promise<void>;
   setSkin(userId: string, skin: SkinId): Promise<void>;
+  setAvatarUrl(userId: string, avatarUrl: string | null): Promise<void>;
+  setNameStyle(userId: string, nameStyle: NameStyleId): Promise<void>;
+  setPlayerTitle(userId: string, playerTitle: PlayerTitleId): Promise<void>;
+  setAvatarFrame(userId: string, avatarFrame: AvatarFrameId): Promise<void>;
+  setBattleBanner(userId: string, battleBanner: BattleBannerId): Promise<void>;
+  setBattleStat(userId: string, battleStat: BattleStatId): Promise<void>;
+  setTrickFx(userId: string, trickFx: TrickFxId): Promise<void>;
 
   incrementStats(userId: string, delta: Partial<Omit<StoredStats, 'userId'>>): Promise<void>;
   getLeaderboard(limit: number): Promise<LeaderboardEntry[]>;

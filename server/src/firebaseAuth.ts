@@ -9,6 +9,7 @@ export interface VerifiedFirebaseToken {
   email: string | null;
   emailVerified: boolean;
   name: string | null;
+  picture?: string | null;
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -62,11 +63,13 @@ export async function verifyFirebaseIdToken(
     if (!decoded.uid) return null;
     const rawEmail = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
     const rawName = typeof decoded.name === 'string' ? decoded.name.trim() : '';
+    const rawPicture = typeof decoded.picture === 'string' ? decoded.picture.trim() : '';
     return {
       uid: decoded.uid,
       email: rawEmail || null,
       emailVerified: Boolean(decoded.email_verified),
       name: rawName || null,
+      picture: rawPicture || null,
     };
   } catch {
     return null;

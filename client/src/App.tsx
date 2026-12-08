@@ -190,6 +190,36 @@ export function App() {
     [selectCosmetic],
   );
 
+  const handleSelectNameStyle = useCallback(
+    (id: string) => selectCosmetic('name_style', id),
+    [selectCosmetic],
+  );
+
+  const handleSelectPlayerTitle = useCallback(
+    (id: string) => selectCosmetic('player_title', id),
+    [selectCosmetic],
+  );
+
+  const handleSelectAvatarFrame = useCallback(
+    (id: string) => selectCosmetic('avatar_frame', id),
+    [selectCosmetic],
+  );
+
+  const handleSelectBattleBanner = useCallback(
+    (id: string) => selectCosmetic('battle_banner', id),
+    [selectCosmetic],
+  );
+
+  const handleSelectBattleStat = useCallback(
+    (id: string) => selectCosmetic('battle_stat', id),
+    [selectCosmetic],
+  );
+
+  const handleSelectTrickFx = useCallback(
+    (id: string) => selectCosmetic('trick_fx', id),
+    [selectCosmetic],
+  );
+
   const openProfile = useCallback(() => {
     clearError();
     void refreshProfile();
@@ -324,6 +354,13 @@ export function App() {
           onSelectCardBack={handleSelectCardBack}
           onSelectTableTheme={handleSelectTableTheme}
           onSelectSkin={handleSelectSkin}
+          onSelectNameStyle={handleSelectNameStyle}
+          onSelectPlayerTitle={handleSelectPlayerTitle}
+          onSelectAvatarFrame={handleSelectAvatarFrame}
+          onSelectBattleBanner={handleSelectBattleBanner}
+          onSelectBattleStat={handleSelectBattleStat}
+          onSelectTrickFx={handleSelectTrickFx}
+          onSetAvatar={game.setAvatar}
           error={game.error}
           onBack={backHomeAndClear}
           onClearError={clearError}

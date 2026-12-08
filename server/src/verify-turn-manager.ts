@@ -18,6 +18,7 @@ import {
   setTurnEventEmitter,
   setStatsRecorder,
   findRoomByUserId,
+  getGraceEndsAt,
   handleSocketDisconnect,
   handlePlayerLeave,
   reattachPlayer,
@@ -146,6 +147,40 @@ const demanded = room.turn!.demandedSuit!;
 const otherCard = getValidPlays(otherHand, demanded)[0];
 const play2 = playerPlayCard(code, otherId, otherCard);
 console.assert(play2.ok && play2.turnResolved, `other play + resolve: ${play2.error}`);
+
+// Regression check: holding 4♥ and 9♥ when 5♥ is led allows playing the lower card (4♥).
+{
+  const lowChoiceCode = 'LOWCH';
+  rooms[lowChoiceCode] = createEmptyRoom(lowChoiceCode);
+  addPlayerToRoom(rooms[lowChoiceCode], 'lc1', 'LC1', 's-lc1');
+  addPlayerToRoom(rooms[lowChoiceCode], 'lc2', 'LC2', 's-lc2');
+  startPlayableGame(lowChoiceCode);
+  const lcRoom = rooms[lowChoiceCode];
+  const lcLeader = lcRoom.leaderId;
+  const lcFollower = lcRoom.playerOrder.find((id) => id !== lcLeader)!;
+  const fiveHeart = createCard('heart', 5);
+  const fourHeart = createCard('heart', 4);
+  const nineHeart = createCard('heart', 9);
+  lcRoom.players[lcLeader].hand = [fiveHeart, createCard('club', 6), createCard('spade', 7)];
+  lcRoom.players[lcFollower].hand = [fourHeart, nineHeart, createCard('diamond', 8)];
+
+  const lcValid = getValidPlays(lcRoom.players[lcFollower].hand, 'heart');
+  console.assert(
+    lcValid.length === 2 &&
+      lcValid.some((c) => c.rank === 4) &&
+      lcValid.some((c) => c.rank === 9),
+    'lower-card choice: both 4♥ and 9♥ are valid plays',
+  );
+  const lead5 = playerPlayCard(lowChoiceCode, lcLeader, fiveHeart);
+  console.assert(lead5.ok, 'lower-card choice: leader plays 5♥');
+  const follow4 = playerPlayCard(lowChoiceCode, lcFollower, fourHeart);
+  console.assert(follow4.ok && follow4.turnResolved, 'lower-card choice: follower allowed to play 4♥ while holding 9♥');
+  console.assert(
+    lcRoom.players[lcFollower].hand.some((c) => c.suit === 'heart' && c.rank === 9),
+    'lower-card choice: 9♥ preserved in hand',
+  );
+  removeRoom(lowChoiceCode);
+}
 
 // Reconnection smoke: a mid-game socket drop marks the player offline (grace),
 // keeps them in the room, and reattach restores them with a new socketId.
@@ -444,12 +479,39 @@ addPlayerToRoom(rooms[gcode3], 'k3', 'K3', 's-k3');
 startPlayableGame(gcode3);
 const groom3 = rooms[gcode3];
 const rejoining = groom3.playerOrder.find((id) => id !== groom3.leaderId)!;
-handleSocketDisconnect(gcode3, rejoining);
+handleSocketDisconnect(gcode3, rejoining, 's-' + rejoining);
 reattachPlayer(gcode3, rejoining, 's-k-new');
+console.assert(events.includes(`${gcode3}:player_reconnected`), 'grace-rc: player_reconnected emitted');
+console.assert(getGraceEndsAt(gcode3, rejoining) === null, 'grace-rc: grace timer cleared on reattach');
+// Stale disconnect from old socket must NOT drop the reattached player.
+const staleRes = handleSocketDisconnect(gcode3, rejoining, 's-old-stale');
+console.assert(!staleRes.updated, 'grace-rc: stale socket disconnect ignored');
+console.assert(groom3.players[rejoining].connected === true, 'grace-rc: player stays online after stale disconnect');
 await delay(80);
 console.assert(!groom3.players[rejoining].eliminated, 'grace-rc: reconnect cancels the timeout');
 console.assert(groom3.players[rejoining].connected === true, 'grace-rc: player back online');
 removeRoom(gcode3);
+
+// (D) Playing a card while still flagged offline/grace-pending heals connection and cancels timeout.
+const gcode4 = 'GRACE_PLAY';
+rooms[gcode4] = createEmptyRoom(gcode4);
+addPlayerToRoom(rooms[gcode4], 'p1', 'P1', 's-p1');
+addPlayerToRoom(rooms[gcode4], 'p2', 'P2', 's-p2');
+startPlayableGame(gcode4);
+const groom4 = rooms[gcode4];
+const activeLeader = groom4.leaderId;
+const leadCard = pickLeaderCard(groom4.players[activeLeader].hand);
+handleSocketDisconnect(gcode4, activeLeader, 's-' + activeLeader);
+console.assert(groom4.players[activeLeader].connected === false, 'grace-play: leader marked offline');
+console.assert(getGraceEndsAt(gcode4, activeLeader) !== null, 'grace-play: grace timer active');
+const healedPlay = playerPlayCard(gcode4, activeLeader, leadCard);
+console.assert(healedPlay.ok, 'grace-play: active play succeeds');
+console.assert(groom4.players[activeLeader].connected === true, 'grace-play: active play restores connected=true');
+console.assert(getGraceEndsAt(gcode4, activeLeader) === null, 'grace-play: active play cancels grace timer');
+await delay(80);
+console.assert(groom4.gamePhase === 'playing', 'grace-play: match does NOT forfeit active player');
+console.assert(!groom4.players[activeLeader].eliminated, 'grace-play: active player not eliminated');
+removeRoom(gcode4);
 
 // ── Bots: solo room + at least one full trick ───────────────────────────────
 const botHost = 'u-solo';

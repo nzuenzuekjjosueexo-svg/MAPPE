@@ -7,6 +7,7 @@ import type {
   Card,
   CardPlayedEvent,
   CosmeticCatalogueAck,
+  CosmeticKind,
   EmoteBroadcast,
   EmoteId,
   GameOverEvent,
@@ -1428,7 +1429,7 @@ export function useGame() {
         // manqué laisserait un compte à rebours fantôme sur un siège occupé).
         const reconnectingPlayers: Record<string, number> = {};
         for (const p of Object.values(room.players)) {
-          if (!p.connected && p.graceEndsAt != null) {
+          if (!p.connected && !p.eliminated && p.graceEndsAt != null) {
             reconnectingPlayers[p.id] = p.graceEndsAt - clockOffsetRef.current;
           }
         }
@@ -1821,13 +1822,48 @@ export function useGame() {
       );
     });
 
+    socket.on('player_reconnected', (payload: { userId: string; name?: string }) => {
+      applyState((s) => {
+        const nextReconnecting = { ...s.reconnectingPlayers };
+        delete nextReconnecting[payload.userId];
+        const nextRoom =
+          s.room && s.room.players[payload.userId]
+            ? {
+                ...s.room,
+                players: {
+                  ...s.room.players,
+                  [payload.userId]: {
+                    ...s.room.players[payload.userId],
+                    connected: true,
+                    graceEndsAt: null,
+                  },
+                },
+              }
+            : s.room;
+        const name = payload.name ?? s.room?.players?.[payload.userId]?.name;
+        return withEvent(
+          {
+            ...s,
+            room: nextRoom,
+            reconnectingPlayers: nextReconnecting,
+            statusMessage: name ? `${name} s’est reconnecté` : 'Un joueur s’est reconnecté',
+          },
+          'player_reconnected',
+          payload,
+        );
+      });
+    });
+
     socket.on('player_timed_out', (payload: PlayerTimedOutEvent) => {
       applyState((s) => {
         const name =
           payload?.name ?? (payload?.userId ? s.room?.players?.[payload.userId]?.name : undefined);
+        const nextReconnecting = { ...s.reconnectingPlayers };
+        if (payload?.userId) delete nextReconnecting[payload.userId];
         return withEvent(
           {
             ...s,
+            reconnectingPlayers: nextReconnecting,
             statusMessage: name
               ? `${name} déclaré forfait (absent trop longtemps)`
               : 'Un joueur absent a été déclaré forfait',
@@ -1869,6 +1905,14 @@ export function useGame() {
         appViewRef.current = nextView;
         const endsAt =
           room?.turn?.timerEndsAt != null ? room.turn.timerEndsAt - clockOffsetRef.current : null;
+        const reconnectingPlayers: Record<string, number> = {};
+        if (room) {
+          for (const p of Object.values(room.players)) {
+            if (!p.connected && !p.eliminated && p.graceEndsAt != null) {
+              reconnectingPlayers[p.id] = p.graceEndsAt - clockOffsetRef.current;
+            }
+          }
+        }
         if (payload.tournament) currentTournamentIdRef.current = payload.tournament.tournamentId;
         return withEvent(
           {
@@ -1877,6 +1921,7 @@ export function useGame() {
             roomCode: room?.code ?? s.roomCode,
             appView: nextView,
             reconnecting: false,
+            reconnectingPlayers,
             disconnectedAt: null,
             graceMs: payload.graceMs || s.graceMs,
             clockOffsetMs: clockOffsetRef.current,
@@ -2427,7 +2472,7 @@ export function useGame() {
    * catalogue à jour — on n'applique jamais un choix côté client sans son aval.
    */
   const selectCosmetic = useCallback(
-    async (kind: 'card_back' | 'table_theme' | 'skin', id: string | null): Promise<boolean> => {
+    async (kind: CosmeticKind, id: string | null): Promise<boolean> => {
       // Les images du skin sont chargées AVANT l'aller-retour : sans cela, la
       // table apparaît un instant sans habillage au moment du changement.
       if (kind === 'skin' && id) preloadSkin(id);
@@ -2441,6 +2486,35 @@ export function useGame() {
         ...s,
         cosmetics: res,
         progression: res.progression ?? s.progression,
+        error: null,
+      }));
+      return true;
+    },
+    [applyState, emit],
+  );
+
+  const setAvatar = useCallback(
+    async (avatarUrl: string | null): Promise<boolean> => {
+      const res = await emit<{
+        ok: boolean;
+        error?: string;
+        account?: AccountStatus | null;
+        stats?: UserStats | null;
+        progression?: XpProgress;
+        rank?: RankInfo;
+        rankLadder?: RankTierSummary[];
+      }>('set_avatar', { avatarUrl });
+      if (!res.ok) {
+        applyState((s) => ({ ...s, error: res.error ?? 'Impossible d’enregistrer la photo.' }));
+        return false;
+      }
+      applyState((s) => ({
+        ...s,
+        account: res.account ?? s.account,
+        stats: res.stats ?? s.stats,
+        progression: res.progression ?? s.progression,
+        rank: res.rank ?? s.rank,
+        rankLadder: res.rankLadder ?? s.rankLadder,
         error: null,
       }));
       return true;
@@ -3159,6 +3233,7 @@ export function useGame() {
     // ── Cosmétiques ─────────────────────────────────────────────────────────
     getCosmetics,
     selectCosmetic,
+    setAvatar,
     // ── Navigateur de tables publiques ──────────────────────────────────────
     listPublicRooms,
     joinRandomRoom,

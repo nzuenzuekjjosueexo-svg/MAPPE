@@ -40,6 +40,9 @@ import { SettingsPanel } from './SettingsPanel';
 import { DEFAULT_EMOTES, EmoteWheel } from './EmoteWheel';
 import { XpBar } from './XpBar';
 import { BrandLogo } from './BrandLogo';
+import { usePrefs } from '../prefs/PrefsContext';
+import { centerOf, fx } from '../fx/engine';
+import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import {
   IconBolt,
   IconCards,
@@ -167,7 +170,9 @@ export function GameTable({
   const bankRef = useRef<HTMLDivElement | null>(null);
   const gameRootRef = useRef<HTMLDivElement | null>(null);
   const handBarRef = useRef<HTMLElement | null>(null);
+  const lastTrickFxSeqRef = useRef<number | null>(null);
 
+  const { fxMult, reducedMotion } = usePrefs();
   const layout = useLayoutMode();
   const isMobile = layout === 'mobile';
   const isHost = room.hostId === playerId;
@@ -235,10 +240,30 @@ export function GameTable({
           name: p?.name ?? 'Joueur',
           isBot: Boolean(p?.isBot),
           isSelf: id === playerId,
+          avatarUrl: p?.avatarUrl ?? null,
+          nameStyle: p?.nameStyle,
+          playerTitle: p?.playerTitle,
+          avatarFrame: p?.avatarFrame,
+          battleBanner: p?.battleBanner,
+          battleStatLabel: p?.battleStatLabel ?? null,
         };
       }),
     [seats, room.players, playerId],
   );
+
+  useEffect(() => {
+    if (reducedMotion || fxMult <= 0) return;
+    if (display.stepKind !== 'winner_highlight' || display.phase !== 'winner' || !display.winnerId) {
+      return;
+    }
+    if (lastTrickFxSeqRef.current === display.stepSeq) return;
+    lastTrickFxSeqRef.current = display.stepSeq;
+    const winner = room.players[display.winnerId];
+    const center = centerOf(trickZoneRef.current);
+    const x = center?.x ?? window.innerWidth / 2;
+    const y = center?.y ?? window.innerHeight * 0.45;
+    fx.trickWin(winner?.trickFx, x, y, fxMult);
+  }, [display.stepSeq, display.stepKind, display.phase, display.winnerId, fxMult, reducedMotion, room.players]);
   const positions = useMemo(() => seatPositions(seats.length, layout), [seats.length, layout]);
 
   const anchorOf = useCallback(
@@ -364,8 +389,13 @@ export function GameTable({
 
   /* ── Reconnexions en cours ───────────────────────────────────────────────── */
   const reconnectingIds = useMemo(
-    () => Object.keys(reconnectingPlayers).filter((id) => id !== playerId),
-    [reconnectingPlayers, playerId],
+    () =>
+      Object.keys(reconnectingPlayers).filter((id) => {
+        if (id === playerId) return false;
+        const p = room.players[id];
+        return Boolean(p && !p.connected && !p.eliminated);
+      }),
+    [reconnectingPlayers, playerId, room.players],
   );
 
   // Un tic par seconde, UNIQUEMENT quand quelqu'un est en train de revenir :
@@ -718,9 +748,19 @@ export function GameTable({
       >
         <div className="hand-meta">
           {isMobile && room.players[playerId] && (
-            <span className="inline-flex items-center gap-1 max-w-full min-w-0 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-xs font-semibold text-[#f8fafc]">
-              <span className="truncate max-w-[14ch]">{room.players[playerId].name}</span>
-              <span className="text-white/45 font-normal shrink-0">(vous)</span>
+            <span className="inline-flex items-center gap-1.5 max-w-full min-w-0 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-xs font-semibold text-[#f8fafc]">
+              <PlayerAvatar
+                size="xs"
+                name={room.players[playerId].name}
+                avatarUrl={room.players[playerId].avatarUrl}
+                avatarFrame={room.players[playerId].avatarFrame}
+              />
+              <StyledPlayerName
+                name={room.players[playerId].name}
+                nameStyle={room.players[playerId].nameStyle}
+                suffix={<span className="text-white/45 font-normal shrink-0">(vous)</span>}
+                nameClassName="max-w-[14ch]"
+              />
             </span>
           )}
           <span className="flex items-center gap-1.5 font-semibold">
@@ -775,9 +815,23 @@ export function GameTable({
               type="button"
               onClick={() => selectedCard && handlePlay(selectedCard)}
               disabled={!selectedCard}
-              className="btn-primary min-h-[44px] px-5 sm:px-7 text-xs sm:text-sm whitespace-nowrap"
+              aria-label={
+                selectedCard
+                  ? `Jouer le ${selectedCard.rank} de ${SUIT_LABELS[selectedCard.suit]}`
+                  : 'Jouer la carte'
+              }
+              className="btn-primary min-h-[44px] px-5 sm:px-7 text-xs sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-1.5"
             >
-              Jouer la carte
+              {selectedCard ? (
+                <>
+                  <span>Jouer · {selectedCard.rank}</span>
+                  <span style={{ color: SUIT_COLORS_ON_DARK[selectedCard.suit] }}>
+                    <SuitIcon suit={selectedCard.suit} className="w-3.5 h-3.5" />
+                  </span>
+                </>
+              ) : (
+                'Jouer la carte'
+              )}
             </button>
           )}
         </div>

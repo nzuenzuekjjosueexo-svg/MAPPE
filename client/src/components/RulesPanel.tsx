@@ -144,7 +144,9 @@ export function RulesPanel({ open, onClose, onStartTutorial }: RulesPanelProps) 
         </p>
         <p>
           Les autres doivent <strong className="text-white/90">suivre cette couleur</strong> s'ils
-          en possèdent au moins une. Sinon, ils posent n'importe quelle carte : on dit qu'ils{' '}
+          en possèdent au moins une — vous n'êtes jamais obligé de monter : si vous avez plusieurs
+          cartes de cette couleur (par exemple un 4 et un 9), vous êtes libre de jouer la plus
+          petite pour garder la plus forte. Sinon, ils posent n'importe quelle carte : on dit qu'ils{' '}
           <strong className="text-white/90">« dorment »</strong>. Une carte qui dort ne peut pas
           remporter le pli, même si c'est un 9.
         </p>

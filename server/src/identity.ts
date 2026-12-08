@@ -2,6 +2,22 @@ import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { getStore, type StoredStats, type StoredUser } from './db/index.js';
 import type { VerifiedFirebaseToken } from './firebaseAuth.js';
+import {
+  DEFAULT_AVATAR_FRAME,
+  DEFAULT_BATTLE_BANNER,
+  DEFAULT_BATTLE_STAT,
+  DEFAULT_NAME_STYLE,
+  DEFAULT_PLAYER_TITLE,
+  DEFAULT_TRICK_FX,
+  type AchievementId,
+  type AvatarFrameId,
+  type BattleBannerId,
+  type BattleStatId,
+  type NameStyleId,
+  type PlayerTitleId,
+  type TrickFxId,
+} from './types/game.js';
+import { validateAvatarUrl } from './utils/avatar.js';
 import { sanitizeDisplayText } from './utils/sanitize.js';
 
 /**
@@ -125,6 +141,14 @@ export interface AccountStatus {
   username: string | null;
   email: string | null;
   hasFirebase: boolean;
+  avatarUrl: string | null;
+  nameStyle: NameStyleId;
+  playerTitle: PlayerTitleId;
+  avatarFrame: AvatarFrameId;
+  battleBanner: BattleBannerId;
+  battleStat: BattleStatId;
+  trickFx: TrickFxId;
+  achievements: AchievementId[];
 }
 
 /** [MODIF] Résumé léger du compte pour l'écran de profil (async). */
@@ -138,6 +162,14 @@ export async function getAccountStatus(userId: string): Promise<AccountStatus | 
     username: stored.username,
     email: stored.email ?? null,
     hasFirebase: Boolean(stored.firebaseUid),
+    avatarUrl: stored.avatarUrl ?? null,
+    nameStyle: stored.nameStyle ?? DEFAULT_NAME_STYLE,
+    playerTitle: stored.playerTitle ?? DEFAULT_PLAYER_TITLE,
+    avatarFrame: stored.avatarFrame ?? DEFAULT_AVATAR_FRAME,
+    battleBanner: stored.battleBanner ?? DEFAULT_BATTLE_BANNER,
+    battleStat: stored.battleStat ?? DEFAULT_BATTLE_STAT,
+    trickFx: stored.trickFx ?? DEFAULT_TRICK_FX,
+    achievements: stored.achievements ?? [],
   };
 }
 
@@ -289,6 +321,12 @@ export async function loginOrLinkWithFirebase(
   const cleanEmail = decoded.email ? decoded.email.trim().toLowerCase() : null;
   const candidateName = candidateDisplayNameFromToken(decoded);
 
+  const candidateAvatar = (() => {
+    if (!decoded.picture) return null;
+    const res = validateAvatarUrl(decoded.picture);
+    return res.ok ? res.value : null;
+  })();
+
   const byUid = await store.getUserByFirebaseUid(decoded.uid);
   if (byUid) {
     if (cleanEmail && cleanEmail !== (byUid.email ?? null)) {
@@ -299,6 +337,9 @@ export async function loginOrLinkWithFirebase(
     }
     if (!byUid.displayName && candidateName) {
       await store.setDisplayName(byUid.userId, candidateName);
+    }
+    if (!byUid.avatarUrl && candidateAvatar) {
+      await store.setAvatarUrl(byUid.userId, candidateAvatar);
     }
     return finishFirebaseLogin(byUid.userId);
   }
@@ -315,6 +356,9 @@ export async function loginOrLinkWithFirebase(
       await store.setFirebaseIdentity(byEmail.userId, decoded.uid, cleanEmail);
       if (!byEmail.displayName && candidateName) {
         await store.setDisplayName(byEmail.userId, candidateName);
+      }
+      if (!byEmail.avatarUrl && candidateAvatar) {
+        await store.setAvatarUrl(byEmail.userId, candidateAvatar);
       }
       return finishFirebaseLogin(byEmail.userId);
     }
@@ -340,6 +384,9 @@ export async function loginOrLinkWithFirebase(
     if (!current.displayName && candidateName) {
       await store.setDisplayName(current.userId, candidateName);
     }
+    if (!current.avatarUrl && candidateAvatar) {
+      await store.setAvatarUrl(current.userId, candidateAvatar);
+    }
     return finishFirebaseLogin(current.userId);
   }
 
@@ -350,6 +397,9 @@ export async function loginOrLinkWithFirebase(
   });
   try {
     await store.setFirebaseIdentity(created.userId, decoded.uid, cleanEmail);
+    if (candidateAvatar) {
+      await store.setAvatarUrl(created.userId, candidateAvatar);
+    }
   } catch {
     await store.deleteUser(created.userId);
     return { ok: false, error: 'Impossible de créer ce compte pour le moment.' };

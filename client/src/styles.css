@@ -1290,6 +1290,7 @@
   .seat-ring {
     position: absolute;
     inset: -2px;
+    z-index: 2;
     transform: rotate(-90deg);
     pointer-events: none;
   }
@@ -1364,6 +1365,7 @@
 
   .seat-badge {
     position: absolute;
+    z-index: 3;
     display: grid;
     place-items: center;
     width: 1.15rem;
@@ -1392,6 +1394,215 @@
   }
   .dot-offline {
     animation: glow-pulse 1s ease-in-out infinite;
+  }
+
+  /* ── Identité : photos d'avatar, cadres et styles de pseudo (façon Brawl Stars) ── */
+  .player-avatar__img {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+    display: block;
+  }
+
+  .player-avatar__initial {
+    position: relative;
+    z-index: 0;
+    line-height: 1;
+  }
+
+  .avatar-frame--cyan {
+    border: 2px solid #00d4ff !important;
+    box-shadow:
+      0 0 12px rgba(0, 212, 255, 0.5),
+      inset 0 0 8px rgba(0, 212, 255, 0.22);
+  }
+
+  .avatar-frame--emeraude {
+    border: 2px solid #34d399 !important;
+    box-shadow:
+      0 0 12px rgba(52, 211, 153, 0.48),
+      inset 0 0 8px rgba(52, 211, 153, 0.22);
+  }
+
+  .avatar-frame--braise {
+    border: 2px solid #fb7185 !important;
+    box-shadow:
+      0 0 14px rgba(244, 63, 94, 0.52),
+      0 0 5px rgba(251, 146, 60, 0.65);
+  }
+
+  .avatar-frame--or-royal {
+    border: 2px solid #fbbf24 !important;
+    box-shadow:
+      0 0 0 2px rgba(251, 191, 36, 0.24),
+      0 0 16px rgba(251, 191, 36, 0.55);
+  }
+
+  .avatar-frame--prismatique {
+    border: 2px solid #e879f9 !important;
+    box-shadow:
+      0 0 0 2px rgba(0, 212, 255, 0.36),
+      0 0 16px rgba(168, 85, 247, 0.62);
+    animation: prism-frame-pulse 4s linear infinite;
+  }
+
+  .player-name-fx {
+    display: inline-block;
+    max-width: 100%;
+    padding-block: 0.04em;
+  }
+
+  .player-name-fx--cyan-neon {
+    background: linear-gradient(95deg, #e0faff 0%, #00d4ff 52%, #38bdf8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 8px rgba(0, 212, 255, 0.28));
+  }
+
+  .player-name-fx--emeraude {
+    background: linear-gradient(95deg, #ecfdf5 0%, #6ee7b7 45%, #10b981 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 8px rgba(16, 185, 129, 0.26));
+  }
+
+  .player-name-fx--rubis {
+    background: linear-gradient(95deg, #ffe4e6 0%, #fb7185 45%, #f97316 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 8px rgba(244, 63, 94, 0.28));
+  }
+
+  .player-name-fx--or-royal {
+    background: linear-gradient(100deg, #fef3c7 0%, #fbbf24 35%, #f59e0b 68%, #fef08a 100%);
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.34));
+    animation: name-shimmer 4.5s linear infinite;
+  }
+
+  .player-name-fx--amethyste {
+    background: linear-gradient(95deg, #f3e8ff 0%, #c084fc 48%, #e879f9 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 8px rgba(192, 132, 252, 0.3));
+  }
+
+  .player-name-fx--chromatique {
+    background: linear-gradient(
+      95deg,
+      #00d4ff 0%,
+      #a855f7 25%,
+      #fb7185 50%,
+      #fbbf24 75%,
+      #34d399 100%,
+      #00d4ff 125%
+    );
+    background-size: 240% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 10px rgba(168, 85, 247, 0.35));
+    animation: name-shimmer 3.8s linear infinite;
+  }
+
+  .player-title-tag {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 1.15;
+    color: #fbbf24;
+  }
+
+  .seat-title-tag {
+    font-size: 0.6rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    line-height: 1.1;
+    color: rgba(251, 191, 36, 0.92);
+  }
+
+  .battle-banner--classique {
+    background: linear-gradient(155deg, rgba(22, 26, 38, 0.94), rgba(14, 17, 25, 0.96));
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.85);
+  }
+
+  .battle-banner--aurore {
+    background: linear-gradient(155deg, rgba(12, 54, 78, 0.92), rgba(14, 24, 46, 0.95));
+    border: 1px solid rgba(0, 212, 255, 0.45);
+    box-shadow:
+      0 12px 28px -12px rgba(0, 0, 0, 0.85),
+      0 0 24px -8px rgba(0, 212, 255, 0.45);
+  }
+
+  .battle-banner--emeraude {
+    background: linear-gradient(155deg, rgba(13, 66, 51, 0.92), rgba(11, 29, 25, 0.96));
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    box-shadow:
+      0 12px 28px -12px rgba(0, 0, 0, 0.85),
+      0 0 24px -8px rgba(16, 185, 129, 0.42);
+  }
+
+  .battle-banner--braise {
+    background: linear-gradient(155deg, rgba(94, 23, 38, 0.92), rgba(32, 13, 18, 0.96));
+    border: 1px solid rgba(251, 113, 133, 0.48);
+    box-shadow:
+      0 12px 28px -12px rgba(0, 0, 0, 0.85),
+      0 0 24px -8px rgba(244, 63, 94, 0.45);
+  }
+
+  .battle-banner--or-imperial {
+    background: linear-gradient(155deg, rgba(92, 64, 15, 0.94), rgba(31, 22, 10, 0.97));
+    border: 1px solid rgba(251, 191, 36, 0.6);
+    box-shadow:
+      0 12px 28px -12px rgba(0, 0, 0, 0.85),
+      0 0 26px -6px rgba(251, 191, 36, 0.5);
+  }
+
+  .battle-banner--galaxie {
+    background: linear-gradient(135deg, rgba(39, 24, 79, 0.94), rgba(14, 48, 74, 0.94), rgba(76, 22, 63, 0.94));
+    background-size: 200% 200%;
+    border: 1px solid rgba(232, 121, 249, 0.58);
+    box-shadow:
+      0 12px 28px -12px rgba(0, 0, 0, 0.85),
+      0 0 28px -6px rgba(168, 85, 247, 0.5);
+    animation: name-shimmer 5.5s linear infinite;
+  }
+}
+
+@keyframes name-shimmer {
+  0% {
+    background-position: 0% center;
+  }
+  100% {
+    background-position: 240% center;
+  }
+}
+
+@keyframes prism-frame-pulse {
+  0%,
+  100% {
+    border-color: #e879f9;
+    box-shadow:
+      0 0 0 2px rgba(0, 212, 255, 0.36),
+      0 0 16px rgba(168, 85, 247, 0.6);
+  }
+  50% {
+    border-color: #00d4ff;
+    box-shadow:
+      0 0 0 2px rgba(251, 191, 36, 0.36),
+      0 0 16px rgba(0, 212, 255, 0.6);
   }
 }
 
@@ -2361,7 +2572,11 @@ html[data-intensity='sober'] .card--collecting::before {
 
   /* Les effets « fun » ajoutés par-dessus doivent disparaître, pas s'accélérer. */
   .card--slam .card__lift,
-  .hand-bar[data-urgent='true'] {
+  .hand-bar[data-urgent='true'],
+  .player-name-fx--or-royal,
+  .player-name-fx--chromatique,
+  .avatar-frame--prismatique,
+  .battle-banner--galaxie {
     animation: none !important;
   }
   .card--collecting::before {

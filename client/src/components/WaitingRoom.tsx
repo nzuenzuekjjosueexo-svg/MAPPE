@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { RoomView } from '../types';
 import { IconBot, IconCrown, IconGlobe, IconLock, IconShare } from './Icons';
+import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 
 interface WaitingRoomProps {
   room: RoomView;
@@ -161,14 +162,27 @@ export function WaitingRoom({
                   key={id}
                   className="studio-subcard flex items-center gap-3 p-3 animate-pop-in min-w-0"
                 >
-                  <span className="grid place-items-center w-9 h-9 rounded-lg bg-[#11131B] border border-white/10 font-display font-bold text-sm text-slate-100 shrink-0">
-                    {p.name.charAt(0).toUpperCase()}
-                  </span>
+                  <PlayerAvatar
+                    size="sm"
+                    name={p.name}
+                    avatarUrl={p.avatarUrl}
+                    avatarFrame={p.avatarFrame}
+                    isBot={isBot}
+                  />
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold text-slate-100 truncate">
-                      {p.name}
-                      {isMe && <span className="text-[#8D98A8] font-normal"> (vous)</span>}
-                    </div>
+                    <StyledPlayerName
+                      name={p.name}
+                      nameStyle={p.nameStyle}
+                      playerTitle={p.playerTitle}
+                      isBot={isBot}
+                      showTitle
+                      suffix={
+                        isMe ? (
+                          <span className="text-[#8D98A8] font-normal shrink-0">(vous)</span>
+                        ) : undefined
+                      }
+                      nameClassName="text-sm font-semibold text-slate-100"
+                    />
                     {(host || isBot) && (
                       <div className="text-[0.68rem] text-[#8D98A8] flex items-center gap-2 mt-0.5">
                         {host && (

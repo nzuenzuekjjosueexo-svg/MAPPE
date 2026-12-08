@@ -549,6 +549,8 @@ export function playerPlayCard(
     return { ok: false, error: 'Joueur invalide ou éliminé.' };
   }
 
+  healActivePlayerConnection(roomCode, playerId);
+
   const cardIndex = findCardInHand(player.hand, card);
   if (cardIndex === -1) {
     return { ok: false, error: 'Carte absente de la main du joueur.' };
@@ -829,6 +831,8 @@ export function playerDumpAll(roomCode: string, playerId: string): DumpAllResult
     return { ok: false, error: 'Joueur invalide ou éliminé.' };
   }
 
+  healActivePlayerConnection(roomCode, playerId);
+
   if (room.turn?.phase === 'revealing' || room.turn?.phase === 'resolving') {
     return { ok: false, error: 'Révélation du pli en cours — patientez.' };
   }
@@ -981,6 +985,22 @@ function foldAndEliminate(room: RoomState, playerId: string): void {
  * or finish) and notifies the table. Guarded so a reconnect/leave/game-end that
  * already happened makes this a safe no-op.
  */
+function healActivePlayerConnection(roomCode: string, userId: string): boolean {
+  const room = getRoom(roomCode);
+  const player = room?.players[userId];
+  if (!room || !player || player.left || player.eliminated) return false;
+
+  const hadGraceTimer = graceTimers.has(graceKey(roomCode, userId));
+  const wasOffline = !player.connected;
+  clearGraceTimer(roomCode, userId);
+
+  if (!wasOffline && !hadGraceTimer) return false;
+
+  player.connected = true;
+  emitTurnEvent(roomCode, 'player_reconnected', { userId, name: player.name });
+  return true;
+}
+
 function handleGraceTimeout(roomCode: string, userId: string): void {
   clearGraceTimer(roomCode, userId);
 
@@ -991,7 +1011,13 @@ function handleGraceTimeout(roomCode: string, userId: string): void {
   const player = room.players[userId];
   if (!player) return;
   if (player.connected) return; // reconnected within the grace window
-  if (player.eliminated) return; // already out via another path
+  if (player.eliminated || player.left) return; // already out via another path
+  if (player.socketId !== null) {
+    // Le joueur possède déjà une socket active — on répare l'état au lieu de le déclarer forfait.
+    player.connected = true;
+    emitTurnEvent(roomCode, 'player_reconnected', { userId, name: player.name });
+    return;
+  }
 
   const name = player.name;
   foldAndEliminate(room, userId);
@@ -1065,9 +1091,16 @@ export function findRoomByUserId(userId: string): RoomState | null {
 export function handleSocketDisconnect(
   roomCode: string,
   userId: string,
+  expectedSocketId?: string,
 ): { updated: boolean; roomDeleted: boolean; graceEndsAt?: number } {
   const room = getRoom(roomCode);
-  if (!room || !room.players[userId]) {
+  const player = room?.players[userId];
+  if (!room || !player || player.left) {
+    return { updated: false, roomDeleted: false };
+  }
+
+  // Si une socket plus récente est déjà attachée à ce joueur, ignorer la fermeture d'une ancienne socket.
+  if (expectedSocketId && player.socketId && player.socketId !== expectedSocketId) {
     return { updated: false, roomDeleted: false };
   }
 
@@ -1087,7 +1120,6 @@ export function handleSocketDisconnect(
     return { updated: true, roomDeleted: false };
   }
 
-  const player = room.players[userId];
   player.connected = false;
   player.socketId = null;
   // Start the grace window: if they don't reconnect in time they're folded out
@@ -1118,12 +1150,17 @@ export function reattachPlayer(
 ): RoomState | null {
   const room = getRoom(roomCode);
   const player = room?.players[userId];
-  if (!room || !player) return null;
+  if (!room || !player || player.left) return null;
 
+  const wasOffline = !player.connected || graceTimers.has(graceKey(roomCode, userId));
   // Reconnected within the grace window — cancel the pending absence timeout.
   clearGraceTimer(roomCode, userId);
   player.connected = true;
   player.socketId = socketId;
+
+  if (wasOffline) {
+    emitTurnEvent(roomCode, 'player_reconnected', { userId, name: player.name });
+  }
   return room;
 }
 

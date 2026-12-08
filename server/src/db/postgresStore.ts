@@ -21,6 +21,7 @@ import { computeEloUpdates, ELO_DEFAULT } from '../game/elo.js';
 import {
   computeGameXp,
   cosmeticsUnlockedBetween,
+  evaluateUnlockedAchievements,
   levelFromXp,
   progressForXp,
 } from '../game/xp.js';
@@ -31,21 +32,41 @@ import {
   type TrophyAdjustment,
 } from '../game/trophies.js';
 import {
+  DEFAULT_AVATAR_FRAME,
+  DEFAULT_BATTLE_BANNER,
+  DEFAULT_BATTLE_STAT,
   DEFAULT_CARD_BACK,
+  DEFAULT_NAME_STYLE,
+  DEFAULT_PLAYER_TITLE,
   DEFAULT_SKIN,
+  DEFAULT_TRICK_FX,
+  isAchievementId,
+  isAvatarFrameId,
+  isBattleBannerId,
+  isBattleStatId,
   isCardBackId,
+  isNameStyleId,
+  isPlayerTitleId,
   isSkinId,
   isTableTheme,
+  isTrickFxId,
+  type AchievementId,
+  type AvatarFrameId,
+  type BattleBannerId,
+  type BattleStatId,
   type CardBackId,
+  type NameStyleId,
+  type PlayerTitleId,
   type SkinId,
   type TableTheme,
+  type TrickFxId,
 } from '../types/game.js';
 
 const { Pool } = pg;
 
 // [MODIF] Colonnes explicites uniquement (aucun SELECT *) pour sécurité et performance réseau.
 const USER_COLS =
-  'user_id, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin';
+  'user_id, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin, avatar_url, name_style, player_title, avatar_frame, battle_banner, battle_stat, trick_fx, achievements_json';
 const STATS_COLS =
   'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies';
 const TOURNAMENT_COLS =
@@ -82,6 +103,14 @@ interface UserRow {
   card_back: string;
   preferred_table_theme: string | null;
   skin: string;
+  avatar_url: string | null;
+  name_style: string | null;
+  player_title: string | null;
+  avatar_frame: string | null;
+  battle_banner: string | null;
+  battle_stat: string | null;
+  trick_fx: string | null;
+  achievements_json: string | null;
 }
 
 interface StatsRow {
@@ -132,6 +161,21 @@ interface MatchRow {
   reported_at: string | number | null;
 }
 
+function parseAchievements(raw: string | null | undefined): AchievementId[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<AchievementId>();
+    for (const item of parsed) {
+      if (isAchievementId(item)) seen.add(item);
+    }
+    return [...seen];
+  } catch {
+    return [];
+  }
+}
+
 function mapUser(row: UserRow): StoredUser {
   return {
     userId: row.user_id,
@@ -146,6 +190,14 @@ function mapUser(row: UserRow): StoredUser {
     cardBack: isCardBackId(row.card_back) ? row.card_back : DEFAULT_CARD_BACK,
     preferredTableTheme: isTableTheme(row.preferred_table_theme) ? row.preferred_table_theme : null,
     skin: isSkinId(row.skin) ? row.skin : DEFAULT_SKIN,
+    avatarUrl: row.avatar_url ?? null,
+    nameStyle: isNameStyleId(row.name_style) ? row.name_style : DEFAULT_NAME_STYLE,
+    playerTitle: isPlayerTitleId(row.player_title) ? row.player_title : DEFAULT_PLAYER_TITLE,
+    avatarFrame: isAvatarFrameId(row.avatar_frame) ? row.avatar_frame : DEFAULT_AVATAR_FRAME,
+    battleBanner: isBattleBannerId(row.battle_banner) ? row.battle_banner : DEFAULT_BATTLE_BANNER,
+    battleStat: isBattleStatId(row.battle_stat) ? row.battle_stat : DEFAULT_BATTLE_STAT,
+    trickFx: isTrickFxId(row.trick_fx) ? row.trick_fx : DEFAULT_TRICK_FX,
+    achievements: parseAchievements(row.achievements_json),
   };
 }
 
@@ -273,11 +325,27 @@ export class PostgresStore implements PersistenceStore {
         last_seen BIGINT NOT NULL,
         card_back TEXT NOT NULL DEFAULT 'classique',
         preferred_table_theme TEXT,
-        skin TEXT NOT NULL DEFAULT 'aucun'
+        skin TEXT NOT NULL DEFAULT 'aucun',
+        avatar_url TEXT,
+        name_style TEXT NOT NULL DEFAULT 'classique',
+        player_title TEXT NOT NULL DEFAULT 'aucun',
+        avatar_frame TEXT NOT NULL DEFAULT 'aucun',
+        battle_banner TEXT NOT NULL DEFAULT 'classique',
+        battle_stat TEXT NOT NULL DEFAULT 'trophies',
+        trick_fx TEXT NOT NULL DEFAULT 'classique',
+        achievements_json TEXT NOT NULL DEFAULT '[]'
       );
 
       ALTER TABLE users ADD COLUMN IF NOT EXISTS firebase_uid TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS name_style TEXT NOT NULL DEFAULT 'classique';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS player_title TEXT NOT NULL DEFAULT 'aucun';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_frame TEXT NOT NULL DEFAULT 'aucun';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS battle_banner TEXT NOT NULL DEFAULT 'classique';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS battle_stat TEXT NOT NULL DEFAULT 'trophies';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS trick_fx TEXT NOT NULL DEFAULT 'classique';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS achievements_json TEXT NOT NULL DEFAULT '[]';
 
       CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower
         ON users (LOWER(username))
@@ -465,8 +533,10 @@ export class PostgresStore implements PersistenceStore {
       await client.query(
         `INSERT INTO users (
           user_id, display_name, device_token, username, password_hash,
-          firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin
-        ) VALUES ($1, $2, $3, NULL, NULL, NULL, NULL, $4, $5, $6, NULL, $7)`,
+          firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin,
+          avatar_url, name_style, player_title, avatar_frame,
+          battle_banner, battle_stat, trick_fx, achievements_json
+        ) VALUES ($1, $2, $3, NULL, NULL, NULL, NULL, $4, $5, $6, NULL, $7, NULL, $8, $9, $10, $11, $12, $13, '[]')`,
         [
           input.userId,
           displayName,
@@ -475,6 +545,12 @@ export class PostgresStore implements PersistenceStore {
           now,
           DEFAULT_CARD_BACK,
           DEFAULT_SKIN,
+          DEFAULT_NAME_STYLE,
+          DEFAULT_PLAYER_TITLE,
+          DEFAULT_AVATAR_FRAME,
+          DEFAULT_BATTLE_BANNER,
+          DEFAULT_BATTLE_STAT,
+          DEFAULT_TRICK_FX,
         ],
       );
 
@@ -500,6 +576,14 @@ export class PostgresStore implements PersistenceStore {
         cardBack: DEFAULT_CARD_BACK,
         preferredTableTheme: null,
         skin: DEFAULT_SKIN,
+        avatarUrl: null,
+        nameStyle: DEFAULT_NAME_STYLE,
+        playerTitle: DEFAULT_PLAYER_TITLE,
+        avatarFrame: DEFAULT_AVATAR_FRAME,
+        battleBanner: DEFAULT_BATTLE_BANNER,
+        battleStat: DEFAULT_BATTLE_STAT,
+        trickFx: DEFAULT_TRICK_FX,
+        achievements: [],
       };
     });
   }
@@ -531,12 +615,48 @@ export class PostgresStore implements PersistenceStore {
         : isSkinId(user.skin)
           ? user.skin
           : DEFAULT_SKIN;
+      const avatarUrl = existing ? (existing.avatarUrl ?? null) : (user.avatarUrl ?? null);
+      const nameStyle = existing
+        ? (existing.nameStyle ?? DEFAULT_NAME_STYLE)
+        : isNameStyleId(user.nameStyle)
+          ? user.nameStyle
+          : DEFAULT_NAME_STYLE;
+      const playerTitle = existing
+        ? (existing.playerTitle ?? DEFAULT_PLAYER_TITLE)
+        : isPlayerTitleId(user.playerTitle)
+          ? user.playerTitle
+          : DEFAULT_PLAYER_TITLE;
+      const avatarFrame = existing
+        ? (existing.avatarFrame ?? DEFAULT_AVATAR_FRAME)
+        : isAvatarFrameId(user.avatarFrame)
+          ? user.avatarFrame
+          : DEFAULT_AVATAR_FRAME;
+      const battleBanner = existing
+        ? (existing.battleBanner ?? DEFAULT_BATTLE_BANNER)
+        : isBattleBannerId(user.battleBanner)
+          ? user.battleBanner
+          : DEFAULT_BATTLE_BANNER;
+      const battleStat = existing
+        ? (existing.battleStat ?? DEFAULT_BATTLE_STAT)
+        : isBattleStatId(user.battleStat)
+          ? user.battleStat
+          : DEFAULT_BATTLE_STAT;
+      const trickFx = existing
+        ? (existing.trickFx ?? DEFAULT_TRICK_FX)
+        : isTrickFxId(user.trickFx)
+          ? user.trickFx
+          : DEFAULT_TRICK_FX;
+      const achievements = existing
+        ? (existing.achievements ?? [])
+        : (user.achievements ?? []).filter(isAchievementId);
 
       await client.query(
         `INSERT INTO users (
           user_id, display_name, device_token, username, password_hash,
-          firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin,
+          avatar_url, name_style, player_title, avatar_frame,
+          battle_banner, battle_stat, trick_fx, achievements_json
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
         ON CONFLICT (user_id) DO UPDATE SET
           display_name = EXCLUDED.display_name,
           device_token = EXCLUDED.device_token,
@@ -558,6 +678,14 @@ export class PostgresStore implements PersistenceStore {
           cardBack,
           preferredTableTheme,
           skin,
+          avatarUrl,
+          nameStyle,
+          playerTitle,
+          avatarFrame,
+          battleBanner,
+          battleStat,
+          trickFx,
+          JSON.stringify(achievements),
         ],
       );
 
@@ -667,6 +795,55 @@ export class PostgresStore implements PersistenceStore {
   async setPreferredTableTheme(userId: string, theme: TableTheme | null): Promise<void> {
     await this.pool.query('UPDATE users SET preferred_table_theme = $1 WHERE user_id = $2', [
       theme,
+      userId,
+    ]);
+  }
+
+  async setAvatarUrl(userId: string, avatarUrl: string | null): Promise<void> {
+    await this.pool.query(
+      'UPDATE users SET avatar_url = $1, last_seen = $2 WHERE user_id = $3',
+      [avatarUrl, Date.now(), userId],
+    );
+  }
+
+  async setNameStyle(userId: string, nameStyle: NameStyleId): Promise<void> {
+    await this.pool.query('UPDATE users SET name_style = $1 WHERE user_id = $2', [
+      nameStyle,
+      userId,
+    ]);
+  }
+
+  async setPlayerTitle(userId: string, playerTitle: PlayerTitleId): Promise<void> {
+    await this.pool.query('UPDATE users SET player_title = $1 WHERE user_id = $2', [
+      playerTitle,
+      userId,
+    ]);
+  }
+
+  async setAvatarFrame(userId: string, avatarFrame: AvatarFrameId): Promise<void> {
+    await this.pool.query('UPDATE users SET avatar_frame = $1 WHERE user_id = $2', [
+      avatarFrame,
+      userId,
+    ]);
+  }
+
+  async setBattleBanner(userId: string, battleBanner: BattleBannerId): Promise<void> {
+    await this.pool.query('UPDATE users SET battle_banner = $1 WHERE user_id = $2', [
+      battleBanner,
+      userId,
+    ]);
+  }
+
+  async setBattleStat(userId: string, battleStat: BattleStatId): Promise<void> {
+    await this.pool.query('UPDATE users SET battle_stat = $1 WHERE user_id = $2', [
+      battleStat,
+      userId,
+    ]);
+  }
+
+  async setTrickFx(userId: string, trickFx: TrickFxId): Promise<void> {
+    await this.pool.query('UPDATE users SET trick_fx = $1 WHERE user_id = $2', [
+      trickFx,
       userId,
     ]);
   }
@@ -800,6 +977,35 @@ export class PostgresStore implements PersistenceStore {
         }
       }
 
+      for (const userId of validParticipantIds) {
+        const storedUser = await this.getUserByIdWithClient(client, userId);
+        if (!storedUser) continue;
+        const updatedStats = await this.getStatsWithClient(client, userId);
+        const evalResult = evaluateUnlockedAchievements(
+          updatedStats,
+          storedUser.achievements ?? [],
+          {
+            isWinner: userId === winnerUserId,
+            winReason: input.winReason,
+            didSpecialMove: input.specialMove?.authorUserId === userId,
+          },
+        );
+        if (evalResult.newlyUnlocked.length > 0) {
+          await client.query('UPDATE users SET achievements_json = $1 WHERE user_id = $2', [
+            JSON.stringify(evalResult.all),
+            userId,
+          ]);
+          const xpAward = xp.find((a) => a.userId === userId);
+          if (xpAward) {
+            for (const c of evalResult.newlyUnlockedCosmetics) {
+              if (!xpAward.unlocked.some((u) => u.kind === c.kind && u.id === c.id)) {
+                xpAward.unlocked.push(c);
+              }
+            }
+          }
+        }
+      }
+
       return { xp, trophies };
     });
   }
@@ -837,6 +1043,10 @@ export class PostgresStore implements PersistenceStore {
     const res = await this.pool.query<{
       user_id: string;
       display_name: string;
+      avatar_url: string | null;
+      name_style: string | null;
+      player_title: string | null;
+      avatar_frame: string | null;
       elo: number;
       wins: number;
       games_played: number;
@@ -845,6 +1055,10 @@ export class PostgresStore implements PersistenceStore {
       `SELECT
         u.user_id,
         u.display_name,
+        u.avatar_url,
+        u.name_style,
+        u.player_title,
+        u.avatar_frame,
         s.elo,
         s.wins,
         s.games_played,
@@ -866,6 +1080,10 @@ export class PostgresStore implements PersistenceStore {
         gamesPlayed: Number(r.games_played),
         trophies,
         rank: rankForTrophies(trophies),
+        avatarUrl: r.avatar_url ?? null,
+        nameStyle: isNameStyleId(r.name_style) ? r.name_style : DEFAULT_NAME_STYLE,
+        playerTitle: isPlayerTitleId(r.player_title) ? r.player_title : DEFAULT_PLAYER_TITLE,
+        avatarFrame: isAvatarFrameId(r.avatar_frame) ? r.avatar_frame : DEFAULT_AVATAR_FRAME,
       };
     });
   }

@@ -223,6 +223,40 @@ class FxEngine {
     this.start();
   }
 
+  /** Effet signature joué lorsqu'un joueur remporte un pli. */
+  trickWin(fxId: string | null | undefined, x: number, y: number, intensity = 1): void {
+    if (intensity <= 0 || !this.ctx) return;
+    switch (fxId) {
+      case 'foudre':
+        this.shockwave(x, y, intensity * 1.15, 192);
+        this.burst('sparkle', { x, y, intensity, count: 28, hues: [188, 196, 212] });
+        break;
+      case 'flammes':
+        this.shockwave(x, y, intensity, 18);
+        this.burst('sparkle', { x, y, intensity, count: 32, hues: [6, 16, 30, 44] });
+        break;
+      case 'pluie-or':
+        this.shockwave(x, y, intensity * 0.9, 46);
+        this.burst('trick', { x, y, intensity: intensity * 1.35, count: 40, hues: [42, 46, 52] });
+        break;
+      case 'nova-prismatique':
+        this.shockwave(x, y, intensity * 1.25, 290);
+        this.shockwave(x, y, intensity * 0.85, 186);
+        this.burst('sparkle', {
+          x,
+          y,
+          intensity: intensity * 1.25,
+          count: 38,
+          hues: [186, 275, 330, 46, 155],
+        });
+        break;
+      case 'classique':
+      default:
+        this.burst('trick', { x, y, intensity });
+        break;
+    }
+  }
+
   private start(): void {
     if (this.raf != null) return;
     this.lastTs = performance.now();
