@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Steampunk">
+  <defs>
+    <radialGradient id="leather" cx="50%" cy="46%" r="68%">
+      <stop offset="0" stop-color="#382618"/>
+      <stop offset="0.65" stop-color="#22160d"/>
+      <stop offset="1" stop-color="#120b06"/>
+    </radialGradient>
+    <linearGradient id="brassRing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e5c378"/>
+      <stop offset="0.5" stop-color="#b8883e"/>
+      <stop offset="1" stop-color="#76511d"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#leather)"/>
+  <circle cx="800" cy="500" r="360" fill="none" stroke="url(#brassRing)" stroke-width="10" stroke-dasharray="18 22" opacity="0.1"/>
+  <circle cx="800" cy="500" r="310" fill="none" stroke="url(#brassRing)" stroke-width="2" opacity="0.22"/>
+  <ellipse cx="800" cy="500" rx="580" ry="330" fill="none" stroke="url(#brassRing)" stroke-width="2" opacity="0.18"/>
+</svg>

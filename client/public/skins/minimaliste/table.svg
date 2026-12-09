@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Minimaliste">
+  <defs>
+    <radialGradient id="mat" cx="50%" cy="46%" r="65%">
+      <stop offset="0" stop-color="#252a36"/>
+      <stop offset="0.65" stop-color="#191c24"/>
+      <stop offset="1" stop-color="#111319"/>
+    </radialGradient>
+    <pattern id="micro" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#ffffff" stroke-width="1" opacity="0.025"/>
+    </pattern>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#mat)"/>
+  <rect width="1600" height="1000" fill="url(#micro)"/>
+  <ellipse cx="800" cy="500" rx="540" ry="310" fill="none" stroke="#e2e8f0" stroke-width="1.5" opacity="0.14"/>
+  <ellipse cx="800" cy="500" rx="220" ry="130" fill="none" stroke="#dc2626" stroke-width="1.8" opacity="0.22"/>
+  <g stroke="#e2e8f0" stroke-width="1" opacity="0.1">
+    <line x1="800" y1="150" x2="800" y2="850"/>
+    <line x1="210" y1="500" x2="1390" y2="500"/>
+  </g>
+</svg>

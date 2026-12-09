@@ -65,7 +65,7 @@ const CSP_HEADER = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://lh3.googleusercontent.com",
   "font-src 'self' data:",
-  `connect-src ${buildConnectSrc()} https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://accounts.google.com`,
+  `connect-src ${buildConnectSrc()} https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://accounts.google.com https://firestore.googleapis.com`,
   "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
   "manifest-src 'self'",
   "worker-src 'self'",

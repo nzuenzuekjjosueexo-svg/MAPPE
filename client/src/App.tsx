@@ -5,6 +5,11 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { useGame } from './hooks/useGame';
 import { applyPwaGlobalStatus, derivePwaStatus } from './utils/pwaStatusSync';
 import { forceSyncPwaAssets } from './pwa';
+import {
+  clearLocalPlayerName,
+  persistLocalPlayerName,
+  readLocalPlayerName,
+} from './utils/identityStorage';
 import './styles.css';
 
 const WaitingRoom = lazy(() =>
@@ -42,8 +47,23 @@ export function App() {
    * Le pseudo saisi sur l'accueil, remonté ici pour que le navigateur de
    * tables puisse rejoindre sans repasser par l'accueil.
    */
-  const [playerName, setPlayerName] = useState('');
-  const name = playerName.trim() || game.account?.displayName?.trim() || '';
+  const [playerName, setPlayerNameState] = useState<string>(() => readLocalPlayerName());
+  const setPlayerName = useCallback((next: string) => {
+    setPlayerNameState(next);
+    persistLocalPlayerName(next);
+  }, []);
+  const accountDisplayName = game.account?.displayName?.trim() ?? '';
+  const prevAccountNameRef = useRef<string>(accountDisplayName);
+  useEffect(() => {
+    const prev = prevAccountNameRef.current;
+    prevAccountNameRef.current = accountDisplayName;
+    if (!accountDisplayName) return;
+    if (!playerName.trim() || (prev !== '' && prev !== accountDisplayName)) {
+      setPlayerNameState(accountDisplayName);
+      persistLocalPlayerName(accountDisplayName);
+    }
+  }, [accountDisplayName, playerName]);
+  const name = playerName.trim() || accountDisplayName;
 
   /** Code de salle passé dans l'URL (`/?join=ABCD`). */
   const [initialRoomCode, setInitialRoomCode] = useState<string | null>(() => {
@@ -370,12 +390,18 @@ export function App() {
           onFirebaseAuth={game.authenticateWithFirebase}
           onLogoutAccount={async () => {
             const ok = await game.logoutAccount();
-            if (ok) setPlayerName('');
+            if (ok) {
+              clearLocalPlayerName();
+              setPlayerNameState('');
+            }
             return ok;
           }}
           onDeleteAccount={async () => {
             const ok = await game.deleteAccount();
-            if (ok) setPlayerName('');
+            if (ok) {
+              clearLocalPlayerName();
+              setPlayerNameState('');
+            }
             return ok;
           }}
         />
@@ -464,7 +490,10 @@ export function App() {
         onLoginAccount={game.loginAccount}
         onLogoutAccount={async () => {
           const ok = await game.logoutAccount();
-          if (ok) setPlayerName('');
+          if (ok) {
+            clearLocalPlayerName();
+            setPlayerNameState('');
+          }
           return ok;
         }}
       />

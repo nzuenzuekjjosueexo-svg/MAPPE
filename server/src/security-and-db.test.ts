@@ -9,6 +9,7 @@ import {
   getAccountStatus,
   loginAccount,
   loginOrLinkWithFirebase,
+  restoreFirebaseProfile,
   setDisplayName,
 } from './identity.js';
 import {
@@ -363,13 +364,13 @@ test('Cosmétiques identité & avatar : persistance SQLite, classement et intég
       ],
     });
     assert.ok(
-      koraAward[user.userId]?.unlocked.some(
-        (u) => u.kind === 'player_title' && u.id === 'dompteur-kora',
-      ),
+      koraAward.xp
+        .find((a) => a.userId === user.userId)
+        ?.unlocked.some((u) => u.kind === 'player_title' && u.id === 'dompteur-kora'),
       'kora win unlocks dompteur-kora title',
     );
     const afterKora = await store.getUserById(user.userId);
-    assert.ok(afterKora?.achievements.includes('special_move'));
+    assert.ok(afterKora?.achievements?.includes('special_move'));
 
     const triple7Award = await store.recordGameResult({
       roomCode: 'FX02',
@@ -384,9 +385,9 @@ test('Cosmétiques identité & avatar : persistance SQLite, classement et intég
       ],
     });
     assert.ok(
-      triple7Award[user.userId]?.unlocked.some(
-        (u) => u.kind === 'player_title' && u.id === 'vainqueur-777',
-      ),
+      triple7Award.xp
+        .find((a) => a.userId === user.userId)
+        ?.unlocked.some((u) => u.kind === 'player_title' && u.id === 'vainqueur-777'),
       'triple_7 win unlocks vainqueur-777 title',
     );
     const statusAfter = await getAccountStatus(user.userId);
@@ -407,3 +408,104 @@ test('Cosmétiques identité & avatar : persistance SQLite, classement et intég
     await store.close();
   }
 });
+
+test('Cloud sync hydration : restoreFirebaseProfile restaure stats, ELO, trophées, pseudo, cosmétiques et rejette les valeurs non débloquées', async () => {
+  const store = initStore({ filename: ':memory:' });
+  try {
+    const freshGuest = await authenticate(undefined);
+    const linked = await loginOrLinkWithFirebase(freshGuest.user.userId, {
+      uid: 'firebase-cloud-uid-1',
+      email: 'joueur.cloud@exemple.com',
+      emailVerified: true,
+      name: 'joueur.cloud',
+    });
+    assert.equal(linked.ok, true);
+    const userId = linked.userId!;
+
+    const validPng = `data:image/png;base64,${Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    ]).toString('base64')}`;
+
+    const mismatch = await restoreFirebaseProfile(
+      userId,
+      { uid: 'wrong-uid', email: null, name: null, emailVerified: true },
+      { displayName: 'Pirate', wins: 999 },
+    );
+    assert.equal(mismatch, null);
+
+    const restored = await restoreFirebaseProfile(
+      userId,
+      {
+        uid: 'firebase-cloud-uid-1',
+        email: 'joueur.cloud@exemple.com',
+        name: null,
+        emailVerified: true,
+      },
+      {
+        displayName: 'MonVraiPseudo',
+        gamesPlayed: 5,
+        wins: 3,
+        losses: 2,
+        triple7Wins: 1,
+        dumpAllWins: 0,
+        elo: 1142,
+        xp: 15000,
+        trophies: 120,
+        nameStyle: 'or-royal',
+        playerTitle: 'vainqueur-777',
+        avatarFrame: 'or-royal',
+        battleBanner: 'braise',
+        battleStat: 'wins',
+        trickFx: 'pluie-or',
+        skin: 'minimaliste',
+        cardBack: 'or-royal',
+        preferredTableTheme: 'sable-royal',
+        achievements: ['triple_7_win'],
+        avatarUrl: validPng,
+      },
+    );
+
+    assert.ok(restored);
+    assert.equal(restored.user.displayName, 'MonVraiPseudo');
+    assert.equal(restored.stats.gamesPlayed, 5);
+    assert.equal(restored.stats.wins, 3);
+    assert.equal(restored.stats.losses, 2);
+    assert.equal(restored.stats.triple7Wins, 1);
+    assert.equal(restored.stats.elo, 1142);
+    assert.equal(restored.stats.xp, 15000);
+    assert.equal(restored.stats.trophies, 120);
+    assert.ok(restored.stats.level > 1);
+    assert.ok(restored.user.achievements?.includes('triple_7_win'));
+    assert.equal(restored.user.playerTitle, 'vainqueur-777');
+    assert.equal(restored.user.avatarUrl, validPng);
+    assert.equal(restored.user.skin, 'minimaliste');
+    assert.equal(restored.user.cardBack, 'or-royal');
+    assert.equal(restored.user.preferredTableTheme, 'sable-royal');
+
+    // Vérifie qu'une tentative avec cosmétique non débloqué au niveau 1 est ignorée
+    const guest2 = await authenticate(undefined);
+    const linked2 = await loginOrLinkWithFirebase(guest2.user.userId, {
+      uid: 'firebase-cloud-uid-2',
+      email: 'novice@exemple.com',
+      name: null,
+      emailVerified: true,
+    });
+    const clamped = await restoreFirebaseProfile(
+      linked2.userId!,
+      { uid: 'firebase-cloud-uid-2', email: null, name: null, emailVerified: true },
+      {
+        displayName: 'Novice',
+        gamesPlayed: 0,
+        xp: 0,
+        playerTitle: 'legende', // niveau élevé requis
+        nameStyle: 'chromatique',
+      },
+    );
+    assert.ok(clamped);
+    assert.equal(clamped.user.displayName, 'Novice');
+    assert.equal(clamped.user.playerTitle, 'aucun');
+  } finally {
+    await store.close();
+  }
+});
+

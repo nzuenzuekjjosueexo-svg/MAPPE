@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildCloudSnapshotFromState,
+  sanitizeCloudProfileInput,
+  shouldRestoreCloudToServer,
+} from './cloudProfileLogic';
+
+test('sanitizeCloudProfileInput normalise bornes, slugs et achievements', () => {
+  const clean = sanitizeCloudProfileInput('uid-1', {
+    displayName: '  Mon   Pseudo Très Long Qui Dépasse 20 ',
+    gamesPlayed: -5,
+    wins: 12.9,
+    elo: 40,
+    xp: 999,
+    level: 200,
+    cardBack: 'or-imperial',
+    skin: 'not valid!!',
+    achievements: ['triple_7_win', 'unknown_ach', 'triple_7_win'],
+  });
+
+  assert.equal(clean.ownerId, 'uid-1');
+  assert.equal(clean.displayName, 'Mon Pseudo Très Long');
+  assert.equal(clean.gamesPlayed, 0);
+  assert.equal(clean.wins, 12);
+  assert.equal(clean.elo, 100);
+  assert.equal(clean.level, 60);
+  assert.equal(clean.cardBack, 'or-imperial');
+  assert.equal(clean.skin, 'aucun');
+  assert.deepEqual(clean.achievements, ['triple_7_win']);
+});
+
+test('shouldRestoreCloudToServer restaure stats, pseudo personnalisé, cosmétiques et avatar sur serveur vierge', () => {
+  const emptyServer = sanitizeCloudProfileInput('uid-1', {
+    displayName: 'alice.dupont',
+    gamesPlayed: 0,
+    elo: 1000,
+    xp: 0,
+    level: 1,
+    trophies: 0,
+  });
+
+  const richCloud = sanitizeCloudProfileInput('uid-1', {
+    displayName: 'ReineDeLaMappe',
+    gamesPlayed: 5,
+    wins: 3,
+    losses: 2,
+    elo: 1048,
+    xp: 420,
+    level: 4,
+    trophies: 75,
+  });
+
+  assert.equal(shouldRestoreCloudToServer(emptyServer, richCloud, null, null), true);
+
+  // Cas critique : aucune partie encore terminée mais pseudo modifié manuellement
+  const renamedCloud = sanitizeCloudProfileInput('uid-1', {
+    displayName: 'MonPseudoPerso',
+    gamesPlayed: 0,
+  });
+  assert.equal(shouldRestoreCloudToServer(emptyServer, renamedCloud, null, null), true);
+
+  // Cas cosmétique équipé avant la première partie
+  const styledCloud = sanitizeCloudProfileInput('uid-1', {
+    displayName: 'alice.dupont',
+    nameStyle: 'emeraude',
+  });
+  assert.equal(shouldRestoreCloudToServer(emptyServer, styledCloud, null, null), true);
+
+  // Cas avatar cloud non présent côté serveur
+  assert.equal(
+    shouldRestoreCloudToServer(emptyServer, emptyServer, null, 'data:image/png;base64,AAAA'),
+    true,
+  );
+
+  // Cas identique : aucune restauration nécessaire
+  assert.equal(shouldRestoreCloudToServer(richCloud, richCloud, 'img', 'img'), false);
+
+  const built = buildCloudSnapshotFromState('uid-1', null, null, null, 'InviteTest');
+  assert.equal(built.displayName, 'InviteTest');
+  assert.equal(built.elo, 1000);
+});

@@ -212,6 +212,30 @@ export interface StoredTournamentFull {
   matches: StoredMatch[];
 }
 
+/** Snapshot cloud validé envoyé après authentification Firebase pour restaurer un profil après redémarrage serveur. */
+export interface ProfileRestoreInput {
+  displayName?: string;
+  gamesPlayed?: number;
+  wins?: number;
+  losses?: number;
+  triple7Wins?: number;
+  dumpAllWins?: number;
+  elo?: number;
+  xp?: number;
+  trophies?: number;
+  cardBack?: string;
+  preferredTableTheme?: string | null;
+  skin?: string;
+  avatarUrl?: string | null;
+  nameStyle?: string;
+  playerTitle?: string;
+  avatarFrame?: string;
+  battleBanner?: string;
+  battleStat?: string;
+  trickFx?: string;
+  achievements?: string[];
+}
+
 // [MODIF] Toutes les méthodes passent en Promise<...> pour unifier SQLite local et PostgreSQL (pg.Pool) sans bloquer la boucle événementielle.
 export interface PersistenceStore {
   getUserByToken(deviceToken: string): Promise<StoredUser | null>;
@@ -231,6 +255,10 @@ export interface PersistenceStore {
   touchUser(userId: string, lastSeen?: number): Promise<void>;
   setCredentials(userId: string, username: string, passwordHash: string): Promise<void>;
   setFirebaseIdentity(userId: string, firebaseUid: string, email: string | null): Promise<void>;
+  restoreProfileSnapshot(
+    userId: string,
+    snapshot: ProfileRestoreInput,
+  ): Promise<{ user: StoredUser; stats: StoredStats } | null>;
 
   // [MODIF] Suppression complète du compte et de ses données (droit RGPD).
   deleteUser(userId: string): Promise<boolean>;

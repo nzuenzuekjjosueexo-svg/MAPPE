@@ -53,15 +53,29 @@ import { SUIT_LABELS, getValidPlays, serializeCardForSocket } from '../utils/car
 import { preloadSkin } from '../utils/skins';
 import {
   deleteFirebaseAuthUser,
+  firebaseAuth,
+  getCurrentFirebaseIdToken,
   getPendingRedirectToken,
   signOutFirebase,
   subscribeFirebaseUser,
 } from '../firebase';
 import {
+  buildCloudSnapshotFromState,
+  computeCloudSnapshotHash,
+  deleteCloudProfile,
+  loadCloudAvatar,
+  loadCloudProfile,
+  saveCloudAvatar,
+  saveCloudProfile,
+  shouldRestoreCloudToServer,
+} from '../utils/cloudProfile';
+import {
   clearIdentityLocally,
+  clearLocalPlayerName,
   clearSessionCookie,
   loadPersistedDeviceToken,
   persistIdentityLocally,
+  persistLocalPlayerName,
   readLocalDeviceToken,
   syncSessionCookie,
 } from '../utils/identityStorage';
@@ -989,6 +1003,14 @@ export function useGame() {
   const timeoutsRef = useRef<number[]>([]);
   const loggingOutRef = useRef<boolean>(false);
   const silentFirebaseAttemptedRef = useRef<string | null>(null);
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(
+    () => firebaseAuth.currentUser?.uid ?? null,
+  );
+  const cloudHydratedUidRef = useRef<string | null>(null);
+  const cloudHydratingUidRef = useRef<string | null>(null);
+  const lastSyncedCloudHashRef = useRef<string | null>(null);
+  const lastSyncedAvatarRef = useRef<string | null | undefined>(undefined);
+  const pendingCloudSyncRef = useRef<{ uid: string; timerId: number } | null>(null);
 
   // ── Préférences (rythme, sons, vibration) lues via des refs dans le moteur ──
   const { prefs, reducedMotion, paceMult } = usePrefs();
@@ -2566,6 +2588,9 @@ export function useGame() {
         account: res.account ?? s.account,
         stats: res.stats ?? s.stats,
       }));
+      if (res.account?.displayName) {
+        persistLocalPlayerName(res.account.displayName);
+      }
       return true;
     },
     [applyState, emit],
@@ -2667,12 +2692,18 @@ export function useGame() {
       }
 
       persistIdentityLocally(res.deviceToken, res.userId);
+      if (res.account?.displayName) {
+        persistLocalPlayerName(res.account.displayName);
+      }
       void syncSessionCookie(SERVER_URL, res.deviceToken);
       const socket = socketRef.current;
       if (socket) {
         socket.auth = { token: res.deviceToken };
       }
       playerIdRef.current = res.userId;
+      cloudHydratedUidRef.current = null;
+      lastSyncedCloudHashRef.current = null;
+      lastSyncedAvatarRef.current = undefined;
       applyState((s) => ({
         ...s,
         playerId: res.userId ?? s.playerId,
@@ -2693,6 +2724,14 @@ export function useGame() {
   const logoutAccount = useCallback(async (): Promise<boolean> => {
     loggingOutRef.current = true;
     silentFirebaseAttemptedRef.current = null;
+    cloudHydratedUidRef.current = null;
+    cloudHydratingUidRef.current = null;
+    lastSyncedCloudHashRef.current = null;
+    lastSyncedAvatarRef.current = undefined;
+    if (pendingCloudSyncRef.current) {
+      window.clearTimeout(pendingCloudSyncRef.current.timerId);
+      pendingCloudSyncRef.current = null;
+    }
     try {
       await signOutFirebase();
       const res = await emit<{
@@ -2717,6 +2756,7 @@ export function useGame() {
       }
 
       clearIdentityLocally();
+      clearLocalPlayerName();
       await clearSessionCookie(SERVER_URL);
       currentTournamentIdRef.current = null;
       roomRef.current = null;
@@ -2763,6 +2803,15 @@ export function useGame() {
   const deleteAccount = useCallback(async (): Promise<boolean> => {
     loggingOutRef.current = true;
     silentFirebaseAttemptedRef.current = null;
+    cloudHydratedUidRef.current = null;
+    cloudHydratingUidRef.current = null;
+    lastSyncedCloudHashRef.current = null;
+    lastSyncedAvatarRef.current = undefined;
+    if (pendingCloudSyncRef.current) {
+      window.clearTimeout(pendingCloudSyncRef.current.timerId);
+      pendingCloudSyncRef.current = null;
+    }
+    const cloudUidToDelete = firebaseAuth.currentUser?.uid ?? null;
     try {
       const res = await emit<{
         ok: boolean;
@@ -2785,8 +2834,12 @@ export function useGame() {
         return false;
       }
 
+      if (cloudUidToDelete) {
+        await deleteCloudProfile(cloudUidToDelete).catch(() => undefined);
+      }
       await deleteFirebaseAuthUser();
       clearIdentityLocally();
+      clearLocalPlayerName();
       await clearSessionCookie(SERVER_URL);
       currentTournamentIdRef.current = null;
       roomRef.current = null;
@@ -2829,6 +2882,12 @@ export function useGame() {
     }
   }, [applyState, emit, resetTable, resetTrickLog]);
 
+  useEffect(() => {
+    return subscribeFirebaseUser((user) => {
+      setFirebaseUid(user?.uid ?? null);
+    });
+  }, []);
+
   // Restauration silencieuse du compte Firebase (Google / E-mail) au relancement :
   // si le navigateur ou l'application installée a effacé/isolé localStorage mais
   // que Firebase Auth conserve la session locale, on réassocie sans pop-up.
@@ -2870,6 +2929,199 @@ export function useGame() {
       unsubscribe();
     };
   }, [state.connected, state.account, authenticateWithFirebase]);
+
+  // Synchronisation bidirectionnelle Firestore : restaure stats, pseudo,
+  // cosmétiques et avatar si le serveur a redémarré à neuf, puis garde le
+  // profil cloud à jour après chaque partie ou changement de personnalisation.
+  useEffect(() => {
+    if (
+      !state.connected ||
+      !state.account?.hasFirebase ||
+      !firebaseUid ||
+      loggingOutRef.current
+    ) {
+      return;
+    }
+    if (
+      cloudHydratedUidRef.current === firebaseUid ||
+      cloudHydratingUidRef.current === firebaseUid
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    cloudHydratingUidRef.current = firebaseUid;
+
+    void (async () => {
+      try {
+        const [cloudProfile, cloudAvatar] = await Promise.all([
+          loadCloudProfile(firebaseUid),
+          loadCloudAvatar(firebaseUid).catch(() => null),
+        ]);
+        if (cancelled || loggingOutRef.current) return;
+
+        const curState = stateRef.current;
+        const serverSnapshot = buildCloudSnapshotFromState(
+          firebaseUid,
+          curState.account,
+          curState.stats,
+          curState.cosmetics,
+        );
+        const serverAvatar = curState.account?.avatarUrl ?? null;
+
+        if (!cloudProfile) {
+          await saveCloudProfile(firebaseUid, serverSnapshot);
+          if (serverAvatar) {
+            await saveCloudAvatar(firebaseUid, serverAvatar, serverSnapshot);
+            lastSyncedAvatarRef.current = serverAvatar;
+          } else {
+            lastSyncedAvatarRef.current = null;
+          }
+          lastSyncedCloudHashRef.current = computeCloudSnapshotHash(serverSnapshot);
+          cloudHydratedUidRef.current = firebaseUid;
+          return;
+        }
+
+        if (shouldRestoreCloudToServer(serverSnapshot, cloudProfile, serverAvatar, cloudAvatar)) {
+          const idToken = await getCurrentFirebaseIdToken();
+          if (cancelled || !idToken || loggingOutRef.current) return;
+
+          const res = await emit<{
+            ok: boolean;
+            account?: AccountStatus | null;
+            stats?: UserStats | null;
+            progression?: XpProgress;
+            rank?: RankInfo;
+            rankLadder?: RankTierSummary[];
+            cosmetics?: CosmeticCatalogueAck | null;
+          }>('restore_firebase_profile', {
+            idToken,
+            profile: cloudProfile,
+            avatarUrl: cloudAvatar ?? serverAvatar ?? null,
+          });
+          if (cancelled || loggingOutRef.current) return;
+
+          if (res?.ok) {
+            if (res.account?.displayName) {
+              persistLocalPlayerName(res.account.displayName);
+            }
+            applyState((s) => ({
+              ...s,
+              account: res.account ?? s.account,
+              stats: res.stats ?? s.stats,
+              progression: res.progression ?? s.progression,
+              rank: res.rank ?? s.rank,
+              rankLadder: res.rankLadder ?? s.rankLadder,
+              cosmetics: res.cosmetics ?? s.cosmetics,
+            }));
+
+            const mergedSnapshot = buildCloudSnapshotFromState(
+              firebaseUid,
+              res.account ?? curState.account,
+              res.stats ?? curState.stats,
+              res.cosmetics ?? curState.cosmetics,
+            );
+            const cloudHash = computeCloudSnapshotHash(cloudProfile);
+            const mergedHash = computeCloudSnapshotHash(mergedSnapshot);
+            lastSyncedAvatarRef.current = res.account?.avatarUrl ?? cloudAvatar ?? null;
+            if (mergedHash !== cloudHash) {
+              await saveCloudProfile(firebaseUid, mergedSnapshot);
+              lastSyncedCloudHashRef.current = mergedHash;
+            } else {
+              lastSyncedCloudHashRef.current = cloudHash;
+            }
+          }
+        } else {
+          const cloudHash = computeCloudSnapshotHash(cloudProfile);
+          const serverHash = computeCloudSnapshotHash(serverSnapshot);
+          lastSyncedAvatarRef.current = serverAvatar ?? cloudAvatar ?? null;
+          if (serverHash !== cloudHash) {
+            await saveCloudProfile(firebaseUid, serverSnapshot);
+            lastSyncedCloudHashRef.current = serverHash;
+          } else {
+            lastSyncedCloudHashRef.current = cloudHash;
+          }
+          if (serverAvatar && serverAvatar !== cloudAvatar) {
+            await saveCloudAvatar(firebaseUid, serverAvatar, serverSnapshot);
+            lastSyncedAvatarRef.current = serverAvatar;
+          }
+        }
+
+        cloudHydratedUidRef.current = firebaseUid;
+      } catch (err) {
+        console.error('[cloud] échec de synchronisation initiale :', err);
+      } finally {
+        if (cloudHydratingUidRef.current === firebaseUid) {
+          cloudHydratingUidRef.current = null;
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyState, emit, firebaseUid, state.account, state.connected]);
+
+  useEffect(() => {
+    if (
+      !state.connected ||
+      !state.account?.hasFirebase ||
+      !firebaseUid ||
+      loggingOutRef.current ||
+      cloudHydratedUidRef.current !== firebaseUid
+    ) {
+      return;
+    }
+
+    const nextSnapshot = buildCloudSnapshotFromState(
+      firebaseUid,
+      state.account,
+      state.stats,
+      state.cosmetics,
+    );
+    const nextHash = computeCloudSnapshotHash(nextSnapshot);
+    const nextAvatar = state.account.avatarUrl ?? null;
+    const profileDirty = nextHash !== lastSyncedCloudHashRef.current;
+    const avatarDirty =
+      lastSyncedAvatarRef.current !== undefined && nextAvatar !== lastSyncedAvatarRef.current;
+
+    if (!profileDirty && !avatarDirty) return;
+
+    if (pendingCloudSyncRef.current) {
+      window.clearTimeout(pendingCloudSyncRef.current.timerId);
+    }
+
+    const flush = () => {
+      pendingCloudSyncRef.current = null;
+      if (loggingOutRef.current || cloudHydratedUidRef.current !== firebaseUid) return;
+      if (profileDirty) {
+        lastSyncedCloudHashRef.current = nextHash;
+        void saveCloudProfile(firebaseUid, nextSnapshot).catch(() => {
+          lastSyncedCloudHashRef.current = null;
+        });
+      }
+      if (avatarDirty) {
+        lastSyncedAvatarRef.current = nextAvatar;
+        void saveCloudAvatar(firebaseUid, nextAvatar, nextSnapshot).catch(() => {
+          lastSyncedAvatarRef.current = undefined;
+        });
+      }
+    };
+
+    const timerId = window.setTimeout(flush, 1000);
+    pendingCloudSyncRef.current = { uid: firebaseUid, timerId };
+
+    const onPageHide = () => {
+      if (pendingCloudSyncRef.current?.timerId === timerId) {
+        window.clearTimeout(timerId);
+        flush();
+      }
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [firebaseUid, state.account, state.connected, state.cosmetics, state.stats]);
 
   const replayGame = useCallback(async () => {
     const roomCode = roomCodeRef.current;

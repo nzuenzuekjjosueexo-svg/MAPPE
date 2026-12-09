@@ -115,10 +115,11 @@ export function isCardBackId(value: unknown): value is CardBackId {
  */
 export const SKINS = [
   'aucun',
-  'blueprint',
-  'classique',
-  'losange',
-  'digital',
+  'minimaliste',
+  'royal',
+  'ukiyo-e',
+  'steampunk',
+  'emeraude-royale',
   'neon-cyberpunk',
 ] as const;
 export type SkinId = (typeof SKINS)[number];

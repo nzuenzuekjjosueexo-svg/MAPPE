@@ -10,14 +10,17 @@ import '@fontsource/dm-sans/700.css';
 import '@fontsource/jetbrains-mono/500.css';
 import '@fontsource/jetbrains-mono/700.css';
 import { App } from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { PrefsProvider } from './prefs/PrefsContext';
 import { registerServiceWorker } from './pwa';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <PrefsProvider>
-      <App />
-    </PrefsProvider>
+    <ErrorBoundary>
+      <PrefsProvider>
+        <App />
+      </PrefsProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );
 

@@ -1,0 +1,230 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ── Global Safety Net (Default Deny) ──────────────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ── Global Hardened Primitives ────────────────────────────────────────────
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isShortSlug(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen && val.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isOptionalSlug(val, maxLen) {
+      return val is string && val.size() <= maxLen && val.matches('^[a-z0-9\\-]*$');
+    }
+
+    function isStatSlug(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen && val.matches('^[a-zA-Z0-9\\-]+$');
+    }
+
+    function isValidAchievementList(listVal) {
+      return listVal is list
+        && listVal.size() <= 20
+        && (listVal.size() == 0 || (
+          listVal[0] is string
+          && listVal[0].size() <= 40
+          && listVal.hasOnly([
+            'triple_7_win',
+            'dump_all_5',
+            'special_move',
+            'wins_25',
+            'games_50'
+          ])
+        ));
+    }
+
+    // ── Validation Blueprints (Anti-Update-Gap) ───────────────────────────────
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'displayName',
+          'gamesPlayed',
+          'wins',
+          'losses',
+          'triple7Wins',
+          'dumpAllWins',
+          'elo',
+          'xp',
+          'level',
+          'trophies',
+          'cardBack',
+          'preferredTableTheme',
+          'skin',
+          'nameStyle',
+          'playerTitle',
+          'avatarFrame',
+          'battleBanner',
+          'battleStat',
+          'trickFx',
+          'achievements',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'displayName',
+          'gamesPlayed',
+          'wins',
+          'losses',
+          'triple7Wins',
+          'dumpAllWins',
+          'elo',
+          'xp',
+          'level',
+          'trophies',
+          'cardBack',
+          'preferredTableTheme',
+          'skin',
+          'nameStyle',
+          'playerTitle',
+          'avatarFrame',
+          'battleBanner',
+          'battleStat',
+          'trickFx',
+          'achievements',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() <= 20
+        && data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 1000000
+        && data.wins is int && data.wins >= 0 && data.wins <= 1000000
+        && data.losses is int && data.losses >= 0 && data.losses <= 1000000
+        && data.triple7Wins is int && data.triple7Wins >= 0 && data.triple7Wins <= 1000000
+        && data.dumpAllWins is int && data.dumpAllWins >= 0 && data.dumpAllWins <= 1000000
+        && data.elo is int && data.elo >= 100 && data.elo <= 10000
+        && data.xp is int && data.xp >= 0 && data.xp <= 100000000
+        && data.level is int && data.level >= 1 && data.level <= 60
+        && data.trophies is int && data.trophies >= 0 && data.trophies <= 1000000
+        && isShortSlug(data.cardBack, 40)
+        && isOptionalSlug(data.preferredTableTheme, 40)
+        && isShortSlug(data.skin, 40)
+        && isShortSlug(data.nameStyle, 40)
+        && isShortSlug(data.playerTitle, 40)
+        && isShortSlug(data.avatarFrame, 40)
+        && isShortSlug(data.battleBanner, 40)
+        && isStatSlug(data.battleStat, 40)
+        && isShortSlug(data.trickFx, 40)
+        && isValidAchievementList(data.achievements)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserAvatarMedia(data) {
+      return data.keys().hasAll(['ownerId', 'avatarUrl', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'avatarUrl', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.avatarUrl is string
+        && data.avatarUrl.size() <= 80000
+        && data.updatedAt is timestamp;
+    }
+
+    // ── Collection: /users/{userId} ───────────────────────────────────────────
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'gamesPlayed',
+          'wins',
+          'losses',
+          'triple7Wins',
+          'dumpAllWins',
+          'elo',
+          'xp',
+          'level',
+          'trophies',
+          'cardBack',
+          'preferredTableTheme',
+          'skin',
+          'nameStyle',
+          'playerTitle',
+          'avatarFrame',
+          'battleBanner',
+          'battleStat',
+          'trickFx',
+          'achievements',
+          'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // ── Subcollection: /users/{userId}/media/{mediaId} ──────────────────────
+      match /media/{mediaId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && mediaId == 'avatar'
+          && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && mediaId == 'avatar'
+          && isOwner(userId)
+          && isValidUserAvatarMedia(incoming())
+          && incoming().ownerId == userId
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && mediaId == 'avatar'
+          && isOwner(userId)
+          && isValidUserAvatarMedia(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['avatarUrl', 'updatedAt'])
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow delete: if isSignedIn()
+          && isValidId(userId)
+          && mediaId == 'avatar'
+          && isOwner(userId);
+      }
+    }
+  }
+}

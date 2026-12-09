@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 880" width="630" height="880" role="img" aria-label="Placeholder dos classique">
-  <title>PLACEHOLDER — dos classique</title>
-  <rect width="630" height="880" rx="30" fill="#fbfaf7"/>
-  <rect x="10" y="10" width="610" height="860" rx="22" fill="none" stroke="#14161d" stroke-width="3"/>
-  <rect x="26" y="26" width="578" height="828" rx="16" fill="#c1121f"/>
-  <g fill="none" stroke="#fbfaf7" stroke-width="2.5" opacity=".5"><path d="M26 140 L604 0"/><path d="M26 0 L604 140"/><path d="M26 230 L604 90"/><path d="M26 90 L604 230"/><path d="M26 320 L604 180"/><path d="M26 180 L604 320"/><path d="M26 410 L604 270"/><path d="M26 270 L604 410"/><path d="M26 500 L604 360"/><path d="M26 360 L604 500"/><path d="M26 590 L604 450"/><path d="M26 450 L604 590"/><path d="M26 680 L604 540"/><path d="M26 540 L604 680"/><path d="M26 770 L604 630"/><path d="M26 630 L604 770"/><path d="M26 860 L604 720"/><path d="M26 720 L604 860"/></g>
-  <rect x="26" y="26" width="578" height="828" rx="16" fill="none" stroke="#fbfaf7" stroke-width="6"/>
-  <g font-family="Outfit, system-ui, sans-serif" text-anchor="middle" fill="#fbfaf7" opacity=".5"><text x="315.0" y="837.475" font-size="22.68" letter-spacing="3.969">PLACEHOLDER</text><text x="315.0" y="870.0775" font-size="17.576999999999998">DOS · CLASSIQUE</text></g>
-</svg>

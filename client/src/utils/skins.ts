@@ -14,23 +14,14 @@
  * la couche CSS au lieu de laisser une carte vide.
  *
  * ─── Une image PAR CARTE ─────────────────────────────────────────────────────
- * Un skin fournit 30 fichiers dans `client/public/skins/<id>/` :
+ * Chaque skin fournit 30 fichiers dans `client/public/skins/<id>/` :
  *
- *   faces/<couleur>-<rang>.<ext>   28 faces, une par carte du paquet
- *   back.<ext>                     le dos, commun à toutes
- *   table.<ext>                    la surface du plateau
+ *   faces/<couleur>-<rang>.png     28 faces illustrées, une par carte du paquet
+ *   back.svg                       le dos, commun à toutes
+ *   table.svg                      la surface du plateau
  *
  * Le nom d'une face est EXACTEMENT l'identifiant serveur de la carte
- * (`cardId()` renvoie `${suit}-${rank}`, ex. `heart-7`). Aucune table de
- * correspondance à maintenir : renommer une carte côté serveur renommerait
- * mécaniquement son fichier.
- *
- * ─── Substituer les vrais assets ─────────────────────────────────────────────
- *   1. déposer les fichiers sous les mêmes noms ;
- *   2. si ce sont des PNG, changer `ext` ci-dessous ;
- *   3. passer `placeholder: false`.
- * AUCUNE autre ligne de code n'est à toucher — ni ici, ni dans les composants.
- * Voir `client/public/skins/README.md` pour les contraintes de cadrage.
+ * (`cardId()` renvoie `${suit}-${rank}`, ex. `heart-7`).
  */
 
 import { createContext, type CSSProperties } from 'react';
@@ -38,10 +29,11 @@ import { createContext, type CSSProperties } from 'react';
 /** Miroir exact de `SKINS` dans `server/src/types/game.ts`. */
 export const SKIN_IDS = [
   'aucun',
-  'blueprint',
-  'classique',
-  'losange',
-  'digital',
+  'minimaliste',
+  'royal',
+  'ukiyo-e',
+  'steampunk',
+  'emeraude-royale',
   'neon-cyberpunk',
 ] as const;
 export type SkinId = (typeof SKIN_IDS)[number];
@@ -57,37 +49,19 @@ export interface SkinDef {
   description: string;
   /** Teinte dominante : anneaux de sélection, bordures d'aperçu. */
   accent: string;
-  /**
-   * Extension des fichiers de ce skin. `null` = skin sans asset (`aucun`).
-   * Passer à `'png'` quand les visuels définitifs arrivent en PNG.
-   */
+  /** Extension des fichiers communs (`back` / `table`). `null` = sans asset (`aucun`). */
   ext: 'svg' | 'png' | null;
-  /**
-   * `true` tant que les fichiers sont les placeholders générés. Sert au bandeau
-   * d'avertissement de la galerie — et à rien d'autre : le chargement est
-   * identique dans les deux cas.
-   */
+  /** Extension des 28 faces dans `faces/`. Par défaut identique à `ext`. */
+  facesExt?: 'svg' | 'png' | null;
+  /** Couleur de fond sous la face illustrée pour éviter tout halo sur les bords. */
+  cardBg?: string;
+  /** `true` uniquement pour d'éventuels visuels provisoires masqués de la galerie. */
   placeholder: boolean;
-  /**
-   * Le skin fournit-il les 28 faces individuelles ?
-   *
-   * `false` laisse les enseignes dessinées en SVG par `Card.tsx` — c'est le
-   * repli, et c'est aussi ce qui se passe si un fichier manque : la carte reste
-   * lisible au lieu d'apparaître vide.
-   */
+  /** Le skin fournit-il les 28 faces individuelles ? */
   faces: boolean;
-  /**
-   * Clarté de la FACE de carte.
-   *
-   * Décisif : `Card.tsx` dessine les enseignes et les index PAR-DESSUS l'asset,
-   * en encre rouge/noir calibrée pour du papier blanc. Sur une face sombre
-   * (Digital, Cyberpunk) cette encre serait illisible — d'où la bascule.
-   */
+  /** Clarté de la FACE de carte. */
   faceTone: 'light' | 'dark';
-  /**
-   * Encre des enseignes quand `faceTone === 'dark'`. Ignoré sinon : une face
-   * claire garde le rouge et le noir d'origine, déjà contrastés.
-   */
+  /** Encre des enseignes de repli quand `faceTone === 'dark'`. */
   ink?: { red: string; black: string };
 }
 
@@ -99,59 +73,82 @@ export const SKINS: readonly SkinDef[] = [
     description: 'Le rendu d’origine, dessiné en CSS.',
     accent: '#22d3ee',
     ext: null,
+    facesExt: null,
     placeholder: false,
     faces: false,
   },
   {
-    id: 'blueprint',
+    id: 'minimaliste',
     faceTone: 'light',
-    label: 'Blueprint',
-    description: 'Grille de construction, tracé d’architecte.',
-    accent: '#5b7a99',
+    cardBg: '#ffffff',
+    label: 'Minimaliste',
+    description: 'Blanc pur, tracé géométrique épuré et angles nets.',
+    accent: '#dc2626',
     ext: 'svg',
-    placeholder: true,
+    facesExt: 'png',
+    placeholder: false,
     faces: true,
   },
   {
-    id: 'classique',
+    id: 'royal',
     faceTone: 'light',
-    label: 'Classique',
-    description: 'Rouge et noir, serif, papier de jeu.',
-    accent: '#c1121f',
+    cardBg: '#f6eedf',
+    label: 'Royal',
+    description: 'Ivoire ancien, dorures et enluminures classiques.',
+    accent: '#cfa446',
     ext: 'svg',
-    placeholder: true,
+    facesExt: 'png',
+    placeholder: false,
     faces: true,
   },
   {
-    id: 'losange',
+    id: 'ukiyo-e',
     faceTone: 'light',
-    label: 'Losange',
-    description: 'Blanc épuré, carreaux rouges en motif.',
-    accent: '#e02020',
+    cardBg: '#f4eddc',
+    label: 'Estampe Ukiyo-e',
+    description: 'Papier de riz, vagues japonaises et rouge vermillon.',
+    accent: '#c83728',
     ext: 'svg',
-    placeholder: true,
+    facesExt: 'png',
+    placeholder: false,
     faces: true,
   },
   {
-    id: 'digital',
+    id: 'steampunk',
+    faceTone: 'light',
+    cardBg: '#dfd0b3',
+    label: 'Steampunk',
+    description: 'Parchemin vieilli, engrenages et laiton ciselé.',
+    accent: '#c89a4e',
+    ext: 'svg',
+    facesExt: 'png',
+    placeholder: false,
+    faces: true,
+  },
+  {
+    id: 'emeraude-royale',
     faceTone: 'dark',
-    ink: { red: '#fb7185', black: '#22d3ee' },
-    label: 'Digital',
-    description: 'Afficheur 7 segments, néon sur fond noir.',
-    accent: '#22d3ee',
+    cardBg: '#0b2e1f',
+    ink: { red: '#fb7185', black: '#e2e8f0' },
+    label: 'Émeraude Royale',
+    description: 'Vert impérial profond, filigrane argent et rubis.',
+    accent: '#34d399',
     ext: 'svg',
-    placeholder: true,
+    facesExt: 'png',
+    placeholder: false,
     faces: true,
   },
   {
     id: 'neon-cyberpunk',
     faceTone: 'dark',
-    ink: { red: '#f0abfc', black: '#67e8f9' },
+    cardBg: '#080716',
+    ink: { red: '#f472b6', black: '#22d3ee' },
     label: 'Néon Cyberpunk',
-    description: 'Grille synthwave en perspective, bleu et magenta.',
+    description: 'Circuits nocturnes, néon cyan et magenta.',
     accent: '#f0abfc',
     ext: 'svg',
-    placeholder: true,
+    facesExt: 'png',
+    placeholder: false,
     faces: true,
   },
 ];
@@ -178,41 +175,31 @@ export function skinAssetUrl(id: string | null | undefined, role: SkinAssetRole)
  */
 export function cardFaceUrl(id: string | null | undefined, cardId: string): string | null {
   const skin = resolveSkin(id);
-  if (!skin.ext || !skin.faces || !cardId) return null;
-  return `/skins/${skin.id}/faces/${cardId}.${skin.ext}`;
+  const faceExt = skin.facesExt ?? skin.ext;
+  if (!faceExt || !skin.faces || !cardId) return null;
+  return `/skins/${skin.id}/faces/${cardId}.${faceExt}`;
 }
 
-/**
- * Contexte du skin ÉQUIPÉ.
- *
- * Pourquoi un contexte plutôt qu'une prop : `Card` est rendue depuis une
- * douzaine d'endroits (éventail, pli, aperçus, animations). Faire descendre le
- * skin en prop imposerait de modifier chacun d'eux et de le maintenir à chaque
- * nouvel appel. Le contexte laisse `Card` se servir elle-même, sans toucher à
- * aucun appelant.
- */
 export const SkinContext = createContext<SkinId>(DEFAULT_SKIN_ID);
 
-/**
- * Variables CSS d'un skin, à poser en style inline.
- *
- * Les variables HÉRITENT : posées sur la racine du jeu, elles rhabillent d'un
- * coup toutes les cartes et le plateau. Posées sur une seule vignette, elles
- * servent d'aperçu autonome dans la galerie — impossible que l'aperçu diverge
- * du rendu réel, c'est le même mécanisme.
- */
+/** Variables CSS d'un skin, à poser en style inline. */
 export function skinStyle(id?: string | null): CSSProperties {
   const skin = resolveSkin(id);
   if (!skin.ext) return {};
+  const faceSample = cardFaceUrl(skin.id, 'heart-7');
   const vars: Record<string, string> = {
     '--skin-card-back': `url("${skinAssetUrl(skin.id, 'back')}")`,
     '--skin-table': `url("${skinAssetUrl(skin.id, 'table')}")`,
     '--skin-accent': skin.accent,
   };
+  if (faceSample) {
+    vars['--skin-sample-face'] = `url("${faceSample}")`;
+  }
 
-  // Face sombre : on RÉÉCRIT l'encre des enseignes. `--pip-red` / `--pip-black`
-  // sont hérités depuis la racine du document ; les redéfinir ici suffit à
-  // reteinter toutes les cartes descendantes, sans une ligne de CSS en plus.
+  if (skin.cardBg) {
+    vars['--skin-card-bg'] = skin.cardBg;
+  }
+
   if (skin.faceTone === 'dark' && skin.ink) {
     vars['--pip-red'] = skin.ink.red;
     vars['--pip-black'] = skin.ink.black;
@@ -221,36 +208,28 @@ export function skinStyle(id?: string | null): CSSProperties {
   return vars as CSSProperties;
 }
 
-/**
- * Attribut + style prêts à étaler sur un élément :
- *
- *   <div {...skinProps(mySkin)} className="game-root">…</div>
- *
- * `data-skin` sert de GARDE dans `styles/skins.css` : sans lui, aucune règle de
- * skin ne s'active et le rendu CSS historique reste intact.
- */
+/** Attribut + style prêts à étaler sur un élément. */
 export function skinProps(id?: string | null): {
   'data-skin': SkinId;
+  'data-skin-tone'?: 'light' | 'dark';
   style: CSSProperties;
 } {
   const skin = resolveSkin(id);
-  return { 'data-skin': skin.id, style: skinStyle(skin.id) };
+  if (skin.id === 'aucun') {
+    return { 'data-skin': skin.id, style: {} };
+  }
+  return {
+    'data-skin': skin.id,
+    'data-skin-tone': skin.faceTone,
+    style: skinStyle(skin.id),
+  };
 }
 
-/**
- * Précharge les images d'un skin.
- *
- * Sans cela, équiper un skin fait apparaître les cartes non habillées pendant
- * une frame — très visible au milieu d'une distribution. Appelé à la sélection
- * dans la galerie. Sans effet côté serveur ou en rendu non-DOM.
- */
+/** Précharge dos et plateau d'un skin à la sélection. */
 export function preloadSkin(id?: string | null): void {
   if (typeof window === 'undefined') return;
   const skin = resolveSkin(id);
   if (!skin.ext) return;
-  // Dos et plateau seulement : ils sont visibles en permanence. Précharger les
-  // 28 faces saturerait la connexion d'un téléphone pour des cartes que le
-  // joueur ne verra peut-être jamais de la partie.
   for (const role of ['back', 'table'] as const) {
     const url = skinAssetUrl(skin.id, role);
     if (url) new Image().src = url;

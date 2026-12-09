@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Cloud-synced player progression, display name, stats, unlocked achievements, and equipped cosmetics for a Firebase-authenticated La Mappe player (zero PII).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner (must equal request.auth.uid and document ID)."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Player chosen in-game pseudo (0 to 20 chars)."
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total completed multiplayer/ranked matches."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total wins."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Total losses."
+        },
+        "triple7Wins": {
+          "type": "integer",
+          "description": "Total Triple-7 instant victories."
+        },
+        "dumpAllWins": {
+          "type": "integer",
+          "description": "Total Dump-All victories."
+        },
+        "elo": {
+          "type": "integer",
+          "description": "Player ELO rating (starts at 1000, floor 100)."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Cumulative XP (starts at 0)."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Player level derived from XP (1 to 60)."
+        },
+        "trophies": {
+          "type": "integer",
+          "description": "Prestige trophy count (starts at 0)."
+        },
+        "cardBack": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Equipped card back cosmetic ID."
+        },
+        "preferredTableTheme": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9\\-]*$",
+          "description": "Equipped table theme ID or empty string when random."
+        },
+        "skin": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Equipped table/card skin ID."
+        },
+        "nameStyle": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Equipped Brawl-Stars-style pseudo style ID."
+        },
+        "playerTitle": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Equipped player title ID."
+        },
+        "avatarFrame": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Equipped avatar frame ID."
+        },
+        "battleBanner": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Equipped pre-match Battle Card banner ID."
+        },
+        "battleStat": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9\\-]+$",
+          "description": "Equipped Battle Card highlighted stat ID."
+        },
+        "trickFx": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Equipped trick victory FX ID."
+        },
+        "achievements": {
+          "type": "array",
+          "description": "Unlocked achievement IDs allowlist (max 20 entries)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest sync."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "gamesPlayed",
+        "wins",
+        "losses",
+        "triple7Wins",
+        "dumpAllWins",
+        "elo",
+        "xp",
+        "level",
+        "trophies",
+        "cardBack",
+        "preferredTableTheme",
+        "skin",
+        "nameStyle",
+        "playerTitle",
+        "avatarFrame",
+        "battleBanner",
+        "battleStat",
+        "trickFx",
+        "achievements",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserAvatarMedia": {
+      "title": "UserAvatarMedia",
+      "description": "Separated player avatar payload (compressed data URI or Google avatar URL) stored outside the hot stats document for Firestore write-unit quota efficiency.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 80000,
+          "description": "Empty string when unset, Googleusercontent HTTPS URL, or validated JPEG/PNG/WebP data URI (<= 80,000 chars)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the avatar was updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "avatarUrl",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private owner-only cloud profile storing progression, stats, pseudo, achievements, and cosmetics."
+    },
+    "/users/{userId}/media/{mediaId}": {
+      "schema": {
+        "$ref": "#/entities/UserAvatarMedia"
+      },
+      "description": "Private owner-only avatar media subdocument ('avatar') isolated from hot profile writes."
+    }
+  }
+}

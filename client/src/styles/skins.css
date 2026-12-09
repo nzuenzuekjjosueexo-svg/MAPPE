@@ -13,6 +13,12 @@
    ========================================================================== */
 
 @layer components {
+  /* ── Proportions des decks illustrés (113×194 / 108×181) ──────────────── */
+
+  [data-skin]:not([data-skin='aucun']) {
+    --card-ratio: 1.56;
+  }
+
   /* ── Dos de carte ──────────────────────────────────────────────────────── */
 
   /*
@@ -21,40 +27,56 @@
      carton, et un asset plat sans lui a l'air d'un autocollant.
   */
   [data-skin]:not([data-skin='aucun']) .card-back,
-  [data-skin]:not([data-skin='aucun']) .card__face--back {
+  [data-skin]:not([data-skin='aucun']) .card__face--back,
+  [data-skin]:not([data-skin='aucun']) .deck-stub .pile-layer:last-of-type,
+  [data-skin]:not([data-skin='aucun']) .banque-pile .pile-layer:last-of-type {
     background-color: #0b0d14;
     background-image: var(--skin-card-back, none);
     background-repeat: no-repeat;
     background-position: center;
-    background-size: cover;
+    background-size: 100% 100%;
+  }
+
+  [data-skin]:not([data-skin='aucun']) .deck-stub .pile-layer:last-of-type::after,
+  [data-skin]:not([data-skin='aucun']) .banque-pile .pile-layer:last-of-type::after {
+    opacity: 0;
   }
 
   /* ── Face de carte ─────────────────────────────────────────────────────── */
 
   /*
-     Face illustrée : UNE image par carte.
-
-     Elle est peinte par un `::after`, et non en `background-image`, pour une
-     raison précise : un fond passe SOUS le contenu, donc sous les enseignes SVG
-     que `Card.tsx` dessine — elles resteraient visibles par-dessus l'illustration.
-     `::after` est le dernier enfant généré : il peint AU-DESSUS et masque les
-     enseignes.
-
-     Corollaire heureux : si le fichier manque ou renvoie 404, `::after` ne peint
-     rien et les enseignes réapparaissent. Un asset absent dégrade proprement au
-     lieu de laisser une carte blanche.
-
-     La variable est posée par `Card.tsx` sur chaque carte ; elle n'est donc
-     définie que pour les skins qui habillent les faces.
+     Face illustrée : UNE image par carte (PNG haute netteté 3..9).
+     La spécificité surclasse le `.card__face--front::after` de `styles.css`
+     (liseré intérieur) pour remplir 100% de la carte sans recadrer les coins.
   */
-  .card__face--front::after {
+  [data-skin]:not([data-skin='aucun']) .card[data-has-face='true'] .card__face--front {
+    background: var(--skin-card-bg, #ffffff);
+  }
+
+  [data-skin][data-skin-tone='dark'] .card[data-has-face='true'] .card__face--front {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+      0 1px 0 #18202c,
+      0 2px 0 #111722,
+      0 3px 0 #0a0e16,
+      0 10px 18px -2px rgba(0, 0, 0, 0.58);
+  }
+
+  [data-skin]:not([data-skin='aucun']) .card[data-has-face='true'] .card__face--front::before {
+    opacity: 0;
+  }
+
+  [data-skin]:not([data-skin='aucun']) .card[data-has-face='true'] .card__face--front::after {
     content: '';
     position: absolute;
     inset: 0;
+    border: none;
+    border-radius: inherit;
+    z-index: 2;
     background-image: var(--card-face-image, none);
     background-repeat: no-repeat;
     background-position: center;
-    background-size: cover;
+    background-size: 100% 100%;
     pointer-events: none;
   }
 
@@ -137,20 +159,35 @@
     background-position: center;
   }
 
+  .skin-preview::before,
   .skin-preview::after {
     content: '';
     position: absolute;
-    left: 50%;
     top: 50%;
-    width: 30%;
-    aspect-ratio: 630 / 880;
-    transform: translate(-50%, -50%) rotate(-7deg);
+    width: 28%;
+    aspect-ratio: 1 / var(--card-ratio, 1.39683);
     border-radius: 0.28rem;
     background-color: #0b0d14;
-    background-image: var(--skin-card-back, none);
-    background-size: cover;
+    background-size: 100% 100%;
     background-position: center;
-    box-shadow: 0 0 0 1.5px #f4f6fa inset, 0 6px 14px -4px rgba(0, 0, 0, 0.8);
+    background-repeat: no-repeat;
+  }
+
+  .skin-preview::before {
+    left: 39%;
+    z-index: 1;
+    transform: translate(-50%, -50%) rotate(-10deg);
+    background-image: var(--skin-card-back, none);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25) inset, 0 6px 14px -4px rgba(0, 0, 0, 0.8);
+  }
+
+  .skin-preview::after {
+    left: 60%;
+    z-index: 2;
+    transform: translate(-50%, -48%) rotate(8deg);
+    background-color: var(--skin-card-bg, #ffffff);
+    background-image: var(--skin-sample-face, var(--skin-card-back, none));
+    box-shadow: 0 8px 18px -4px rgba(0, 0, 0, 0.85);
   }
 
   /* Aperçu de « sans skin » : pas d'image, on montre le feutre par défaut. */
@@ -158,10 +195,18 @@
     background-image: radial-gradient(120% 95% at 50% 22%, #2a7a52 0%, #175c3c 40%, #0c3925 100%);
   }
 
+  .skin-preview[data-empty='true']::before {
+    display: none;
+  }
+
   .skin-preview[data-empty='true']::after {
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-7deg);
+    background-color: #0b0d14;
     background-image:
       repeating-linear-gradient(45deg, rgba(34, 211, 238, 0.25) 0 1.5px, transparent 1.5px 9px),
       linear-gradient(160deg, #141a2e 0%, #090d18 100%);
+    box-shadow: 0 0 0 1.5px #f4f6fa inset, 0 6px 14px -4px rgba(0, 0, 0, 0.8);
   }
 
   .skin-card__label {

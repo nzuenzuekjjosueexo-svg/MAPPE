@@ -85,7 +85,7 @@ import {
   setTurnEventEmitter,
   startGame,
 } from '../game/turnManager.js';
-import type { StoredStats, StoredUser, TournamentFormat } from '../db/types.js';
+import type { ProfileRestoreInput, StoredStats, StoredUser, TournamentFormat } from '../db/types.js';
 import {
   cancelTournament,
   clearMatchEntryTimerForRoom,
@@ -113,6 +113,7 @@ import {
   loginAccount,
   loginOrLinkWithFirebase,
   rebindSocket,
+  restoreFirebaseProfile,
   setDisplayName,
   unbindSocket,
 } from '../identity.js';
@@ -193,6 +194,12 @@ interface LoginAccountPayload {
 
 interface AuthFirebasePayload {
   idToken: string;
+}
+
+interface RestoreFirebaseProfilePayload {
+  idToken: string;
+  profile?: ProfileRestoreInput;
+  avatarUrl?: string | null;
 }
 
 interface SetDisplayNamePayload {
@@ -1233,6 +1240,70 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
     });
 
+    socket.on(
+      'restore_firebase_profile',
+      async (payload: RestoreFirebaseProfilePayload, ack?: (res: unknown) => void) => {
+        if (
+          !checkSocketLimit(socket.id, 'restore_firebase_profile', 12, 60_000) ||
+          !checkIpLimit(clientIp, 'restore_firebase_profile', 24, 60_000)
+        ) {
+          ack?.({ ok: false, error: 'Trop de synchronisations. Patientez un instant.' });
+          return;
+        }
+        const currentUserId = uid();
+        const idToken = typeof payload?.idToken === 'string' ? payload.idToken : '';
+        try {
+          const decoded = await verifyFirebaseIdToken(idToken);
+          if (!decoded) {
+            ack?.({ ok: false, error: 'Jeton de synchronisation invalide ou expiré.' });
+            return;
+          }
+
+          const rawProfile = payload?.profile && typeof payload.profile === 'object'
+            ? payload.profile
+            : {};
+          const mergedInput: ProfileRestoreInput = {
+            ...rawProfile,
+            avatarUrl:
+              payload?.avatarUrl !== undefined ? payload.avatarUrl : rawProfile.avatarUrl,
+          };
+
+          const restored = await restoreFirebaseProfile(currentUserId, decoded, mergedInput);
+          if (!restored) {
+            ack?.({ ok: false, error: 'Compte introuvable pour la restauration.' });
+            return;
+          }
+
+          invalidateCosmeticCache(currentUserId);
+          warmCosmeticCache(restored.user, restored.stats);
+
+          const activeRoom = findRoomByUserId(currentUserId);
+          if (activeRoom) {
+            const seat = activeRoom.players[currentUserId];
+            if (seat && restored.user.displayName) {
+              seat.name = restored.user.displayName;
+            }
+            emitRoomState(io, activeRoom.code);
+          }
+
+          const [profile, cosmetics] = await Promise.all([
+            buildProfile(currentUserId),
+            buildCosmeticCatalogue(currentUserId),
+          ]);
+          ack?.({
+            ok: true,
+            userId: currentUserId,
+            displayName: restored.user.displayName,
+            ...profile,
+            cosmetics,
+          });
+        } catch (err) {
+          console.error('[compte] échec restore_firebase_profile :', err);
+          ack?.({ ok: false, error: 'Impossible de restaurer le profil cloud.' });
+        }
+      },
+    );
+
     socket.on('logout_account', async (_payload: unknown, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'logout_account', 6, 60_000)) {
         ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
@@ -1365,6 +1436,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         });
         logRoomRoster(roomCode, `création par ${playerName} (${visibility})`);
         emitRoomState(io, roomCode);
+        await emitStatsToUser(io, currentUserId);
       } catch (err) {
         console.error('[room] échec create_room :', err);
         ack?.({ ok: false, error: 'Impossible de créer la salle.' });
@@ -1422,6 +1494,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         });
         logRoomRoster(result.roomCode, `partie solo — ${playerName} + ${botCount} robot(s)`);
         emitRoomState(io, result.roomCode);
+        await emitStatsToUser(io, currentUserId);
       } catch (err) {
         console.error('[room] échec play_vs_bots :', err);
         ack?.({ ok: false, error: 'Impossible de lancer la partie solo.' });
@@ -1509,6 +1582,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         logRoomRoster(roomCode, `${playerName} rejoint`);
         emitRoomState(io, roomCode);
         evaluateAutoStart(roomCode);
+        await emitStatsToUser(io, currentUserId);
       } catch (err) {
         console.error('[room] échec join_room :', err);
         ack?.({ ok: false, error: 'Impossible de rejoindre la salle.' });
@@ -1562,6 +1636,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           logRoomRoster(best.code, `partie rapide — ${playerName} rejoint`);
           emitRoomState(io, best.code);
           evaluateAutoStart(best.code);
+          await emitStatsToUser(io, currentUserId);
           return;
         }
 
@@ -1588,6 +1663,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         socket.emit('match_waiting', { roomCode, playersNeeded, room: snapshot });
         logRoomRoster(roomCode, `partie rapide — création par ${playerName}`);
         emitRoomState(io, roomCode);
+        await emitStatsToUser(io, currentUserId);
       } catch (err) {
         console.error('[room] échec quick_match :', err);
         ack?.({ ok: false, error: 'Recherche de partie impossible.' });

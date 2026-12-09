@@ -367,6 +367,7 @@ export function Card({
       data-suit={card?.suit}
       data-rank={card?.rank}
       data-face={faceDown ? 'down' : 'up'}
+      data-has-face={faceImage ? 'true' : undefined}
       data-card-back={cardBack || undefined}
       data-absolute={placement ? 'true' : undefined}
       data-interactive={isInteractive ? 'true' : undefined}

@@ -3,7 +3,7 @@
  * Le trafic Socket.io et les routes de contrôle sont explicitement écartés.
  */
 
-const VERSION = 'v7';
+const VERSION = 'v8';
 const SHELL_CACHE = `lamappe-shell-${VERSION}`;
 const ASSET_CACHE = `lamappe-assets-${VERSION}`;
 const SKIN_CACHE = `lamappe-skins-${VERSION}`;

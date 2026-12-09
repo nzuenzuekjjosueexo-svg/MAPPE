@@ -1,9 +1,42 @@
 const DEVICE_TOKEN_KEY = 'lamappe_device_token';
 const USER_ID_KEY = 'lamappe_user_id';
+const PLAYER_NAME_KEY = 'lamappe_player_name';
 const IDB_NAME = 'lamappe_identity_db';
 const IDB_STORE = 'session';
 const IDB_KEY = 'current';
 const IDB_TIMEOUT_MS = 180;
+
+export function readLocalPlayerName(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (window.localStorage.getItem(PLAYER_NAME_KEY) ?? '').slice(0, 20);
+  } catch {
+    return '';
+  }
+}
+
+export function persistLocalPlayerName(name: string): void {
+  if (typeof window === 'undefined') return;
+  const clean = name.trim().slice(0, 20);
+  try {
+    if (clean) {
+      window.localStorage.setItem(PLAYER_NAME_KEY, clean);
+    } else {
+      window.localStorage.removeItem(PLAYER_NAME_KEY);
+    }
+  } catch {
+    /* stockage local indisponible */
+  }
+}
+
+export function clearLocalPlayerName(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PLAYER_NAME_KEY);
+  } catch {
+    /* stockage local indisponible */
+  }
+}
 
 interface StoredIdentityRecord {
   deviceToken: string;
@@ -189,6 +222,7 @@ export function clearIdentityLocally(): void {
   try {
     window.localStorage.removeItem(DEVICE_TOKEN_KEY);
     window.localStorage.removeItem(USER_ID_KEY);
+    window.localStorage.removeItem(PLAYER_NAME_KEY);
   } catch {
     /* stockage local indisponible */
   }

@@ -8,6 +8,7 @@ import type {
   LeaderboardEntry,
   MatchStatus,
   PersistenceStore,
+  ProfileRestoreInput,
   StoredMatch,
   StoredStats,
   StoredTournament,
@@ -24,9 +25,12 @@ import {
   computeGameXp,
   cosmeticsUnlockedBetween,
   evaluateUnlockedAchievements,
+  isCosmeticUnlocked,
   levelFromXp,
   progressForXp,
 } from '../game/xp.js';
+import { validateAvatarUrl } from '../utils/avatar.js';
+import { sanitizeDisplayText } from '../utils/sanitize.js';
 import {
   computeTrophyChanges,
   rankForTrophies,
@@ -830,6 +834,185 @@ export class SqliteStore implements PersistenceStore {
 
   async setTrickFx(userId: string, trickFx: TrickFxId): Promise<void> {
     this.db.prepare('UPDATE users SET trick_fx = ? WHERE user_id = ?').run(trickFx, userId);
+  }
+
+  async restoreProfileSnapshot(
+    userId: string,
+    input: ProfileRestoreInput,
+  ): Promise<{ user: StoredUser; stats: StoredStats } | null> {
+    const clamp = (v: unknown, min: number, max: number, fb: number): number => {
+      const n = typeof v === 'number' ? v : Number(v);
+      return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.floor(n))) : fb;
+    };
+
+    return this.runInTransaction(() => {
+      const existing = this.getUserByIdSync(userId);
+      if (!existing) return null;
+
+      const curStats = this.ensureStatsRowSync(userId);
+      const isFreshServerProfile = curStats.gamesPlayed === 0;
+
+      const gamesPlayed = Math.max(curStats.gamesPlayed, clamp(input.gamesPlayed, 0, 1_000_000, 0));
+      const wins = Math.max(curStats.wins, clamp(input.wins, 0, 1_000_000, 0));
+      const losses = Math.max(curStats.losses, clamp(input.losses, 0, 1_000_000, 0));
+      const triple7Wins = Math.max(curStats.triple7Wins, clamp(input.triple7Wins, 0, 1_000_000, 0));
+      const dumpAllWins = Math.max(curStats.dumpAllWins, clamp(input.dumpAllWins, 0, 1_000_000, 0));
+      const xp = Math.max(curStats.xp, clamp(input.xp, 0, 100_000_000, 0));
+      const level = levelFromXp(xp);
+      const trophies = isFreshServerProfile
+        ? clamp(input.trophies, 0, 1_000_000, curStats.trophies)
+        : Math.max(curStats.trophies, clamp(input.trophies, 0, 1_000_000, 0));
+      const elo =
+        isFreshServerProfile && curStats.elo === ELO_DEFAULT && input.elo !== undefined
+          ? clamp(input.elo, 100, 10_000, ELO_DEFAULT)
+          : curStats.elo;
+
+      const mergedAch = new Set<AchievementId>(existing.achievements ?? []);
+      if (Array.isArray(input.achievements)) {
+        for (const a of input.achievements) {
+          if (isAchievementId(a)) mergedAch.add(a);
+        }
+      }
+      if (triple7Wins >= 1) mergedAch.add('triple_7_win');
+      if (dumpAllWins >= 1) mergedAch.add('dump_all_5');
+      if (wins >= 25) mergedAch.add('wins_25');
+      if (gamesPlayed >= 50) mergedAch.add('games_50');
+      const achievements = Array.from(mergedAch);
+
+      const cleanName = input.displayName ? sanitizeDisplayText(input.displayName).slice(0, 20) : '';
+      const displayName =
+        cleanName && (!existing.displayName || isFreshServerProfile)
+          ? cleanName
+          : existing.displayName;
+
+      const cardBack: CardBackId =
+        isCardBackId(input.cardBack) &&
+        (isFreshServerProfile || existing.cardBack === DEFAULT_CARD_BACK) &&
+        isCosmeticUnlocked('card_back', input.cardBack, level, achievements)
+          ? input.cardBack
+          : existing.cardBack;
+
+      const preferredTableTheme: TableTheme | null =
+        isTableTheme(input.preferredTableTheme) &&
+        (isFreshServerProfile || existing.preferredTableTheme === null) &&
+        isCosmeticUnlocked('table_theme', input.preferredTableTheme, level, achievements)
+          ? input.preferredTableTheme
+          : existing.preferredTableTheme;
+
+      const skin: SkinId =
+        isSkinId(input.skin) &&
+        (isFreshServerProfile || existing.skin === DEFAULT_SKIN) &&
+        isCosmeticUnlocked('skin', input.skin, level, achievements)
+          ? input.skin
+          : existing.skin;
+
+      const nameStyle: NameStyleId =
+        isNameStyleId(input.nameStyle) &&
+        (isFreshServerProfile || (existing.nameStyle ?? DEFAULT_NAME_STYLE) === DEFAULT_NAME_STYLE) &&
+        isCosmeticUnlocked('name_style', input.nameStyle, level, achievements)
+          ? input.nameStyle
+          : (existing.nameStyle ?? DEFAULT_NAME_STYLE);
+
+      const playerTitle: PlayerTitleId =
+        isPlayerTitleId(input.playerTitle) &&
+        (isFreshServerProfile ||
+          (existing.playerTitle ?? DEFAULT_PLAYER_TITLE) === DEFAULT_PLAYER_TITLE) &&
+        isCosmeticUnlocked('player_title', input.playerTitle, level, achievements)
+          ? input.playerTitle
+          : (existing.playerTitle ?? DEFAULT_PLAYER_TITLE);
+
+      const avatarFrame: AvatarFrameId =
+        isAvatarFrameId(input.avatarFrame) &&
+        (isFreshServerProfile ||
+          (existing.avatarFrame ?? DEFAULT_AVATAR_FRAME) === DEFAULT_AVATAR_FRAME) &&
+        isCosmeticUnlocked('avatar_frame', input.avatarFrame, level, achievements)
+          ? input.avatarFrame
+          : (existing.avatarFrame ?? DEFAULT_AVATAR_FRAME);
+
+      const battleBanner: BattleBannerId =
+        isBattleBannerId(input.battleBanner) &&
+        (isFreshServerProfile ||
+          (existing.battleBanner ?? DEFAULT_BATTLE_BANNER) === DEFAULT_BATTLE_BANNER) &&
+        isCosmeticUnlocked('battle_banner', input.battleBanner, level, achievements)
+          ? input.battleBanner
+          : (existing.battleBanner ?? DEFAULT_BATTLE_BANNER);
+
+      const battleStat: BattleStatId =
+        isBattleStatId(input.battleStat) &&
+        (isFreshServerProfile ||
+          (existing.battleStat ?? DEFAULT_BATTLE_STAT) === DEFAULT_BATTLE_STAT) &&
+        isCosmeticUnlocked('battle_stat', input.battleStat, level, achievements)
+          ? input.battleStat
+          : (existing.battleStat ?? DEFAULT_BATTLE_STAT);
+
+      const trickFx: TrickFxId =
+        isTrickFxId(input.trickFx) &&
+        (isFreshServerProfile || (existing.trickFx ?? DEFAULT_TRICK_FX) === DEFAULT_TRICK_FX) &&
+        isCosmeticUnlocked('trick_fx', input.trickFx, level, achievements)
+          ? input.trickFx
+          : (existing.trickFx ?? DEFAULT_TRICK_FX);
+
+      let avatarUrl = existing.avatarUrl ?? null;
+      if (input.avatarUrl && (!avatarUrl || isFreshServerProfile)) {
+        const res = validateAvatarUrl(input.avatarUrl);
+        if (res.ok && res.value) avatarUrl = res.value;
+      }
+
+      this.db
+        .prepare(
+          `UPDATE users SET
+            display_name = ?,
+            card_back = ?,
+            preferred_table_theme = ?,
+            skin = ?,
+            avatar_url = ?,
+            name_style = ?,
+            player_title = ?,
+            avatar_frame = ?,
+            battle_banner = ?,
+            battle_stat = ?,
+            trick_fx = ?,
+            achievements_json = ?,
+            last_seen = ?
+          WHERE user_id = ?`,
+        )
+        .run(
+          displayName,
+          cardBack,
+          preferredTableTheme,
+          skin,
+          avatarUrl,
+          nameStyle,
+          playerTitle,
+          avatarFrame,
+          battleBanner,
+          battleStat,
+          trickFx,
+          JSON.stringify(achievements),
+          Date.now(),
+          userId,
+        );
+
+      this.db
+        .prepare(
+          `UPDATE stats SET
+            games_played = ?,
+            wins = ?,
+            losses = ?,
+            triple7_wins = ?,
+            dump_all_wins = ?,
+            elo = ?,
+            xp = ?,
+            level = ?,
+            trophies = ?
+          WHERE user_id = ?`,
+        )
+        .run(gamesPlayed, wins, losses, triple7Wins, dumpAllWins, elo, xp, level, trophies, userId);
+
+      const nextUser = this.getUserByIdSync(userId)!;
+      const nextStats = this.getStatsSync(userId);
+      return { user: nextUser, stats: nextStats };
+    });
   }
 
   async recordGameResult(input: GameResultInput): Promise<GameRewards> {

@@ -1,20 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { getStore, type StoredStats, type StoredUser } from './db/index.js';
+import { getStore, type ProfileRestoreInput, type StoredStats, type StoredUser } from './db/index.js';
 import type { VerifiedFirebaseToken } from './firebaseAuth.js';
 import {
   DEFAULT_AVATAR_FRAME,
   DEFAULT_BATTLE_BANNER,
   DEFAULT_BATTLE_STAT,
+  DEFAULT_CARD_BACK,
   DEFAULT_NAME_STYLE,
   DEFAULT_PLAYER_TITLE,
+  DEFAULT_SKIN,
   DEFAULT_TRICK_FX,
   type AchievementId,
   type AvatarFrameId,
   type BattleBannerId,
   type BattleStatId,
+  type CardBackId,
   type NameStyleId,
   type PlayerTitleId,
+  type SkinId,
+  type TableTheme,
   type TrickFxId,
 } from './types/game.js';
 import { validateAvatarUrl } from './utils/avatar.js';
@@ -142,6 +147,9 @@ export interface AccountStatus {
   email: string | null;
   hasFirebase: boolean;
   avatarUrl: string | null;
+  cardBack: CardBackId;
+  preferredTableTheme: TableTheme | null;
+  skin: SkinId;
   nameStyle: NameStyleId;
   playerTitle: PlayerTitleId;
   avatarFrame: AvatarFrameId;
@@ -163,6 +171,9 @@ export async function getAccountStatus(userId: string): Promise<AccountStatus | 
     email: stored.email ?? null,
     hasFirebase: Boolean(stored.firebaseUid),
     avatarUrl: stored.avatarUrl ?? null,
+    cardBack: stored.cardBack ?? DEFAULT_CARD_BACK,
+    preferredTableTheme: stored.preferredTableTheme ?? null,
+    skin: stored.skin ?? DEFAULT_SKIN,
     nameStyle: stored.nameStyle ?? DEFAULT_NAME_STYLE,
     playerTitle: stored.playerTitle ?? DEFAULT_PLAYER_TITLE,
     avatarFrame: stored.avatarFrame ?? DEFAULT_AVATAR_FRAME,
@@ -405,6 +416,27 @@ export async function loginOrLinkWithFirebase(
     return { ok: false, error: 'Impossible de créer ce compte pour le moment.' };
   }
   return finishFirebaseLogin(created.userId);
+}
+
+/**
+ * Restaure les stats, le pseudo, les cosmétiques et l'avatar d'un compte Firebase
+ * depuis son snapshot Firestore vérifié (utile après redémarrage ou rotation DB).
+ */
+export async function restoreFirebaseProfile(
+  userId: string,
+  decoded: VerifiedFirebaseToken,
+  snapshot: ProfileRestoreInput,
+): Promise<{ user: StoredUser; stats: StoredStats } | null> {
+  const store = getStore();
+  const current = await store.getUserById(userId);
+  if (!current || current.firebaseUid !== decoded.uid) {
+    return null;
+  }
+  const restored = await store.restoreProfileSnapshot(userId, snapshot);
+  if (restored) {
+    cache(toRecord(restored.user));
+  }
+  return restored;
 }
 
 /**

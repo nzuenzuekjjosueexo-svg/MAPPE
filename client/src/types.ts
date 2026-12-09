@@ -293,6 +293,9 @@ export interface AccountStatus {
   email: string | null;
   hasFirebase: boolean;
   avatarUrl?: string | null;
+  cardBack?: CardBackId;
+  preferredTableTheme?: TableTheme | null;
+  skin?: SkinId;
   nameStyle?: NameStyleId;
   playerTitle?: PlayerTitleId;
   avatarFrame?: AvatarFrameId;
@@ -610,6 +613,15 @@ export interface TournamentCancelledEvent {
 // ── Cosmétiques (dos de cartes, décors, skins, identité) ─────────────────────
 
 export type CardBackId = 'classique' | 'quadrille' | 'vagues' | 'braise' | 'astral' | 'or-royal';
+
+export type SkinId =
+  | 'aucun'
+  | 'minimaliste'
+  | 'royal'
+  | 'ukiyo-e'
+  | 'steampunk'
+  | 'emeraude-royale'
+  | 'neon-cyberpunk';
 
 export type NameStyleId =
   | 'classique'
