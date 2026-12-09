@@ -120,8 +120,8 @@
   @media (min-width: 1024px) {
     :root {
       --cw-sm: 34px;
-      --cw-md: clamp(56px, 7.6dvh, 72px);
-      --cw-lg: 96px;
+      --cw-md: clamp(58px, 8dvh, 72px);
+      --cw-lg: clamp(68px, 10.2dvh, 92px);
       --cw-xl: clamp(104px, 14dvh, 128px);
     }
   }
@@ -1094,8 +1094,8 @@
 
   .trick-timer {
     position: absolute;
-    left: 34%;
-    top: 82%;
+    left: 29%;
+    top: 80%;
     transform: translate(-50%, -50%);
     z-index: 6;
     pointer-events: none;
@@ -1103,13 +1103,13 @@
 
   .trick-turn-label {
     position: absolute;
-    top: 20%;
-    left: 25%;
+    top: 12%;
+    left: 13%;
     font-family: var(--font-display);
     letter-spacing: 0.24em;
     text-transform: uppercase;
-    font-size: 0.68rem;
-    color: color-mix(in oklab, var(--felt-ink) 55%, transparent);
+    font-size: 0.7rem;
+    color: color-mix(in oklab, var(--felt-ink) 58%, transparent);
     pointer-events: none;
     z-index: 2;
   }
@@ -1147,12 +1147,12 @@
     transform: translate(-50%, -50%) rotate(var(--pile-rot, -4deg));
   }
   .banque-pile {
-    left: 83%;
-    top: 76%;
+    left: 85%;
+    top: 74%;
   }
   .deck-stub {
-    left: 17%;
-    top: 76%;
+    left: 15%;
+    top: 74%;
     --pile-rot: 3deg;
     opacity: 0.72;
     filter: saturate(0.7);
@@ -1714,6 +1714,63 @@
     aspect-ratio: 16 / 9.5;
     max-height: 100cqh;
     height: auto;
+  }
+
+  /* PC / grand écran : console horizontale compacte en bas + table large héroïque. */
+  @media (min-width: 1024px) and (min-height: 501px) {
+    .game-root {
+      padding-inline: max(var(--sal), 1rem) max(var(--sar), 1rem);
+      gap: 0.3rem;
+    }
+
+    .game-hud {
+      width: min(100%, 78rem);
+      margin-inline: auto;
+    }
+
+    .game-board {
+      padding: 0.2rem 1rem 0.35rem;
+    }
+
+    .felt,
+    .table-frame {
+      width: min(98cqw, 72rem, calc(100cqh * 1.76));
+      aspect-ratio: 16 / 9.2;
+      max-height: 100cqh;
+      height: auto;
+    }
+
+    .hand-bar {
+      display: grid;
+      grid-template-columns: minmax(10.5rem, 1fr) minmax(21rem, 30rem) minmax(12rem, 1fr);
+      align-items: center;
+      gap: 1rem;
+      width: min(100%, 72rem);
+      margin-inline: auto;
+      padding: 0.35rem 1.35rem calc(0.45rem + var(--sab));
+      border-radius: 1.35rem 1.35rem 0 0;
+      border-inline: 1px solid rgba(255, 255, 255, 0.08);
+      overflow: visible;
+    }
+
+    .hand-meta {
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 0.2rem;
+      font-size: 0.85rem;
+    }
+
+    .hand-fan {
+      justify-self: center;
+      width: 100%;
+    }
+
+    .hand-actions {
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+    }
   }
 
   @media (min-width: 768px) and (max-width: 1023px) {

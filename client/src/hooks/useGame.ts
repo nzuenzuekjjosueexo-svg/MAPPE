@@ -50,7 +50,7 @@ import { sfx } from '../audio/sfx';
 import { haptics } from '../utils/haptics';
 import { usePrefs } from '../prefs/PrefsContext';
 import { SUIT_LABELS, getValidPlays, serializeCardForSocket } from '../utils/cards';
-import { preloadSkin } from '../utils/skins';
+import { preloadPlayerVisuals, preloadSkinPack } from '../utils/skinPreloader';
 import {
   deleteFirebaseAuthUser,
   firebaseAuth,
@@ -2495,14 +2495,21 @@ export function useGame() {
    */
   const selectCosmetic = useCallback(
     async (kind: CosmeticKind, id: string | null): Promise<boolean> => {
-      // Les images du skin sont chargées AVANT l'aller-retour : sans cela, la
-      // table apparaît un instant sans habillage au moment du changement.
-      if (kind === 'skin' && id) preloadSkin(id);
+      // Les 30 textures du skin sont décodées EN PARALLÈLE de l'aller-retour :
+      // ainsi, dès que le serveur valide le choix, chaque carte est prête.
+      const preloadPromise =
+        kind === 'skin' && id && id !== 'aucun' ? preloadSkinPack(id) : null;
 
       const res = await emit<CosmeticCatalogueAck>('select_cosmetic', { kind, id });
       if (!res.ok) {
         applyState((s) => ({ ...s, error: res.error ?? 'Cosmétique indisponible.' }));
         return false;
+      }
+      if (preloadPromise) {
+        await Promise.race([
+          preloadPromise,
+          new Promise<void>((resolve) => window.setTimeout(resolve, 350)),
+        ]);
       }
       applyState((s) => ({
         ...s,
@@ -3410,6 +3417,26 @@ export function useGame() {
     sfx.play('tick');
     haptics.buzz('urgent');
   }, [state.timerRemainingMs, isMyTurn]);
+
+  // Préchargement proactif du skin équipé dès l'ouverture / connexion au compte.
+  const activeSkinId =
+    state.cosmetics?.selectedSkin ??
+    state.account?.skin ??
+    (state.playerId ? state.room?.players?.[state.playerId]?.skin : null) ??
+    null;
+
+  useEffect(() => {
+    if (activeSkinId && activeSkinId !== 'aucun') {
+      void preloadSkinPack(activeSkinId);
+    }
+  }, [activeSkinId]);
+
+  const roomCodeForPreload = state.room?.code ?? null;
+  const roomPlayerCount = state.room?.playerOrder.length ?? 0;
+  useEffect(() => {
+    if (!state.room) return;
+    preloadPlayerVisuals(state.room.players);
+  }, [roomCodeForPreload, roomPlayerCount, state.room]);
 
   const display = useMemo<TableDisplayView>(
     () => ({

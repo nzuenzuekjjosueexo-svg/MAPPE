@@ -10,6 +10,7 @@ import type { Card as CardType, Rank, Suit } from '../types';
 import { SUIT_LABELS } from '../utils/cards';
 import { PIP_LAYOUT, SUIT_PATHS, cardJitter, pipTransform } from '../utils/pips';
 import { SkinContext, cardFaceUrl } from '../utils/skins';
+import { isAssetReady, markAssetReady, preloadAssetUrl } from '../utils/skinPreloader';
 
 /* ==========================================================================
    Carte réaliste — quatre couches de transform, jamais mélangées :
@@ -282,12 +283,20 @@ export function Card({
     () => (card ? cardFaceUrl(skinId, card.id) : null),
     [skinId, card],
   );
+  const [failedFaceUrl, setFailedFaceUrl] = useState<string | null>(null);
+  const faceFailed = Boolean(faceImage && failedFaceUrl === faceImage);
+  const showFaceImage = Boolean(faceImage && !faceFailed);
+
+  useEffect(() => {
+    if (showFaceImage && faceImage && !isAssetReady(faceImage)) {
+      void preloadAssetUrl(faceImage);
+    }
+  }, [showFaceImage, faceImage]);
 
   const slotStyle = useMemo(() => {
     const s: Record<string, string | number | undefined> = {
       '--land-rot': `${jitter.rot}deg`,
     };
-    if (faceImage) s['--card-face-image'] = `url("${faceImage}")`;
     if (placement) {
       s['--tx'] = `${placement.x}px`;
       s['--ty'] = `${placement.y}px`;
@@ -313,7 +322,7 @@ export function Card({
       s['--from-rot'] = `${motionFrom.rotate ?? 0}deg`;
     }
     return { ...s, ...style } as CSSProperties;
-  }, [jitter.rot, faceImage, placement, motionDelayMs, collectTo, motionFrom, style]);
+  }, [jitter.rot, placement, motionDelayMs, collectTo, motionFrom, style]);
 
   const label = ariaLabel ?? cardLabel(card, faceDown && !animFlipping);
 
@@ -338,7 +347,19 @@ export function Card({
   const faces = (
     <div className="card__inner">
       <div className="card__face card__face--front">
-        {card ? (
+        {showFaceImage && faceImage ? (
+          <img
+            className="card__face-img"
+            src={faceImage}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            decoding="sync"
+            loading="eager"
+            onLoad={() => markAssetReady(faceImage)}
+            onError={() => setFailedFaceUrl(faceImage)}
+          />
+        ) : card ? (
           <>
             <CardArt suit={card.suit} rank={card.rank} />
             <CornerIndex rank={card.rank} suit={card.suit} />
@@ -367,7 +388,7 @@ export function Card({
       data-suit={card?.suit}
       data-rank={card?.rank}
       data-face={faceDown ? 'down' : 'up'}
-      data-has-face={faceImage ? 'true' : undefined}
+      data-has-face={showFaceImage ? 'true' : undefined}
       data-card-back={cardBack || undefined}
       data-absolute={placement ? 'true' : undefined}
       data-interactive={isInteractive ? 'true' : undefined}

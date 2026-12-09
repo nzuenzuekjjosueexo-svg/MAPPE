@@ -62,22 +62,23 @@
       0 10px 18px -2px rgba(0, 0, 0, 0.58);
   }
 
-  [data-skin]:not([data-skin='aucun']) .card[data-has-face='true'] .card__face--front::before {
+  [data-skin]:not([data-skin='aucun']) .card[data-has-face='true'] .card__face--front::before,
+  [data-skin]:not([data-skin='aucun']) .card[data-has-face='true'] .card__face--front::after {
     opacity: 0;
   }
 
-  [data-skin]:not([data-skin='aucun']) .card[data-has-face='true'] .card__face--front::after {
-    content: '';
+  .card__face-img {
     position: absolute;
     inset: 0;
-    border: none;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
     border-radius: inherit;
     z-index: 2;
-    background-image: var(--card-face-image, none);
-    background-repeat: no-repeat;
-    background-position: center;
-    background-size: 100% 100%;
+    display: block;
     pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
   }
 
   /* ── Plateau ───────────────────────────────────────────────────────────── */

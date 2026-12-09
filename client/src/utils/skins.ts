@@ -25,6 +25,7 @@
  */
 
 import { createContext, type CSSProperties } from 'react';
+import { RANKS, SUITS } from '../types';
 
 /** Miroir exact de `SKINS` dans `server/src/types/game.ts`. */
 export const SKIN_IDS = [
@@ -225,13 +226,29 @@ export function skinProps(id?: string | null): {
   };
 }
 
-/** Précharge dos et plateau d'un skin à la sélection. */
+/** Précharge dos, plateau et faces d'un skin à la sélection. */
 export function preloadSkin(id?: string | null): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return;
   const skin = resolveSkin(id);
   if (!skin.ext) return;
-  for (const role of ['back', 'table'] as const) {
+  const urls: string[] = [];
+  for (const role of ['table', 'back'] as const) {
     const url = skinAssetUrl(skin.id, role);
-    if (url) new Image().src = url;
+    if (url) urls.push(url);
+  }
+  if (skin.faces) {
+    for (const suit of SUITS) {
+      for (const rank of RANKS) {
+        const face = cardFaceUrl(skin.id, `${suit}-${rank}`);
+        if (face) urls.push(face);
+      }
+    }
+  }
+  for (const url of urls) {
+    const img = new Image();
+    img.src = url;
+    if (typeof img.decode === 'function') {
+      void img.decode().catch(() => {});
+    }
   }
 }

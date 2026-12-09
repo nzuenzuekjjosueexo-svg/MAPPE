@@ -138,17 +138,17 @@ function edgeSeat(
  */
 export const SEAT_LAYOUTS: Record<LayoutMode, Record<SeatCount, SeatPos[]>> = {
   desktop: {
-    2: [seat(50, 91.5, 'bottom', 1), seat(50, 8, 'top', 0.95)],
+    2: [seat(50, 89.5, 'bottom', 1), seat(50, 10.5, 'top', 0.96)],
     3: [
-      seat(50, 91.5, 'bottom', 1),
-      edgeSeat('left', 2, 32, 'left', 0.92),
-      edgeSeat('right', 2, 32, 'right', 0.92),
+      seat(50, 89.5, 'bottom', 1),
+      edgeSeat('left', 2.2, 34, 'left', 0.92),
+      edgeSeat('right', 2.2, 34, 'right', 0.92),
     ],
     4: [
-      seat(50, 91.5, 'bottom', 1),
-      edgeSeat('left', 1.5, 44, 'left', 0.92),
-      seat(50, 8, 'top', 0.92),
-      edgeSeat('right', 1.5, 44, 'right', 0.92),
+      seat(50, 89.5, 'bottom', 1),
+      edgeSeat('left', 2, 46, 'left', 0.92),
+      seat(50, 10.5, 'top', 0.92),
+      edgeSeat('right', 2, 46, 'right', 0.92),
     ],
   },
   // Mobile portrait : mon siège vit dans la barre de main, pas sur le feutre.

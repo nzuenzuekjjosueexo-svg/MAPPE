@@ -10,6 +10,7 @@ export interface BeforeInstallPromptEvent extends Event {
 
 const IS_VITE_HMR = Boolean(import.meta.hot);
 const SW_UPDATE_THROTTLE_MS = 30_000;
+export const SKIN_CACHE_NAME = 'lamappe-skins-v9';
 
 const ICON_ASSET_URLS = [
   '/logo-emblem.png',
@@ -97,6 +98,27 @@ export function forceSyncPwaAssets(statusKey: string, manifestUrl: string): void
   }
 
   maybeCheckSwUpdate();
+}
+
+export function requestSwCacheSkinPack(urls: readonly string[]): void {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (IS_VITE_HMR) return;
+  const filtered = urls.filter((u) => typeof u === 'string' && u.startsWith('/skins/'));
+  if (filtered.length === 0) return;
+
+  const target = navigator.serviceWorker.controller ?? swRegistration?.active ?? null;
+  if (target) {
+    target.postMessage({ type: 'CACHE_SKIN_PACK', urls: filtered });
+    return;
+  }
+
+  void navigator.serviceWorker.ready
+    .then((reg) => {
+      reg.active?.postMessage({ type: 'CACHE_SKIN_PACK', urls: filtered });
+    })
+    .catch(() => {
+      /* Service worker indisponible. */
+    });
 }
 
 export function registerServiceWorker(): void {

@@ -106,8 +106,8 @@ app.use((req, res, next) => {
     req.path.startsWith('/skins/') ||
     /\.(png|svg|ico|woff2?|css|js|webmanifest)$/i.test(req.path);
   const limit = isStaticAsset
-    ? httpRateLimiter.check(`http-asset:${clientIp}`, 300, 60_000)
-    : httpRateLimiter.check(`http-page:${clientIp}`, 60, 60_000);
+    ? httpRateLimiter.check(`http-asset:${clientIp}`, 2000, 60_000)
+    : httpRateLimiter.check(`http-page:${clientIp}`, 120, 60_000);
 
   if (!limit.allowed) {
     res.setHeader('Retry-After', String(Math.ceil(limit.retryAfterMs / 1000)));
@@ -169,7 +169,7 @@ if (existsSync(CLIENT_DIST)) {
         } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         } else if (filePath.includes(`${path.sep}skins${path.sep}`)) {
-          res.setHeader('Cache-Control', 'public, max-age=604800');
+          res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
         } else if (/\.(png|svg|ico)$/i.test(filePath)) {
           res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
         } else if (filePath.endsWith(`${path.sep}index.html`)) {

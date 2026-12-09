@@ -30,6 +30,13 @@
   }
 }
 
+@media (min-width: 1024px) and (min-height: 501px) {
+  .emote-wheel {
+    right: var(--emote-fab-right, max(1.25rem, calc((100vw - 72rem) / 2 + 0.5rem)));
+    bottom: var(--emote-fab-bottom, calc(var(--hand-bar-h, 10.5rem) + 0.65rem));
+  }
+}
+
 @media (max-height: 740px) and (orientation: portrait) {
   .emote-wheel {
     bottom: var(--emote-fab-bottom, calc(var(--hand-bar-h, 13rem) + 0.45rem));

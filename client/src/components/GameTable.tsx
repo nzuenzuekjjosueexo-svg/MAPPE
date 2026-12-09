@@ -24,7 +24,8 @@ import {
   type SeatAnchor,
 } from '../utils/seat';
 import { formatTrophyDelta, rankStyle } from '../utils/rank';
-import { SkinContext, resolveSkin, skinProps } from '../utils/skins';
+import { SkinContext, cardFaceUrl, resolveSkin, skinProps } from '../utils/skins';
+import { preloadPlayerVisuals, preloadSkinPack } from '../utils/skinPreloader';
 import { Card, CardBack } from './Card';
 import { SpecialMoveOverlay, SpecialMoveRecap } from './SpecialMoveOverlay';
 import { MatchIntro, type MatchIntroPlayer } from './MatchIntro';
@@ -426,6 +427,34 @@ export function GameTable({
    * habillage aux autres (contrairement au dos de cartes, qui est public).
    */
   const mySkin = room.players[playerId]?.skin ?? null;
+  const handFacePriorityKey = useMemo(() => {
+    if (!mySkin || mySkin === 'aucun') return '';
+    return room.myHand.map((c) => c.id).join(',');
+  }, [mySkin, room.myHand]);
+
+  const avatarKey = useMemo(
+    () =>
+      room.playerOrder
+        .map((id) => room.players[id]?.avatarUrl ?? '')
+        .filter(Boolean)
+        .join('|'),
+    [room.playerOrder, room.players],
+  );
+
+  useEffect(() => {
+    if (!mySkin || mySkin === 'aucun') return;
+    const priorityUrls = handFacePriorityKey
+      ? handFacePriorityKey
+          .split(',')
+          .map((id) => cardFaceUrl(mySkin, id))
+          .filter((u): u is string => Boolean(u))
+      : undefined;
+    void preloadSkinPack(mySkin, { priorityUrls });
+  }, [mySkin, handFacePriorityKey]);
+
+  useEffect(() => {
+    if (avatarKey) preloadPlayerVisuals(room.players);
+  }, [avatarKey, room.players]);
 
   /** Une table avec robots est un entraînement : elle ne compte pas au classement. */
   const hasBots = useMemo(

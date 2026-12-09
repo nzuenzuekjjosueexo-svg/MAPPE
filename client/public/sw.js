@@ -3,7 +3,7 @@
  * Le trafic Socket.io et les routes de contrôle sont explicitement écartés.
  */
 
-const VERSION = 'v8';
+const VERSION = 'v9';
 const SHELL_CACHE = `lamappe-shell-${VERSION}`;
 const ASSET_CACHE = `lamappe-assets-${VERSION}`;
 const SKIN_CACHE = `lamappe-skins-${VERSION}`;
@@ -39,6 +39,41 @@ async function refreshShellUrls(urls) {
       }
     }),
   );
+}
+
+async function cacheSkinPackUrls(urls) {
+  const unique = Array.from(
+    new Set(urls.filter((u) => typeof u === 'string' && u.startsWith('/skins/'))),
+  );
+  if (unique.length === 0) return { cached: 0, total: 0 };
+
+  const cache = await caches.open(SKIN_CACHE);
+  let cached = 0;
+  const BATCH_SIZE = 8;
+
+  for (let i = 0; i < unique.length; i += BATCH_SIZE) {
+    const slice = unique.slice(i, i + BATCH_SIZE);
+    await Promise.allSettled(
+      slice.map(async (url) => {
+        try {
+          const hit = await cache.match(url);
+          if (hit) {
+            cached += 1;
+            return;
+          }
+          const fresh = await fetch(new Request(url, { cache: 'default' }));
+          if (fresh.ok) {
+            await cache.put(url, fresh);
+            cached += 1;
+          }
+        } catch {
+          /* Hors ligne : on poursuivra au prochain passage. */
+        }
+      }),
+    );
+  }
+
+  return { cached, total: unique.length };
 }
 
 self.addEventListener('install', (event) => {
@@ -78,6 +113,27 @@ self.addEventListener('message', (event) => {
         });
         for (const client of allClients) {
           client.postMessage({ type: 'PWA_ASSETS_UPDATED', statusKey, updatedAt: Date.now() });
+        }
+      }),
+    );
+    return;
+  }
+
+  if (data && typeof data === 'object' && data.type === 'CACHE_SKIN_PACK') {
+    const urls = Array.isArray(data.urls) ? data.urls : [];
+    event.waitUntil(
+      cacheSkinPackUrls(urls).then(async (summary) => {
+        const payload = { type: 'SKIN_PACK_CACHED', ...summary, updatedAt: Date.now() };
+        if (event.source && 'postMessage' in event.source) {
+          event.source.postMessage(payload);
+          return;
+        }
+        const allClients = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        for (const client of allClients) {
+          client.postMessage(payload);
         }
       }),
     );
@@ -141,8 +197,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Textures et cartes de skins : servies directement depuis le cache local.
   if (url.pathname.startsWith('/skins/')) {
-    event.respondWith(staleWhileRevalidate(request, SKIN_CACHE));
+    event.respondWith(cacheFirst(request, SKIN_CACHE));
     return;
   }
 

@@ -253,10 +253,11 @@ export function HandFan({
 
   const droop = slots.reduce((m, s) => Math.max(m, s.y), 0);
   const cwVar = compact ? 'var(--cw-xl)' : 'var(--cw-lg)';
-  // Réserve au-dessus de l'éventail : la carte soulevée (jusqu'à −0.30 w) ne
-  // doit pas déborder sur le plateau.
-  const topPad = `calc(${cwVar} * 0.34)`;
-  const fanHeight = `calc(${cwVar} * (var(--card-ratio) + 0.34) + ${Math.round(droop + 10)}px)`;
+  // Sur PC, l'overflow visible laisse le survol dépasser légèrement du bandeau
+  // au lieu de figer une bande vide trop haute sous la table.
+  const padFactor = compact ? 0.32 : 0.2;
+  const topPad = `calc(${cwVar} * ${padFactor})`;
+  const fanHeight = `calc(${cwVar} * (var(--card-ratio) + ${padFactor}) + ${Math.round(droop + (compact ? 10 : 4))}px)`;
 
   /* — Clavier : parcours de la main — */
   const focusIndex = useCallback((index: number) => {
