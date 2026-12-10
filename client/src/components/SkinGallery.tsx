@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CosmeticEntryView } from '../types';
 import { resolveSkin, skinProps } from '../utils/skins';
 import {
+  allSkinPackManifest,
   downloadAllSkinPacks,
   getLocalSkinCacheStatus,
   preloadSkinGalleryPreviews,
@@ -46,10 +47,14 @@ export function SkinGallery({ entries, selectedId, level, onSelect }: SkinGaller
     setBusyId(null);
   };
 
+  const manifest = allSkinPackManifest();
+  const packCount = manifest.packs.length;
+  const fallbackTotal = manifest.allUrls.length;
+
   const handleDownloadAll = async () => {
     if (downloading) return;
     setDownloading(true);
-    setDownloadProgress({ completed: 0, total: cacheStatus?.total ?? 180 });
+    setDownloadProgress({ completed: 0, total: cacheStatus?.total ?? fallbackTotal });
     try {
       const result = await downloadAllSkinPacks((progress) => {
         setDownloadProgress(progress);
@@ -69,7 +74,7 @@ export function SkinGallery({ entries, selectedId, level, onSelect }: SkinGaller
     }
   };
 
-  const totalAssets = downloadProgress?.total ?? cacheStatus?.total ?? 180;
+  const totalAssets = downloadProgress?.total ?? cacheStatus?.total ?? fallbackTotal;
   const cachedAssets = cacheStatus?.cached ?? 0;
   const isComplete = Boolean(cacheStatus?.complete);
   const progressPct =
@@ -88,8 +93,8 @@ export function SkinGallery({ entries, selectedId, level, onSelect }: SkinGaller
             {downloading && downloadProgress
               ? `Mise en cache des textures… ${downloadProgress.completed} / ${downloadProgress.total}`
               : isComplete
-                ? `Les 6 packs (${totalAssets} cartes et plateaux) sont stockés localement pour un affichage instantané.`
-                : `Préchargez les 6 packs (${cachedAssets}/${totalAssets} en cache) pour supprimer tout délai au premier coup.`}
+                ? `Les ${packCount} packs (${totalAssets} cartes et plateaux) sont stockés localement pour un affichage instantané.`
+                : `Préchargez les ${packCount} packs (${cachedAssets}/${totalAssets} en cache) pour supprimer tout délai au premier coup.`}
           </div>
           {downloading && (
             <div className="mt-1.5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10">

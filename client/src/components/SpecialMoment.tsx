@@ -25,8 +25,15 @@ import { Card, CardBack } from './Card';
    ========================================================================== */
 
 export type SpecialMomentData =
-  | { kind: 'triple7'; winnerName: string; cards: CardType[] }
-  | { kind: 'dumpSuccess' | 'dumpFail'; playerName: string; sum: number; cards: CardType[] };
+  | { kind: 'triple7'; winnerName: string; cards: CardType[]; skin?: string; cardBack?: string }
+  | {
+      kind: 'dumpSuccess' | 'dumpFail';
+      playerName: string;
+      sum: number;
+      cards: CardType[];
+      skin?: string;
+      cardBack?: string;
+    };
 
 export interface SpecialMomentProps {
   /** `null` ⇒ aucun rendu. Changer d'objet rejoue la mise en scène. */
@@ -364,9 +371,20 @@ export function SpecialMoment({ moment, onDone }: SpecialMomentProps) {
                 <div className="moment-fan__act">
                   <div className="moment-fan__rise" style={riseStyle}>
                     {card ? (
-                      <Card card={card} size="lg" winner={moment.kind === 'triple7'} />
+                      <Card
+                        card={card}
+                        size="lg"
+                        skin={moment.skin}
+                        cardBack={moment.cardBack}
+                        winner={moment.kind === 'triple7'}
+                      />
                     ) : (
-                      <CardBack size="lg" ariaLabel={null} />
+                      <CardBack
+                        size="lg"
+                        skin={moment.skin}
+                        cardBack={moment.cardBack}
+                        ariaLabel={null}
+                      />
                     )}
                   </div>
                 </div>

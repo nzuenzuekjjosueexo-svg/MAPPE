@@ -121,6 +121,17 @@ export const SKINS = [
   'steampunk',
   'emeraude-royale',
   'neon-cyberpunk',
+  'carnet-kraft',
+  'bauhaus',
+  'pop-comics',
+  'art-deco',
+  'vitrail',
+  'constellations',
+  'abysses',
+  'magma',
+  'neon-arcade',
+  'noir-victorien',
+  'pharaon',
 ] as const;
 export type SkinId = (typeof SKINS)[number];
 

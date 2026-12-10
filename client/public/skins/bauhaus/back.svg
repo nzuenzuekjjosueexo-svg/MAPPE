@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 880" width="630" height="880" role="img" aria-label="Dos Bauhaus">
+  <rect width="630" height="880" rx="30" fill="#f4efe6"/>
+  <rect x="28" y="28" width="574" height="824" rx="18" fill="#efe7d8" stroke="#18181b" stroke-width="4"/>
+  <rect x="52" y="52" width="240" height="240" fill="#dc2626"/>
+  <circle cx="445" cy="185" r="105" fill="#1d4ed8"/>
+  <rect x="52" y="340" width="526" height="30" fill="#18181b"/>
+  <polygon points="105,690 295,430 485,690" fill="#eab308" stroke="#18181b" stroke-width="4"/>
+  <circle cx="315" cy="585" r="64" fill="#18181b"/>
+  <rect x="52" y="742" width="526" height="58" fill="#1e293b"/>
+  <circle cx="525" cy="771" r="18" fill="#f4efe6"/>
+</svg>

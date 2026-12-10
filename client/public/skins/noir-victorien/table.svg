@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Noir Victorien">
+  <defs>
+    <radialGradient id="vicVelvet" cx="50%" cy="46%" r="68%">
+      <stop offset="0" stop-color="#2c221c"/>
+      <stop offset="0.58" stop-color="#191310"/>
+      <stop offset="1" stop-color="#0b0806"/>
+    </radialGradient>
+    <linearGradient id="antiqueGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ebd08a"/>
+      <stop offset="0.5" stop-color="#c8a055"/>
+      <stop offset="1" stop-color="#7c5d27"/>
+    </linearGradient>
+    <pattern id="damaskVic" width="64" height="64" patternUnits="userSpaceOnUse">
+      <circle cx="32" cy="32" r="18" fill="none" stroke="#c8a055" stroke-width="0.9" opacity="0.06"/>
+      <path d="M 32 8 L 56 32 L 32 56 L 8 32 Z" fill="none" stroke="#b91c1c" stroke-width="0.8" opacity="0.06"/>
+    </pattern>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#vicVelvet)"/>
+  <rect width="1600" height="1000" fill="url(#damaskVic)"/>
+  <ellipse cx="800" cy="500" rx="575" ry="325" fill="none" stroke="url(#antiqueGold)" stroke-width="2.2" opacity="0.28"/>
+  <ellipse cx="800" cy="500" rx="554" ry="306" fill="none" stroke="url(#antiqueGold)" stroke-width="1" opacity="0.16"/>
+  <circle cx="800" cy="500" r="190" fill="none" stroke="#c8a055" stroke-width="1.6" opacity="0.24"/>
+</svg>

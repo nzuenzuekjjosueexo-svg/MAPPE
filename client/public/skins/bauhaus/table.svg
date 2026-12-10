@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Bauhaus">
+  <defs>
+    <radialGradient id="bauhausFelt" cx="50%" cy="48%" r="70%">
+      <stop offset="0" stop-color="#293845"/>
+      <stop offset="0.65" stop-color="#1c2630"/>
+      <stop offset="1" stop-color="#11171e"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#bauhausFelt)"/>
+  <g opacity="0.16">
+    <circle cx="290" cy="240" r="110" fill="#dc2626"/>
+    <rect x="1220" y="650" width="180" height="180" fill="#eab308"/>
+    <polygon points="1280,170 1440,380 1120,380" fill="#0ea5e9"/>
+  </g>
+  <ellipse cx="800" cy="500" rx="575" ry="325" fill="none" stroke="#f4efe6" stroke-width="2.5" opacity="0.22"/>
+  <circle cx="800" cy="500" r="185" fill="none" stroke="#dc2626" stroke-width="3" opacity="0.28"/>
+  <line x1="230" y1="500" x2="1370" y2="500" stroke="#f4efe6" stroke-width="1.2" opacity="0.12"/>
+</svg>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Constellations">
+  <defs>
+    <radialGradient id="cosmos" cx="50%" cy="46%" r="68%">
+      <stop offset="0" stop-color="#1b1644"/>
+      <stop offset="0.58" stop-color="#110d28"/>
+      <stop offset="1" stop-color="#070515"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#cosmos)"/>
+  <g fill="none" stroke="#e2c878" opacity="0.24">
+    <ellipse cx="800" cy="500" rx="575" ry="325" stroke-width="2"/>
+    <circle cx="800" cy="500" r="215" stroke-width="1.4" stroke-dasharray="6 8"/>
+    <circle cx="800" cy="500" r="150" stroke-width="1"/>
+  </g>
+  <g stroke="#a5b4fc" stroke-width="1.2" opacity="0.22">
+    <polyline points="220,240 310,200 390,265 460,215"/>
+    <polyline points="1160,230 1245,270 1320,210 1390,285"/>
+    <polyline points="260,760 340,715 415,785 485,730"/>
+    <polyline points="1140,745 1235,705 1315,770 1380,720"/>
+  </g>
+  <g fill="#f8e7b0" opacity="0.45">
+    <circle cx="220" cy="240" r="3"/>
+    <circle cx="310" cy="200" r="3.5"/>
+    <circle cx="390" cy="265" r="2.5"/>
+    <circle cx="460" cy="215" r="3"/>
+    <circle cx="1160" cy="230" r="3"/>
+    <circle cx="1245" cy="270" r="3.5"/>
+    <circle cx="1320" cy="210" r="2.5"/>
+    <circle cx="1390" cy="285" r="3"/>
+    <circle cx="260" cy="760" r="3"/>
+    <circle cx="340" cy="715" r="3.5"/>
+    <circle cx="415" cy="785" r="2.5"/>
+    <circle cx="1235" cy="705" r="3"/>
+    <circle cx="1315" cy="770" r="3"/>
+  </g>
+</svg>

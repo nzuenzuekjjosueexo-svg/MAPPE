@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { PlayerView } from '../types';
 import { resolvePlayerTitleLabel } from '../utils/playerCosmetics';
+import { skinProps } from '../utils/skins';
 import { EmoteBubble } from './EmoteBubble';
 import { IconBot, IconCheck, IconCrown } from './Icons';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
@@ -65,11 +66,17 @@ const MOOD_LABELS: Partial<Record<SeatMood, string>> = {
 };
 
 /** Dos de carte miniature en éventail, purement décoratif. */
-function MiniHand({ count, cardBack }: { count: number; cardBack?: string }) {
+function MiniHand({ count, cardBack, skin }: { count: number; cardBack?: string; skin?: string }) {
   const n = Math.min(Math.max(count, 0), 5);
+  const skinAttrs = skinProps(skin);
   if (n === 0) {
     return (
-      <div className="seat-hand" data-card-back={cardBack || undefined} aria-hidden>
+      <div
+        className="seat-hand"
+        data-card-back={cardBack || undefined}
+        {...skinAttrs}
+        aria-hidden
+      >
         <span className="text-[0.6rem] text-white/30 absolute left-1/2 -translate-x-1/2 bottom-0">
           —
         </span>
@@ -81,6 +88,7 @@ function MiniHand({ count, cardBack }: { count: number; cardBack?: string }) {
     <div
       className="seat-hand"
       data-card-back={cardBack || undefined}
+      {...skinAttrs}
       role="img"
       aria-label={`${n} carte${n > 1 ? 's' : ''}`}
     >
@@ -219,7 +227,9 @@ export function SeatBadge({
           </div>
         </div>
 
-        {!player.eliminated && <MiniHand count={handSize} cardBack={player.cardBack} />}
+        {!player.eliminated && (
+          <MiniHand count={handSize} cardBack={player.cardBack} skin={player.skin} />
+        )}
 
         {offline && (
           <span

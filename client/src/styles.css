@@ -1190,6 +1190,7 @@
       rgba(255, 255, 255, 0.08) 7px 9px
     );
   }
+  .pile-layer--top,
   .pile-layer:last-of-type {
     box-shadow: 0 10px 18px -6px rgba(0, 0, 0, 0.7);
   }
@@ -1832,15 +1833,15 @@
       transform: none;
     }
     .banque-pile {
-      left: 84%;
-      top: 86%;
+      left: 81%;
+      top: 75%;
     }
     .banque-pile .pile-label {
       top: -1.9rem;
     }
     .deck-stub {
-      left: 16%;
-      top: 86%;
+      left: 19%;
+      top: 75%;
     }
   }
 

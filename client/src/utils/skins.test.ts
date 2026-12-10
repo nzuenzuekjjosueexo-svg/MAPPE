@@ -2,12 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SKIN_IDS, SKINS, cardFaceUrl, resolveSkin, skinAssetUrl, skinStyle } from './skins';
+import {
+  SKIN_IDS,
+  SKINS,
+  cardFaceUrl,
+  resolveSkin,
+  skinAssetUrl,
+  skinProps,
+  skinStyle,
+} from './skins';
 import { RANKS, SUITS } from '../types';
 import { SKINS as SERVER_SKINS } from '../../../server/src/types/game';
 import { findUncataloguedIds } from '../../../server/src/game/xp';
 
 test('client and server skin lists match and have zero uncatalogued IDs', () => {
+  assert.equal(SKIN_IDS.length, 18);
   assert.deepEqual([...SKIN_IDS], [...SERVER_SKINS]);
   assert.deepEqual(findUncataloguedIds(), []);
 });
@@ -20,6 +29,7 @@ test('all non-default skins have placeholder=false and complete PNG faces + SVG 
     if (skin.id === 'aucun') {
       assert.equal(skinAssetUrl(skin.id, 'back'), null);
       assert.equal(cardFaceUrl(skin.id, 'heart-7'), null);
+      assert.deepEqual(skinProps('aucun'), { 'data-skin': 'aucun', style: {} });
       continue;
     }
 
@@ -40,6 +50,9 @@ test('all non-default skins have placeholder=false and complete PNG faces + SVG 
 
     const style = skinStyle(skin.id) as Record<string, string>;
     assert.ok(style['--skin-sample-face']?.includes('heart-7.png'));
+    const props = skinProps(skin.id);
+    assert.equal(props['data-skin'], skin.id);
+    assert.equal(props['data-skin-tone'], skin.faceTone);
   }
 
   assert.equal(resolveSkin('unknown-legacy-skin').id, 'aucun');

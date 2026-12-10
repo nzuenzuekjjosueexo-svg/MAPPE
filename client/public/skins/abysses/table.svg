@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Abysses">
+  <defs>
+    <radialGradient id="abyssDepth" cx="50%" cy="46%" r="68%">
+      <stop offset="0" stop-color="#112242"/>
+      <stop offset="0.58" stop-color="#0a1226"/>
+      <stop offset="1" stop-color="#050814"/>
+    </radialGradient>
+    <linearGradient id="biolum" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="0.5" stop-color="#818cf8"/>
+      <stop offset="1" stop-color="#f472b6"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#abyssDepth)"/>
+  <g fill="none" stroke="url(#biolum)" opacity="0.22">
+    <ellipse cx="800" cy="500" rx="575" ry="325" stroke-width="2.2"/>
+    <ellipse cx="800" cy="500" rx="550" ry="302" stroke-width="1" stroke-dasharray="10 8"/>
+    <circle cx="800" cy="500" r="195" stroke-width="1.6"/>
+  </g>
+  <g fill="#67e8f9" opacity="0.25">
+    <circle cx="290" cy="240" r="3"/>
+    <circle cx="430" cy="760" r="2.5"/>
+    <circle cx="1290" cy="270" r="3"/>
+    <circle cx="1180" cy="740" r="2"/>
+    <circle cx="660" cy="210" r="2"/>
+    <circle cx="960" cy="805" r="2.5"/>
+  </g>
+  <g fill="none" stroke="#f472b6" stroke-width="1.6" opacity="0.18">
+    <path d="M 140 820 Q 260 660 220 500 Q 180 340 290 190"/>
+    <path d="M 1460 820 Q 1340 660 1380 500 Q 1420 340 1310 190"/>
+  </g>
+</svg>

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 880" width="630" height="880" role="img" aria-label="Dos Carnet Kraft">
+  <defs>
+    <linearGradient id="kraftBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ebd9bc"/>
+      <stop offset="1" stop-color="#d5b88c"/>
+    </linearGradient>
+    <pattern id="ruled" width="630" height="36" patternUnits="userSpaceOnUse">
+      <line x1="36" y1="35" x2="594" y2="35" stroke="#5c4028" stroke-width="1.2" opacity="0.18"/>
+    </pattern>
+  </defs>
+  <rect width="630" height="880" rx="30" fill="url(#kraftBg)"/>
+  <rect x="24" y="24" width="582" height="832" rx="20" fill="url(#ruled)" stroke="#3f2b1a" stroke-width="3" stroke-dasharray="14 8"/>
+  <rect x="44" y="44" width="542" height="792" rx="14" fill="none" stroke="#b91c1c" stroke-width="1.6" opacity="0.5"/>
+  <g transform="translate(315 440)" fill="none" stroke="#3f2b1a" stroke-width="3">
+    <circle cx="0" cy="0" r="118" stroke-dasharray="10 6"/>
+    <circle cx="0" cy="0" r="92" stroke="#b91c1c" stroke-width="2.2"/>
+    <polygon points="0,-64 56,0 0,64 -56,0" fill="#c2410c" opacity="0.18" stroke="#3f2b1a" stroke-width="2.5"/>
+    <circle cx="0" cy="0" r="14" fill="#b91c1c" stroke="none"/>
+  </g>
+</svg>

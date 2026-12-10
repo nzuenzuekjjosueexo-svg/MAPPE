@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Pop Comics">
+  <defs>
+    <radialGradient id="comicBlue" cx="50%" cy="46%" r="68%">
+      <stop offset="0" stop-color="#1e3a5f"/>
+      <stop offset="0.6" stop-color="#11223b"/>
+      <stop offset="1" stop-color="#07101f"/>
+    </radialGradient>
+    <pattern id="benday" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="2.2" fill="#38bdf8" opacity="0.12"/>
+    </pattern>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#comicBlue)"/>
+  <rect width="1600" height="1000" fill="url(#benday)"/>
+  <ellipse cx="800" cy="500" rx="575" ry="325" fill="none" stroke="#facc15" stroke-width="3" opacity="0.32"/>
+  <circle cx="800" cy="500" r="195" fill="none" stroke="#e11d48" stroke-width="3.5" opacity="0.34"/>
+</svg>

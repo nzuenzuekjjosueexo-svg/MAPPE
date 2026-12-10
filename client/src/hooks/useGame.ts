@@ -3431,12 +3431,20 @@ export function useGame() {
     }
   }, [activeSkinId]);
 
-  const roomCodeForPreload = state.room?.code ?? null;
-  const roomPlayerCount = state.room?.playerOrder.length ?? 0;
+  const roomVisualsKey = useMemo(() => {
+    if (!state.room) return '';
+    return state.room.playerOrder
+      .map((id) => {
+        const p = state.room?.players[id];
+        return `${id}:${p?.skin ?? ''}:${p?.avatarUrl ?? ''}`;
+      })
+      .join('|');
+  }, [state.room]);
+
   useEffect(() => {
     if (!state.room) return;
     preloadPlayerVisuals(state.room.players);
-  }, [roomCodeForPreload, roomPlayerCount, state.room]);
+  }, [roomVisualsKey, state.room]);
 
   const display = useMemo<TableDisplayView>(
     () => ({

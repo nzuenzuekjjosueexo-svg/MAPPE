@@ -9,7 +9,7 @@ import type {
 import type { Card as CardType, Rank, Suit } from '../types';
 import { SUIT_LABELS } from '../utils/cards';
 import { PIP_LAYOUT, SUIT_PATHS, cardJitter, pipTransform } from '../utils/pips';
-import { SkinContext, cardFaceUrl } from '../utils/skins';
+import { SkinContext, cardFaceUrl, resolveSkin, skinProps } from '../utils/skins';
 import { isAssetReady, markAssetReady, preloadAssetUrl } from '../utils/skinPreloader';
 
 /* ==========================================================================
@@ -74,6 +74,8 @@ export interface CardProps {
   faceDown?: boolean;
   /** Motif de dos de carte équipé par le propriétaire. */
   cardBack?: string;
+  /** Skin complet du propriétaire (par défaut : celui du `SkinContext`). */
+  skin?: string;
   /** Lance le retournement dos → face. */
   flipping?: boolean;
   size?: CardSize;
@@ -197,6 +199,7 @@ export function Card({
   card,
   faceDown = false,
   cardBack,
+  skin,
   flipping = false,
   size = 'md',
   selected = false,
@@ -278,10 +281,12 @@ export function Card({
    * manque ou renvoie 404, rien n'est peint et les enseignes réapparaissent
    * intactes : un asset absent dégrade, il ne casse pas.
    */
-  const skinId = useContext(SkinContext);
+  const contextSkinId = useContext(SkinContext);
+  const effectiveSkin = useMemo(() => resolveSkin(skin ?? contextSkinId), [skin, contextSkinId]);
+  const cardSkinAttrs = useMemo(() => skinProps(effectiveSkin.id), [effectiveSkin.id]);
   const faceImage = useMemo(
-    () => (card ? cardFaceUrl(skinId, card.id) : null),
-    [skinId, card],
+    () => (card ? cardFaceUrl(effectiveSkin.id, card.id) : null),
+    [effectiveSkin.id, card],
   );
   const [failedFaceUrl, setFailedFaceUrl] = useState<string | null>(null);
   const faceFailed = Boolean(faceImage && failedFaceUrl === faceImage);
@@ -295,6 +300,7 @@ export function Card({
 
   const slotStyle = useMemo(() => {
     const s: Record<string, string | number | undefined> = {
+      ...(cardSkinAttrs.style as Record<string, string | number | undefined>),
       '--land-rot': `${jitter.rot}deg`,
     };
     if (placement) {
@@ -322,7 +328,7 @@ export function Card({
       s['--from-rot'] = `${motionFrom.rotate ?? 0}deg`;
     }
     return { ...s, ...style } as CSSProperties;
-  }, [jitter.rot, placement, motionDelayMs, collectTo, motionFrom, style]);
+  }, [cardSkinAttrs.style, jitter.rot, placement, motionDelayMs, collectTo, motionFrom, style]);
 
   const label = ariaLabel ?? cardLabel(card, faceDown && !animFlipping);
 
@@ -388,6 +394,8 @@ export function Card({
       data-suit={card?.suit}
       data-rank={card?.rank}
       data-face={faceDown ? 'down' : 'up'}
+      data-skin={cardSkinAttrs['data-skin']}
+      data-skin-tone={cardSkinAttrs['data-skin-tone']}
       data-has-face={showFaceImage ? 'true' : undefined}
       data-card-back={cardBack || undefined}
       data-absolute={placement ? 'true' : undefined}
@@ -436,6 +444,7 @@ export function Card({
 export interface CardBackProps {
   size?: CardSize;
   cardBack?: string;
+  skin?: string;
   placement?: CardPlacement;
   className?: string;
   style?: CSSProperties;
@@ -452,6 +461,7 @@ export interface CardBackProps {
 export function CardBack({
   size = 'md',
   cardBack,
+  skin,
   placement,
   className = '',
   style,
@@ -459,8 +469,14 @@ export function CardBack({
   ref,
   domId,
 }: CardBackProps) {
+  const contextSkinId = useContext(SkinContext);
+  const effectiveSkin = useMemo(() => resolveSkin(skin ?? contextSkinId), [skin, contextSkinId]);
+  const cardSkinAttrs = useMemo(() => skinProps(effectiveSkin.id), [effectiveSkin.id]);
+
   const slotStyle = useMemo(() => {
-    const s: Record<string, string | number | undefined> = {};
+    const s: Record<string, string | number | undefined> = {
+      ...(cardSkinAttrs.style as Record<string, string | number | undefined>),
+    };
     if (placement) {
       s['--tx'] = `${placement.x}px`;
       s['--ty'] = `${placement.y}px`;
@@ -470,7 +486,7 @@ export function CardBack({
       if (placement.z !== undefined) s.zIndex = placement.z;
     }
     return { ...s, ...style } as CSSProperties;
-  }, [placement, style]);
+  }, [cardSkinAttrs.style, placement, style]);
 
   return (
     <div
@@ -478,6 +494,8 @@ export function CardBack({
       data-card-id={domId}
       data-size={size}
       data-face="down"
+      data-skin={cardSkinAttrs['data-skin']}
+      data-skin-tone={cardSkinAttrs['data-skin-tone']}
       data-card-back={cardBack || undefined}
       data-absolute={placement ? 'true' : undefined}
       className={['card', className].filter(Boolean).join(' ')}

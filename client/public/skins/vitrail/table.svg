@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Vitrail">
+  <defs>
+    <radialGradient id="cathedral" cx="50%" cy="46%" r="68%">
+      <stop offset="0" stop-color="#481834"/>
+      <stop offset="0.58" stop-color="#280e1e"/>
+      <stop offset="1" stop-color="#11060d"/>
+    </radialGradient>
+    <linearGradient id="stainedGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbbf24"/>
+      <stop offset="0.5" stop-color="#f43f5e"/>
+      <stop offset="1" stop-color="#60a5fa"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#cathedral)"/>
+  <g fill="none" stroke="url(#stainedGold)" opacity="0.26">
+    <ellipse cx="800" cy="500" rx="575" ry="325" stroke-width="2.5"/>
+    <circle cx="800" cy="500" r="215" stroke-width="2"/>
+    <circle cx="800" cy="500" r="145" stroke-width="1.4"/>
+  </g>
+  <g stroke="#1c0a14" stroke-width="2.5" opacity="0.45">
+    <line x1="800" y1="160" x2="800" y2="840"/>
+    <line x1="220" y1="500" x2="1380" y2="500"/>
+    <line x1="380" y1="220" x2="1220" y2="780"/>
+    <line x1="1220" y1="220" x2="380" y2="780"/>
+  </g>
+</svg>

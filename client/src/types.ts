@@ -621,7 +621,18 @@ export type SkinId =
   | 'ukiyo-e'
   | 'steampunk'
   | 'emeraude-royale'
-  | 'neon-cyberpunk';
+  | 'neon-cyberpunk'
+  | 'carnet-kraft'
+  | 'bauhaus'
+  | 'pop-comics'
+  | 'art-deco'
+  | 'vitrail'
+  | 'constellations'
+  | 'abysses'
+  | 'magma'
+  | 'neon-arcade'
+  | 'noir-victorien'
+  | 'pharaon';
 
 export type NameStyleId =
   | 'classique'

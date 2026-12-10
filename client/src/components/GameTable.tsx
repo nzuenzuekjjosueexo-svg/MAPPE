@@ -372,15 +372,24 @@ export function GameTable({
   const activeSpecialMoment = useMemo<SpecialMomentData | null>(() => {
     const raw = display.specialMoment;
     if (!raw || dismissedMomentSeq === display.stepSeq) return null;
-    const who = room.players[raw.playerId]?.name ?? 'Joueur';
+    const owner = room.players[raw.playerId];
+    const who = owner?.name ?? 'Joueur';
     if (raw.kind === 'triple7') {
-      return { kind: 'triple7', winnerName: who, cards: raw.cards };
+      return {
+        kind: 'triple7',
+        winnerName: who,
+        cards: raw.cards,
+        skin: owner?.skin,
+        cardBack: owner?.cardBack,
+      };
     }
     return {
       kind: raw.kind,
       playerName: who,
       sum: raw.sum,
       cards: raw.cards,
+      skin: owner?.skin,
+      cardBack: owner?.cardBack,
     };
   }, [display.specialMoment, display.stepSeq, dismissedMomentSeq, room.players]);
 
@@ -422,9 +431,9 @@ export function GameTable({
     : 0;
 
   /**
-   * Le skin du joueur LOCAL habille toute sa table. Un skin est un confort
-   * personnel : chacun voit la sienne comme il l'a choisie, sans imposer son
-   * habillage aux autres (contrairement au dos de cartes, qui est public).
+   * Le skin du joueur LOCAL habille sa table (feutre, pioche, banque et sa
+   * propre main), tandis que chaque carte déposée sur la table affiche le skin
+   * équipé par son propriétaire.
    */
   const mySkin = room.players[playerId]?.skin ?? null;
   const handFacePriorityKey = useMemo(() => {
@@ -432,11 +441,13 @@ export function GameTable({
     return room.myHand.map((c) => c.id).join(',');
   }, [mySkin, room.myHand]);
 
-  const avatarKey = useMemo(
+  const playerVisualsKey = useMemo(
     () =>
       room.playerOrder
-        .map((id) => room.players[id]?.avatarUrl ?? '')
-        .filter(Boolean)
+        .map((id) => {
+          const p = room.players[id];
+          return `${id}:${p?.skin ?? ''}:${p?.avatarUrl ?? ''}`;
+        })
         .join('|'),
     [room.playerOrder, room.players],
   );
@@ -453,8 +464,8 @@ export function GameTable({
   }, [mySkin, handFacePriorityKey]);
 
   useEffect(() => {
-    if (avatarKey) preloadPlayerVisuals(room.players);
-  }, [avatarKey, room.players]);
+    if (playerVisualsKey) preloadPlayerVisuals(room.players);
+  }, [playerVisualsKey, room.players]);
 
   /** Une table avec robots est un entraînement : elle ne compte pas au classement. */
   const hasBots = useMemo(
@@ -498,23 +509,23 @@ export function GameTable({
 
       {/* ── En-tête ──────────────────────────────────────────────────────── */}
       <header className="game-hud">
-        <div className="flex items-center gap-2 min-w-0">
-          <BrandLogo className="w-7 h-7 rounded-lg shrink-0" />
-          <span className="font-display font-bold text-[#f8fafc] tracking-tight text-base sm:text-xl whitespace-nowrap">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <BrandLogo className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg shrink-0" />
+          <span className="font-display font-bold text-[#f8fafc] tracking-tight text-sm sm:text-xl whitespace-nowrap">
             La Mappe
           </span>
-          <span className="px-2 py-0.5 rounded-md text-[0.68rem] bg-[#1e212c] border border-white/10 font-mono tracking-[0.18em] font-semibold text-[#9aa4b2]">
+          <span className="px-1.5 sm:px-2 py-0.5 rounded-md text-[0.65rem] sm:text-[0.68rem] bg-[#1e212c] border border-white/10 font-mono tracking-[0.14em] sm:tracking-[0.18em] font-semibold text-[#9aa4b2]">
             {room.code}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setPanel('log')}
             title="Journal des plis"
             aria-label="Journal des plis"
-            className="min-w-[38px] min-h-[38px] px-2.5 rounded-xl flex items-center justify-center gap-1 bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
+            className="min-w-[34px] sm:min-w-[38px] min-h-[36px] sm:min-h-[38px] px-2 sm:px-2.5 rounded-xl flex items-center justify-center gap-1 bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
           >
             <IconLog className="w-4 h-4" />
             {display.tricks.length > 0 && (
@@ -526,7 +537,7 @@ export function GameTable({
             onClick={() => setPanel('rules')}
             title="Les règles"
             aria-label="Les règles"
-            className="min-w-[38px] min-h-[38px] px-2 rounded-xl flex items-center justify-center bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
+            className="min-w-[34px] sm:min-w-[38px] min-h-[36px] sm:min-h-[38px] px-1.5 sm:px-2 rounded-xl flex items-center justify-center bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
           >
             <IconHelp className="w-4 h-4" />
           </button>
@@ -535,14 +546,14 @@ export function GameTable({
             onClick={() => setPanel('settings')}
             title="Réglages"
             aria-label="Réglages"
-            className="min-w-[38px] min-h-[38px] px-2 rounded-xl flex items-center justify-center bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
+            className="min-w-[34px] sm:min-w-[38px] min-h-[36px] sm:min-h-[38px] px-1.5 sm:px-2 rounded-xl flex items-center justify-center bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
           >
             <IconSliders className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={handleQuitClick}
-            className="min-h-[38px] px-3 rounded-xl text-xs font-medium bg-[#171922] border border-white/10 text-[#9aa4b2] whitespace-nowrap shrink-0 transition hover:bg-[#1e212c] hover:text-white"
+            className="min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl text-xs font-medium bg-[#171922] border border-white/10 text-[#9aa4b2] whitespace-nowrap shrink-0 transition hover:bg-[#1e212c] hover:text-white"
           >
             {tutorial ? (
               <>
@@ -707,6 +718,7 @@ export function GameTable({
                       <Card
                         card={slot.card}
                         size="md"
+                        skin={room.players[slot.playerId]?.skin}
                         cardBack={room.players[slot.playerId]?.cardBack}
                         flipping={slot.motion === 'flipping'}
                         winner={slot.isWinner}
@@ -714,6 +726,7 @@ export function GameTable({
                     ) : (
                       <CardBack
                         size="md"
+                        skin={room.players[slot.playerId]?.skin}
                         cardBack={room.players[slot.playerId]?.cardBack}
                         ariaLabel={null}
                       />

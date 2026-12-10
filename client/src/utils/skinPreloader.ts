@@ -2,10 +2,9 @@
  * Préchargeur mémoire + Cache Storage pour les packs de skins et avatars.
  *
  * Chaque skin non-défaut comprend 30 fichiers (`table.svg`, `back.svg`, et 28
- * faces `faces/{suit}-{rank}.png`), soit ~500 Ko à 1 Mo par pack et ~5 Mo pour
- * les 6 packs réunis. En les décodant via `img.decode()` et en conservant une
- * référence forte aux `HTMLImageElement` chargées, le passage main → table ne
- * déclenche plus aucun décodage asynchrone au montage d'une carte.
+ * faces `faces/{suit}-{rank}.png`). En les décodant via `img.decode()` et en
+ * conservant une référence forte aux `HTMLImageElement` chargées, le passage
+ * main → table et les cartes adverses ne déclenchent aucun décodage asynchrone.
  */
 
 import { RANKS, SUITS } from '../types';
@@ -111,7 +110,7 @@ export function allSkinAssetUrls(
   return urls;
 }
 
-/** Manifeste complet de tous les packs illustrés (180 assets au total). */
+/** Manifeste complet de tous les packs illustrés. */
 export function allSkinPackManifest(): {
   packs: SkinPackManifestEntry[];
   allUrls: string[];
@@ -263,25 +262,34 @@ export function preloadSkinGalleryPreviews(): void {
   });
 }
 
-/** Précharge les avatars des joueurs présents autour de la table. */
+/** Précharge les avatars et les skins équipés des joueurs présents autour de la table. */
 export function preloadPlayerVisuals(
   players: Record<string, { avatarUrl?: string | null; skin?: string } | undefined> | null | undefined,
 ): void {
   if (!players) return;
   const avatarUrls = new Set<string>();
+  const skins = new Set<string>();
   for (const player of Object.values(players)) {
     const url = player?.avatarUrl?.trim();
     if (url && (url.startsWith('/') || url.startsWith('http://') || url.startsWith('https://'))) {
       avatarUrls.add(url);
     }
+    const skinId = player?.skin?.trim();
+    if (skinId && skinId !== 'aucun') {
+      skins.add(skinId);
+    }
   }
-  if (avatarUrls.size === 0) return;
-  void runInBatches([...avatarUrls], 6, async (url) => {
-    await preloadAssetUrl(url);
-  });
+  if (avatarUrls.size > 0) {
+    void runInBatches([...avatarUrls], 6, async (url) => {
+      await preloadAssetUrl(url);
+    });
+  }
+  for (const skinId of skins) {
+    void preloadSkinPack(skinId);
+  }
 }
 
-/** Vérifie combien des 180 textures des packs sont déjà stockées localement. */
+/** Vérifie combien des textures des packs sont déjà stockées localement. */
 export async function getLocalSkinCacheStatus(): Promise<LocalSkinCacheStatus> {
   const { allUrls } = allSkinPackManifest();
   const total = allUrls.length;
@@ -311,8 +319,8 @@ export async function getLocalSkinCacheStatus(): Promise<LocalSkinCacheStatus> {
 }
 
 /**
- * Télécharge et décode l'ensemble des 6 packs (180 fichiers) dans le Cache
- * Storage du navigateur pour garantir un basculement et un jeu instantanés.
+ * Télécharge et décode l'ensemble des packs dans le Cache Storage du navigateur
+ * pour garantir un basculement et un jeu instantanés.
  */
 export async function downloadAllSkinPacks(
   onProgress?: (progress: { completed: number; total: number }) => void,

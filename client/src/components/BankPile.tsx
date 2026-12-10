@@ -35,7 +35,7 @@ export function BankPile({ size, ref }: BankPileProps) {
         Array.from({ length: layers }, (_, i) => (
           <span
             key={i}
-            className="pile-layer"
+            className={i === layers - 1 ? 'pile-layer pile-layer--top' : 'pile-layer'}
             style={{ '--i': i, '--lr': `${((i % 3) - 1) * 1.2}deg` } as CSSProperties}
             aria-hidden
           />
@@ -54,7 +54,11 @@ export function DeckStub() {
   return (
     <div className="deck-stub" aria-hidden>
       {Array.from({ length: 5 }, (_, i) => (
-        <span key={i} className="pile-layer" style={{ '--i': i } as CSSProperties} />
+        <span
+          key={i}
+          className={i === 4 ? 'pile-layer pile-layer--top' : 'pile-layer'}
+          style={{ '--i': i } as CSSProperties}
+        />
       ))}
       <span className="deck-stamp">✦</span>
     </div>

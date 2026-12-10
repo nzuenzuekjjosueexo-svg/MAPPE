@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 880" width="630" height="880" role="img" aria-label="Dos Pop Comics">
+  <defs>
+    <pattern id="halftone" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="3" fill="#e11d48" opacity="0.2"/>
+    </pattern>
+  </defs>
+  <rect width="630" height="880" rx="30" fill="#fbf7ef"/>
+  <rect x="22" y="22" width="586" height="836" rx="20" fill="#1d4ed8" stroke="#18181b" stroke-width="5"/>
+  <rect x="38" y="38" width="554" height="804" rx="14" fill="url(#halftone)" stroke="#facc15" stroke-width="4"/>
+  <g transform="translate(315 440)">
+    <polygon points="0,-168 38,-68 144,-92 78,-4 156,74 48,74 18,172 -32,78 -144,96 -74,10 -148,-76 -40,-64" fill="#facc15" stroke="#18181b" stroke-width="5"/>
+    <polygon points="0,-102 22,-38 88,-52 44,-2 92,46 28,44 10,104 -20,46 -86,58 -44,6 -90,-44 -24,-36" fill="#e11d48" stroke="#18181b" stroke-width="4"/>
+  </g>
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Magma">
+  <defs>
+    <radialGradient id="volcanoRock" cx="50%" cy="48%" r="68%">
+      <stop offset="0" stop-color="#2c1714"/>
+      <stop offset="0.58" stop-color="#191010"/>
+      <stop offset="1" stop-color="#0b0707"/>
+    </radialGradient>
+    <linearGradient id="lavaGlow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbbf24"/>
+      <stop offset="0.5" stop-color="#f97316"/>
+      <stop offset="1" stop-color="#dc2626"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#volcanoRock)"/>
+  <g fill="none" stroke="url(#lavaGlow)" opacity="0.28">
+    <ellipse cx="800" cy="500" rx="575" ry="325" stroke-width="2.5"/>
+    <circle cx="800" cy="500" r="190" stroke-width="2"/>
+    <path d="M 120 260 L 240 310 L 310 260 L 420 340" stroke-width="2"/>
+    <path d="M 1480 260 L 1360 310 L 1290 260 L 1180 340" stroke-width="2"/>
+    <path d="M 150 760 L 270 700 L 360 760 L 450 690" stroke-width="2"/>
+    <path d="M 1450 760 L 1330 700 L 1240 760 L 1150 690" stroke-width="2"/>
+  </g>
+</svg>

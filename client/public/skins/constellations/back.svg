@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 880" width="630" height="880" role="img" aria-label="Dos Constellations">
+  <defs>
+    <radialGradient id="starField" cx="50%" cy="46%" r="68%">
+      <stop offset="0" stop-color="#1e194b"/>
+      <stop offset="0.6" stop-color="#110d24"/>
+      <stop offset="1" stop-color="#070513"/>
+    </radialGradient>
+    <linearGradient id="celestialGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7e4a6"/>
+      <stop offset="0.5" stop-color="#d4af50"/>
+      <stop offset="1" stop-color="#8b6d29"/>
+    </linearGradient>
+  </defs>
+  <rect width="630" height="880" rx="30" fill="#070513"/>
+  <rect x="20" y="20" width="590" height="840" rx="22" fill="url(#starField)" stroke="url(#celestialGold)" stroke-width="3"/>
+  <rect x="38" y="38" width="554" height="804" rx="16" fill="none" stroke="url(#celestialGold)" stroke-width="1.2" opacity="0.6"/>
+  <g stroke="#a5b4fc" stroke-width="1.3" opacity="0.45">
+    <polyline points="85,120 145,165 110,235 180,260"/>
+    <polyline points="545,120 485,165 520,235 450,260"/>
+    <polyline points="85,760 145,715 110,645 180,620"/>
+    <polyline points="545,760 485,715 520,645 450,620"/>
+  </g>
+  <g fill="#f8e7b0" opacity="0.85">
+    <circle cx="85" cy="120" r="3"/>
+    <circle cx="145" cy="165" r="4"/>
+    <circle cx="110" cy="235" r="2.5"/>
+    <circle cx="545" cy="120" r="3"/>
+    <circle cx="485" cy="165" r="4"/>
+    <circle cx="85" cy="760" r="3"/>
+    <circle cx="545" cy="760" r="3"/>
+  </g>
+  <g transform="translate(315 440)" stroke="url(#celestialGold)" fill="none">
+    <circle cx="0" cy="0" r="126" stroke-width="2.4"/>
+    <circle cx="0" cy="0" r="96" stroke-width="1.2" stroke-dasharray="6 6"/>
+    <polygon points="0,-108 24,-24 108,0 24,24 0,108 -24,24 -108,0 -24,-24" fill="#18133d" stroke-width="2"/>
+    <circle cx="0" cy="0" r="16" fill="url(#celestialGold)" stroke="none"/>
+  </g>
+</svg>

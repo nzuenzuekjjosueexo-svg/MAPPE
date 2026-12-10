@@ -10,6 +10,7 @@ import {
   markAssetReady,
   orderUrlsWithPriority,
   preloadAssetUrl,
+  preloadPlayerVisuals,
   preloadSkinPack,
   subscribeAssetReady,
 } from './skinPreloader';
@@ -29,11 +30,11 @@ test('allSkinAssetUrls returns 30 assets per skin and empty array for default sk
   assert.deepEqual(withoutFaces, ['/skins/royal/table.svg', '/skins/royal/back.svg']);
 });
 
-test('allSkinPackManifest lists all 6 packs (180 unique files) and every asset exists on disk', () => {
+test('allSkinPackManifest lists all 17 packs (510 unique files) and every asset exists on disk', () => {
   const { packs, allUrls } = allSkinPackManifest();
-  assert.equal(packs.length, 6);
-  assert.equal(allUrls.length, 180);
-  assert.equal(new Set(allUrls).size, 180);
+  assert.equal(packs.length, 17);
+  assert.equal(allUrls.length, 510);
+  assert.equal(new Set(allUrls).size, 510);
 
   const publicDir = path.resolve(process.cwd(), 'client', 'public');
   for (const url of allUrls) {
@@ -107,6 +108,15 @@ test('ready registry notifies subscribers once and deduplicates concurrent prelo
     assert.equal(isAssetReady('/skins/minimaliste/table.svg'), true);
     assert.equal(isAssetReady('/skins/minimaliste/back.svg'), true);
     assert.equal(isAssetReady('/skins/minimaliste/faces/spade-9.png'), true);
+
+    preloadPlayerVisuals({
+      p1: { skin: 'aucun', avatarUrl: null },
+      p2: { skin: 'carnet-kraft', avatarUrl: null },
+    });
+    // Laisser tourner les batches microtask de preloadPlayerVisuals
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(isAssetReady('/skins/carnet-kraft/back.svg'), true);
+    assert.equal(isAssetReady('/skins/carnet-kraft/faces/heart-7.png'), true);
   } finally {
     (globalThis as Record<string, unknown>).window = originalWindow;
     (globalThis as Record<string, unknown>).Image = originalImage;

@@ -1,6 +1,6 @@
 # Assets des skins — La Mappe
 
-Six directions artistiques complètes. Chaque skin est un dossier `skins/<id>/`
+Dix-sept directions artistiques complètes. Chaque skin est un dossier `skins/<id>/`
 contenant **30 fichiers**, tous chargés localement (aucune requête externe) :
 
 ```
@@ -16,13 +16,25 @@ Le nom d'une face est **exactement l'identifiant serveur de la carte** :
 `<couleur>-<rang>` avec couleur ∈ {`heart`, `diamond`, `club`, `spade`} et
 rang ∈ 3…9. Exemples : `heart-7.png`, `club-3.png`, `spade-9.png`.
 
-## Les six thèmes disponibles
+## Les dix-sept thèmes disponibles
 
-| id                | Direction                 | Dominantes                      | Face   |
-|-------------------|---------------------------|---------------------------------|--------|
-| `minimaliste`     | Minimalisme géométrique   | blanc pur, rouge #dc2626, noir  | claire |
-| `royal`           | Royal enluminé            | ivoire ancien, or, grenat       | claire |
-| `ukiyo-e`         | Estampe japonaise ukiyo-e | papier de riz, indigo, vermillon| claire |
-| `steampunk`       | Steampunk laiton          | parchemin vieilli, bronze, rouille | claire |
-| `emeraude-royale` | Émeraude royale & argent  | vert impérial, argent, rubis    | sombre |
-| `neon-cyberpunk`  | Néon Cyberpunk            | noir nocturne, cyan, magenta    | sombre |
+| id                | Direction                 | Dominantes                        | Face   |
+|-------------------|---------------------------|-----------------------------------|--------|
+| `minimaliste`     | Minimalisme géométrique   | blanc pur, rouge #dc2626, noir    | claire |
+| `carnet-kraft`    | Carnet Kraft              | papier ligné kraft, rouge, encre  | claire |
+| `royal`           | Royal enluminé            | ivoire ancien, or, grenat         | claire |
+| `bauhaus`         | Bauhaus                   | crème, rouge, bleu, jaune         | claire |
+| `pop-comics`      | Pop Comics                | trame BD halftone, carmin, jaune  | claire |
+| `ukiyo-e`         | Estampe japonaise ukiyo-e | papier de riz, indigo, vermillon  | claire |
+| `art-deco`        | Art Déco                  | obsidienne noire, chevrons or     | sombre |
+| `vitrail`         | Vitrail                   | rubis, saphir, plomb doré         | sombre |
+| `steampunk`       | Steampunk laiton          | parchemin vieilli, bronze         | claire |
+| `constellations`  | Constellations            | indigo nocturne, argent, or       | sombre |
+| `abysses`         | Abysses                   | bleu abyssal, cyan, magenta       | sombre |
+| `emeraude-royale` | Émeraude royale & argent  | vert impérial, argent, rubis      | sombre |
+| `magma`           | Magma                     | basalte volcanique, lave orange   | sombre |
+| `neon-arcade`     | Néon Arcade               | noir prune, rose néon, cyan       | sombre |
+| `neon-cyberpunk`  | Néon Cyberpunk            | noir nocturne, cyan, magenta      | sombre |
+| `noir-victorien`  | Noir Victorien            | sépia sombre, or ancien, carmin   | sombre |
+| `pharaon`         | Pharaon                   | grès pourpre, or solaire          | sombre |
+
