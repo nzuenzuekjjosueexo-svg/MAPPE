@@ -23,18 +23,31 @@ SUITS = ["pique", "coeur", "carreau", "trefle"]  # ordre des lignes
 
 # (left, top, card_w, card_h, pitch_x, pitch_y) en pixels, mesurés sur les planches
 PRESETS = {
-    (864, 1152): (23, 182, 113, 194, 117.5, 199.0),
-    (896, 1195): (38, 107, 108, 181, 118.5, 267.7),
+    "A": ((864, 1152), (23, 182, 113, 194, 117.5, 199.0)),     # 1ères planches (blanc, vert, japonais, steampunk, vintage)
+    "B": ((864, 1152), (17.5, 161, 111, 201, 119.5, 209.7)),   # planches sombres/néon/vitrail/kraft...
+    "C": ((864, 1152), (17, 53, 117, 260, 118.7, 262.7)),      # planche étoilée (cartes hautes)
+    "D": ((896, 1195), (38, 107, 108, 181, 118.5, 267.7)),     # planche vintage 896x1195
 }
 
 
-def get_layout(size):
-    if size in PRESETS:
-        return PRESETS[size]
-    bw, bh = 864, 1152
-    sx, sy = size[0] / bw, size[1] / bh
-    l, t, w, h, px, py = PRESETS[(bw, bh)]
-    return (l * sx, t * sy, w * sx, h * sy, px * sx, py * sy)
+def auto_layout(img):
+    """Choisit le preset dont le haut de la 1ère rangée correspond à l'image."""
+    import numpy as np
+    a = np.asarray(img).astype(int)
+    bg = np.median(np.concatenate([a[:4].reshape(-1, 3), a[-4:].reshape(-1, 3)]), axis=0)
+    mask = np.abs(a - bg).sum(axis=2) > 40
+    ys = np.where(mask.sum(axis=1) > img.width * 0.1)[0]
+    top = ys[0] if len(ys) else None
+    cands = [k for k, (sz, _) in PRESETS.items() if sz == img.size]
+    if not cands:  # taille inconnue : mise à l'échelle du preset B
+        sx, sy = img.width / 864, img.height / 1152
+        l, t, w, h, px, py = PRESETS["B"][1]
+        return "B*", (l * sx, t * sy, w * sx, h * sy, px * sx, py * sy)
+    if top is not None:
+        best = min(cands, key=lambda k: abs(PRESETS[k][1][1] - top))
+        if abs(PRESETS[best][1][1] - top) <= 8:
+            return best, PRESETS[best][1]
+    return cands[0], PRESETS[cands[0]][1]
 
 
 def main():
@@ -42,6 +55,7 @@ def main():
     ap.add_argument("images", nargs="+")
     ap.add_argument("-o", "--out", default="cartes_out")
     ap.add_argument("--format", default="png", choices=["png", "jpg", "webp"])
+    ap.add_argument("--layout", choices=list(PRESETS), help="forcer un preset (A, B, C, D) au lieu de l'auto-détection")
     ap.add_argument("--padding", type=int, default=0, help="px ajoutés autour de chaque carte (négatif = rogner)")
     for k in ("left", "top", "cw", "ch", "px", "py"):
         ap.add_argument(f"--{k}", type=float, default=None, help=f"override {k}")
@@ -49,7 +63,8 @@ def main():
 
     for path in map(Path, args.images):
         img = Image.open(path).convert("RGB")
-        l, t, cw, ch, px, py = get_layout(img.size)
+        name, lay = (args.layout, PRESETS[args.layout][1]) if args.layout else auto_layout(img)
+        l, t, cw, ch, px, py = lay
         l = args.left if args.left is not None else l
         t = args.top if args.top is not None else t
         cw = args.cw if args.cw is not None else cw
@@ -66,7 +81,7 @@ def main():
                 box = (max(0, round(x0 - p)), max(0, round(y0 - p)),
                        min(img.width, round(x0 + cw + p)), min(img.height, round(y0 + ch + p)))
                 img.crop(box).save(dest / f"{rank}_{suit}.{args.format}", quality=95)
-        print(f"✔ {path.name} {img.size} → {dest}/ (28 cartes)")
+        print(f"✔ {path.name} {img.size} layout {name} → {dest}/ (28 cartes)")
 
 
 if __name__ == "__main__":
