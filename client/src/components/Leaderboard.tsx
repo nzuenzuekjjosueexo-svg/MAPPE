@@ -1,12 +1,14 @@
-import type { LeaderboardEntry } from '../types';
+import type { LeaderboardEntry, SeasonSummary } from '../types';
 import { rankStyle } from '../utils/rank';
-import { IconArrowLeft, IconMedal, IconRefresh } from './Icons';
+import { IconArrowLeft, IconMedal, IconRefresh, IconTrophy } from './Icons';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 
 interface LeaderboardProps {
   connected: boolean;
   entries: LeaderboardEntry[];
   currentUserId: string | null;
+  season?: SeasonSummary | null;
+  onSelectPlayer?: (userId: string) => void;
   onRefresh: () => void;
   onBack: () => void;
 }
@@ -22,6 +24,8 @@ export function Leaderboard({
   connected,
   entries,
   currentUserId,
+  season = null,
+  onSelectPlayer,
   onRefresh,
   onBack,
 }: LeaderboardProps) {
@@ -52,6 +56,23 @@ export function Leaderboard({
         </header>
 
         <div className="studio-card p-5 sm:p-6">
+          {season && (
+            <div className="mb-4 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-400/30 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <IconTrophy className="w-4 h-4 text-amber-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-amber-200 truncate">{season.label}</div>
+                  <div className="text-[0.68rem] text-[#C8D1DD]">
+                    Classement compétitif mensuel
+                  </div>
+                </div>
+              </div>
+              <span className="font-mono text-xs font-bold text-amber-300 shrink-0">
+                {season.daysLeft} j restants
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-3 mb-4 pb-4 border-b border-white/8">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#1E212C] border border-white/10 grid place-items-center text-emerald-400 shrink-0">
@@ -61,7 +82,9 @@ export function Leaderboard({
                 <h2 className="text-base font-display font-bold text-slate-50">
                   Meilleurs joueurs
                 </h2>
-                <p className="text-xs text-[#8D98A8]">Classés par nombre de trophées</p>
+                <p className="text-xs text-[#8D98A8]">
+                  Classés par nombre de trophées · touchez un joueur pour voir sa fiche
+                </p>
               </div>
             </div>
             <span className="text-xs font-mono text-[#8D98A8] hidden sm:inline">
@@ -78,16 +101,8 @@ export function Leaderboard({
               {entries.map((entry, index) => {
                 const badge = rankStyle(entry.rank ?? null);
                 const isSelf = entry.userId === currentUserId;
-                return (
-                  <li
-                    key={entry.userId}
-                    className={[
-                      'flex items-center gap-3 px-3.5 py-3 rounded-xl border transition',
-                      isSelf
-                        ? 'bg-[#00D4FF]/10 border-[#00D4FF]/45'
-                        : 'bg-[#1E212C] border-white/8',
-                    ].join(' ')}
-                  >
+                const rowBody = (
+                  <>
                     <span
                       className={`w-8 h-8 rounded-lg border grid place-items-center font-mono text-xs font-bold shrink-0 ${positionTone(index)}`}
                     >
@@ -130,6 +145,27 @@ export function Leaderboard({
                         ELO {entry.elo}
                       </div>
                     </div>
+                  </>
+                );
+                const rowClass = [
+                  'flex items-center gap-3 px-3.5 py-3 rounded-xl border transition',
+                  isSelf
+                    ? 'bg-[#00D4FF]/10 border-[#00D4FF]/45'
+                    : 'bg-[#1E212C] border-white/8',
+                ].join(' ');
+                return (
+                  <li key={entry.userId}>
+                    {onSelectPlayer ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectPlayer(entry.userId)}
+                        className={`${rowClass} w-full text-left hover:border-[#00D4FF]/50`}
+                      >
+                        {rowBody}
+                      </button>
+                    ) : (
+                      <div className={rowClass}>{rowBody}</div>
+                    )}
                   </li>
                 );
               })}

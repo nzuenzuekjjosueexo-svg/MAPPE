@@ -112,7 +112,18 @@ function groupPlayers(ids: string[], perMatch: number): string[][] {
   return groups;
 }
 
-function buildBalancedRoundRobinGroups(ids: string[], perMatch: number): string[][][] {
+function rebalanceOddRemainderGroups(groups: string[][]): string[][] {
+  if (groups.length < 2) return groups;
+  const last = groups[groups.length - 1];
+  const prev = groups[groups.length - 2];
+  if (last.length === 1 && prev.length >= 3) {
+    const moved = prev.pop()!;
+    last.unshift(moved);
+  }
+  return groups;
+}
+
+export function buildBalancedRoundRobinGroups(ids: string[], perMatch: number): string[][][] {
   const size = Math.max(2, Math.min(MAX_PLAYERS, perMatch));
   const shuffled = shuffle(ids);
 
@@ -150,8 +161,11 @@ function buildBalancedRoundRobinGroups(ids: string[], perMatch: number): string[
   const schedule: string[][][] = [];
 
   for (let r = 0; r < totalRounds; r++) {
-    const rotated = shuffled.map((_, idx) => shuffled[(idx + r * (size - 1)) % n]);
-    schedule.push(groupPlayers(rotated, size));
+    // Permutation équilibrée selon la ronde (croisement pair/impair + rotation)
+    const offset = (r * (size - 1)) % n;
+    const rotated = shuffled.map((_, idx) => shuffled[(idx + offset) % n]);
+    const ordered = r % 2 === 1 ? [...rotated].reverse() : rotated;
+    schedule.push(rebalanceOddRemainderGroups(groupPlayers(ordered, size)));
   }
   return schedule;
 }
@@ -227,6 +241,9 @@ export function buildSnapshot(tournamentId: string) {
 }
 
 function summarize(rt: TournamentRuntime) {
+  const champion = rt.tournament.championUserId
+    ? findPlayer(rt, rt.tournament.championUserId)
+    : undefined;
   return {
     id: rt.tournament.id,
     name: rt.tournament.name,
@@ -236,24 +253,27 @@ function summarize(rt: TournamentRuntime) {
     maxPlayers: rt.tournament.maxPlayers,
     playersPerMatch: rt.tournament.playersPerMatch,
     createdBy: rt.tournament.createdBy,
+    championUserId: rt.tournament.championUserId,
+    championName: champion?.displayName ?? null,
+    updatedAt: rt.tournament.updatedAt,
   };
 }
 
-/** [MODIF] Tournois ouverts + tournois en cours auxquels le joueur participe (plafonné à 50). */
-export function listTournaments(userId: string) {
-  const out = [];
+/** Retourne tournois ouverts, en cours (observables) et archives récentes terminées. */
+export function listTournaments(_userId: string) {
+  const activeOrOpen: ReturnType<typeof summarize>[] = [];
+  const completed: ReturnType<typeof summarize>[] = [];
+
   for (const rt of tournaments.values()) {
-    if (out.length >= MAX_TOURNAMENTS_LIST) break;
-    if (rt.tournament.status === 'registration') {
-      out.push(summarize(rt));
-    } else if (
-      rt.tournament.status === 'in_progress' &&
-      rt.players.some((p) => p.userId === userId)
-    ) {
-      out.push(summarize(rt));
+    if (rt.tournament.status === 'registration' || rt.tournament.status === 'in_progress') {
+      activeOrOpen.push(summarize(rt));
+    } else if (rt.tournament.status === 'completed') {
+      completed.push(summarize(rt));
     }
   }
-  return out;
+
+  completed.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  return [...activeOrOpen, ...completed.slice(0, 15)].slice(0, MAX_TOURNAMENTS_LIST);
 }
 
 function broadcast(rt: TournamentRuntime): void {
@@ -769,14 +789,16 @@ export async function restartMatch(
 
 export async function recover(): Promise<{ tournaments: number; matchesReset: number }> {
   const fulls = await store().loadActiveTournaments();
+  const completed = (await store().loadRecentCompletedTournaments?.(15)) ?? [];
   let matchesReset = 0;
-  for (const full of fulls) {
+  for (const full of [...fulls, ...completed]) {
     const rt: TournamentRuntime = {
       tournament: full.tournament,
       players: full.players,
       matches: full.matches,
     };
     tournaments.set(rt.tournament.id, rt);
+    if (full.tournament.status === 'completed') continue;
     for (const m of rt.matches) {
       matchToTournament.set(m.id, rt.tournament.id);
       if (m.status === 'active') {

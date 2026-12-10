@@ -1,6 +1,14 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { AccountStatus, RankInfo, RoomVisibility, UserStats } from '../types';
+import {
+  BOT_DIFFICULTIES,
+  BOT_DIFFICULTY_LABELS,
+  type AccountStatus,
+  type BotDifficulty,
+  type RankInfo,
+  type RoomVisibility,
+  type UserStats,
+} from '../types';
 import { rankStyle } from '../utils/rank';
 import { sfx } from '../audio/sfx';
 import { AuthForm } from './AuthForm';
@@ -9,6 +17,7 @@ import { SettingsPanel } from './SettingsPanel';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LegalModal, type LegalTab } from './LegalModal';
 import { BrandLogo } from './BrandLogo';
+import { DailyQuestsCard } from './DailyQuestsCard';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import { shouldPromptTutorial, writeTutorialStatus } from '../utils/tutorialPrefs';
 import {
@@ -41,13 +50,23 @@ interface HomeProps {
   playerName: string;
   onPlayerNameChange: (value: string) => void;
   onQuickMatch: (playerName: string) => Promise<boolean>;
-  onPlayVsBots: (playerName: string, botCount: 1 | 2 | 3) => Promise<boolean>;
-  onCreateRoom: (playerName: string, visibility: RoomVisibility) => Promise<boolean>;
+  onPlayVsBots: (
+    playerName: string,
+    botCount: 1 | 2 | 3,
+    difficulty: BotDifficulty,
+  ) => Promise<boolean>;
+  onCreateRoom: (
+    playerName: string,
+    visibility: RoomVisibility,
+    seriesTarget: 1 | 2,
+  ) => Promise<boolean>;
   onJoinRoom: (roomCode: string, playerName: string) => Promise<boolean>;
   onOpenProfile: () => void;
   onOpenTables: () => void;
   onOpenTournaments: () => void;
   onOpenLeaderboard: () => void;
+  onOpenFriends: () => void;
+  incomingFriendCount?: number;
   onStartTutorial: () => void;
   onFirebaseAuth: (idToken: string) => Promise<boolean>;
   onClaimAccount: (username: string, password: string) => Promise<boolean>;
@@ -81,6 +100,8 @@ export function Home({
   onOpenTables,
   onOpenTournaments,
   onOpenLeaderboard,
+  onOpenFriends,
+  incomingFriendCount = 0,
   onStartTutorial,
   onFirebaseAuth,
   onClaimAccount,
@@ -103,9 +124,11 @@ export function Home({
   const [tutorialAskOpen, setTutorialAskOpen] = useState(false);
   const [pendingStartAction, setPendingStartAction] = useState<(() => void) | null>(null);
   const [visibility, setVisibility] = useState<RoomVisibility>('private');
+  const [seriesTarget, setSeriesTarget] = useState<1 | 2>(1);
   const [roomCode, setRoomCode] = useState(() => initialRoomCode ?? '');
   const [busy, setBusy] = useState<null | 'quick' | 'create' | 'join' | 'bots' | 'rejoin'>(null);
   const [botCount, setBotCount] = useState<1 | 2 | 3>(1);
+  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('normal');
 
   const name = playerName.trim();
   const hasName = name.length > 0;
@@ -194,13 +217,13 @@ export function Home({
 
   const handlePlayVsBots = () => {
     if (!hasName) return;
-    runOrAskTutorial(() => void run('bots', () => onPlayVsBots(name, botCount)));
+    runOrAskTutorial(() => void run('bots', () => onPlayVsBots(name, botCount, botDifficulty)));
   };
 
   const handleCreate = (e: FormEvent) => {
     e.preventDefault();
     if (!hasName) return;
-    runOrAskTutorial(() => void run('create', () => onCreateRoom(name, visibility)));
+    runOrAskTutorial(() => void run('create', () => onCreateRoom(name, visibility, seriesTarget)));
   };
 
   const codeReady = roomCode.trim().length >= 4;
@@ -237,6 +260,20 @@ export function Home({
 
           <div className="flex flex-wrap items-center gap-2">
             <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={onOpenFriends}
+              disabled={!connected}
+              className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs relative disabled:opacity-45"
+            >
+              <IconUser className="w-4 h-4 text-[#00D4FF]" />
+              <span>Amis</span>
+              {incomingFriendCount > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.5 rounded-md bg-amber-400 text-[#09121B] text-[0.65rem] font-extrabold leading-none">
+                  {incomingFriendCount}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => setDrawer('rules')}
@@ -395,6 +432,24 @@ export function Home({
                     </button>
                   ))}
                 </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[0.68rem] uppercase tracking-wider text-[#8D98A8] font-semibold">
+                    Difficulté des robots
+                  </span>
+                  <div className="grid grid-cols-3 gap-1 seg-track">
+                    {BOT_DIFFICULTIES.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        data-active={botDifficulty === d}
+                        onClick={() => setBotDifficulty(d)}
+                        className="seg-btn py-1.5 text-xs"
+                      >
+                        {BOT_DIFFICULTY_LABELS[d]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={handlePlayVsBots}
@@ -458,6 +513,24 @@ export function Home({
                       <span>{v === 'private' ? 'Privé' : 'Public'}</span>
                     </button>
                   ))}
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[0.68rem] uppercase tracking-wider text-[#8D98A8] font-semibold">
+                    Format du match
+                  </span>
+                  <div className="grid grid-cols-2 gap-1 seg-track">
+                    {([1, 2] as const).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        data-active={seriesTarget === t}
+                        onClick={() => setSeriesTarget(t)}
+                        className="seg-btn py-1.5 text-xs"
+                      >
+                        {t === 1 ? '1 manche' : 'Best-of-3 (2 victoires)'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <p className="text-xs text-[#8D98A8] leading-relaxed">
                   {visibility === 'private'
@@ -683,6 +756,8 @@ export function Home({
                 <span className="text-xs text-[#8D98A8]">→</span>
               </button>
             </nav>
+
+            <DailyQuestsCard stats={stats} compact />
 
             <p className="px-1 text-xs text-[#8D98A8] leading-relaxed">
               5 cartes par joueur, du 3 au 9. Remportez le dernier pli, annoncez un Tout déposer

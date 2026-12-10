@@ -1,14 +1,23 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type {
+  CreateReportInput,
   CreateTournamentInput,
+  DailyQuestAward,
+  FriendEntry,
+  FriendRelationStatus,
+  FriendsOverview,
   GameResultInput,
   GameRewards,
   LeaderboardEntry,
+  MatchHistoryEntry,
+  MatchHistoryParticipant,
   MatchStatus,
   PersistenceStore,
   ProfileRestoreInput,
+  PublicProfileView,
   StoredMatch,
   StoredStats,
   StoredTournament,
@@ -21,6 +30,11 @@ import type {
   XpAward,
 } from './types.js';
 import { computeEloUpdates, ELO_DEFAULT } from '../game/elo.js';
+import {
+  buildDefaultDailyQuests,
+  evaluateDailyQuestsForGame,
+  normalizeDailyQuests,
+} from '../game/quests.js';
 import {
   computeGameXp,
   cosmeticsUnlockedBetween,
@@ -79,7 +93,7 @@ export interface SqliteStoreOptions {
 const USER_COLS =
   'user_id, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin, avatar_url, name_style, player_title, avatar_frame, battle_banner, battle_stat, trick_fx, achievements_json';
 const STATS_COLS =
-  'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies';
+  'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies, win_streak, best_win_streak, kora_wins, daily_quests_json';
 const TOURNAMENT_COLS =
   'id, name, format, status, created_by, max_players, players_per_match, champion_user_id, created_at, updated_at';
 const TOURNAMENT_PLAYER_COLS = 'tournament_id, user_id, display_name, seed, eliminated, points';
@@ -98,6 +112,10 @@ function defaultStats(userId: string): StoredStats {
     xp: 0,
     level: 1,
     trophies: TROPHY_DEFAULT,
+    winStreak: 0,
+    bestWinStreak: 0,
+    koraWins: 0,
+    dailyQuests: buildDefaultDailyQuests(),
   };
 }
 
@@ -135,6 +153,10 @@ interface StatsRow {
   xp: number;
   level: number;
   trophies: number;
+  win_streak?: number;
+  best_win_streak?: number;
+  kora_wins?: number;
+  daily_quests_json?: string | null;
 }
 
 interface TournamentRow {
@@ -212,6 +234,15 @@ function mapUser(row: UserRow): StoredUser {
   };
 }
 
+function parseDailyQuests(raw: string | null | undefined) {
+  if (!raw) return buildDefaultDailyQuests();
+  try {
+    return normalizeDailyQuests(JSON.parse(raw));
+  } catch {
+    return buildDefaultDailyQuests();
+  }
+}
+
 function mapStats(row: StatsRow): StoredStats {
   return {
     userId: row.user_id,
@@ -224,6 +255,10 @@ function mapStats(row: StatsRow): StoredStats {
     xp: Number(row.xp),
     level: Number(row.level),
     trophies: Number(row.trophies),
+    winStreak: Number(row.win_streak ?? 0),
+    bestWinStreak: Number(row.best_win_streak ?? 0),
+    koraWins: Number(row.kora_wins ?? 0),
+    dailyQuests: parseDailyQuests(row.daily_quests_json),
   };
 }
 
@@ -342,11 +377,59 @@ export class SqliteStore implements PersistenceStore {
         elo INTEGER NOT NULL DEFAULT 1000,
         xp INTEGER NOT NULL DEFAULT 0,
         level INTEGER NOT NULL DEFAULT 1,
-        trophies INTEGER NOT NULL DEFAULT 0
+        trophies INTEGER NOT NULL DEFAULT 0,
+        win_streak INTEGER NOT NULL DEFAULT 0,
+        best_win_streak INTEGER NOT NULL DEFAULT 0,
+        kora_wins INTEGER NOT NULL DEFAULT 0,
+        daily_quests_json TEXT NOT NULL DEFAULT '{}'
       );
 
       CREATE INDEX IF NOT EXISTS idx_stats_leaderboard
         ON stats(trophies DESC, elo DESC, wins DESC, games_played DESC);
+
+      CREATE TABLE IF NOT EXISTS match_history (
+        id TEXT PRIMARY KEY,
+        room_code TEXT NOT NULL,
+        played_at INTEGER NOT NULL,
+        win_reason TEXT,
+        winner_user_id TEXT,
+        special_move_kind TEXT,
+        participants_json TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_match_history_played ON match_history(played_at DESC);
+
+      CREATE TABLE IF NOT EXISTS match_history_participants (
+        match_id TEXT NOT NULL REFERENCES match_history(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        played_at INTEGER NOT NULL,
+        PRIMARY KEY (match_id, user_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_mhp_user ON match_history_participants(user_id, played_at DESC);
+
+      CREATE TABLE IF NOT EXISTS friendships (
+        user_low TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        user_high TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        status TEXT NOT NULL,
+        requested_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_low, user_high)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_friendships_high ON friendships(user_high, status);
+
+      CREATE TABLE IF NOT EXISTS reports (
+        id TEXT PRIMARY KEY,
+        reporter_id TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        room_code TEXT,
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_reports_recent ON reports(reporter_id, target_id, created_at DESC);
 
       CREATE TABLE IF NOT EXISTS tournaments (
         id TEXT PRIMARY KEY,
@@ -420,6 +503,21 @@ export class SqliteStore implements PersistenceStore {
     if (!cols.some((c) => c.name === 'achievements_json')) {
       this.db.exec("ALTER TABLE users ADD COLUMN achievements_json TEXT NOT NULL DEFAULT '[]';");
     }
+
+    const statCols = this.db.prepare('PRAGMA table_info(stats)').all() as Array<{ name: string }>;
+    if (!statCols.some((c) => c.name === 'win_streak')) {
+      this.db.exec('ALTER TABLE stats ADD COLUMN win_streak INTEGER NOT NULL DEFAULT 0;');
+    }
+    if (!statCols.some((c) => c.name === 'best_win_streak')) {
+      this.db.exec('ALTER TABLE stats ADD COLUMN best_win_streak INTEGER NOT NULL DEFAULT 0;');
+    }
+    if (!statCols.some((c) => c.name === 'kora_wins')) {
+      this.db.exec('ALTER TABLE stats ADD COLUMN kora_wins INTEGER NOT NULL DEFAULT 0;');
+    }
+    if (!statCols.some((c) => c.name === 'daily_quests_json')) {
+      this.db.exec("ALTER TABLE stats ADD COLUMN daily_quests_json TEXT NOT NULL DEFAULT '{}';");
+    }
+
     this.db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid
         ON users(firebase_uid)
@@ -852,29 +950,59 @@ export class SqliteStore implements PersistenceStore {
       const curStats = this.ensureStatsRowSync(userId);
       const isFreshServerProfile = curStats.gamesPlayed === 0;
 
-      const gamesPlayed = Math.max(curStats.gamesPlayed, clamp(input.gamesPlayed, 0, 1_000_000, 0));
       const wins = Math.max(curStats.wins, clamp(input.wins, 0, 1_000_000, 0));
       const losses = Math.max(curStats.losses, clamp(input.losses, 0, 1_000_000, 0));
-      const triple7Wins = Math.max(curStats.triple7Wins, clamp(input.triple7Wins, 0, 1_000_000, 0));
-      const dumpAllWins = Math.max(curStats.dumpAllWins, clamp(input.dumpAllWins, 0, 1_000_000, 0));
-      const xp = Math.max(curStats.xp, clamp(input.xp, 0, 100_000_000, 0));
+      const gamesPlayed = Math.max(
+        curStats.gamesPlayed,
+        clamp(input.gamesPlayed, 0, 1_000_000, 0),
+        wins + losses,
+      );
+      const triple7Wins = Math.min(
+        wins,
+        Math.max(curStats.triple7Wins, clamp(input.triple7Wins, 0, 1_000_000, 0)),
+      );
+      const dumpAllWins = Math.min(
+        wins,
+        Math.max(curStats.dumpAllWins, clamp(input.dumpAllWins, 0, 1_000_000, 0)),
+      );
+      const maxPlausibleXp = Math.max(curStats.xp, gamesPlayed * 5000 + 500);
+      const xp = Math.min(
+        maxPlausibleXp,
+        Math.max(curStats.xp, clamp(input.xp, 0, 100_000_000, 0)),
+      );
       const level = levelFromXp(xp);
+      const maxPlausibleTrophies = Math.max(curStats.trophies, wins * 35 + 250);
       const trophies = isFreshServerProfile
-        ? clamp(input.trophies, 0, 1_000_000, curStats.trophies)
-        : Math.max(curStats.trophies, clamp(input.trophies, 0, 1_000_000, 0));
+        ? Math.min(maxPlausibleTrophies, clamp(input.trophies, 0, 1_000_000, curStats.trophies))
+        : Math.min(maxPlausibleTrophies, Math.max(curStats.trophies, clamp(input.trophies, 0, 1_000_000, 0)));
       const elo =
         isFreshServerProfile && curStats.elo === ELO_DEFAULT && input.elo !== undefined
-          ? clamp(input.elo, 100, 10_000, ELO_DEFAULT)
+          ? clamp(input.elo, 100, 3_500, ELO_DEFAULT)
           : curStats.elo;
+      const winStreak = Math.min(
+        wins,
+        Math.max(curStats.winStreak ?? 0, clamp(input.winStreak, 0, 10_000, 0)),
+      );
+      const bestWinStreak = Math.min(
+        wins,
+        Math.max(curStats.bestWinStreak ?? 0, winStreak, clamp(input.bestWinStreak, 0, 10_000, 0)),
+      );
+      const koraWins = Math.min(
+        gamesPlayed,
+        Math.max(curStats.koraWins ?? 0, clamp(input.koraWins, 0, 100_000, 0)),
+      );
 
       const mergedAch = new Set<AchievementId>(existing.achievements ?? []);
       if (Array.isArray(input.achievements)) {
         for (const a of input.achievements) {
-          if (isAchievementId(a)) mergedAch.add(a);
+          if (a === 'special_move' && (koraWins >= 1 || gamesPlayed >= 1)) {
+            mergedAch.add(a);
+          }
         }
       }
       if (triple7Wins >= 1) mergedAch.add('triple_7_win');
-      if (dumpAllWins >= 1) mergedAch.add('dump_all_5');
+      if (dumpAllWins >= 5) mergedAch.add('dump_all_5');
+      if (koraWins >= 1) mergedAch.add('special_move');
       if (wins >= 25) mergedAch.add('wins_25');
       if (gamesPlayed >= 50) mergedAch.add('games_50');
       const achievements = Array.from(mergedAch);
@@ -1004,10 +1132,27 @@ export class SqliteStore implements PersistenceStore {
             elo = ?,
             xp = ?,
             level = ?,
-            trophies = ?
+            trophies = ?,
+            win_streak = ?,
+            best_win_streak = ?,
+            kora_wins = ?
           WHERE user_id = ?`,
         )
-        .run(gamesPlayed, wins, losses, triple7Wins, dumpAllWins, elo, xp, level, trophies, userId);
+        .run(
+          gamesPlayed,
+          wins,
+          losses,
+          triple7Wins,
+          dumpAllWins,
+          elo,
+          xp,
+          level,
+          trophies,
+          winStreak,
+          bestWinStreak,
+          koraWins,
+          userId,
+        );
 
       const nextUser = this.getUserByIdSync(userId)!;
       const nextStats = this.getStatsSync(userId);
@@ -1037,6 +1182,16 @@ export class SqliteStore implements PersistenceStore {
           triple7Wins: isWinner && input.winReason === 'triple_7' ? 1 : 0,
           dumpAllWins: isWinner && input.winReason === 'dump_all' ? 1 : 0,
         });
+
+        const cur = this.getStatsSync(p.userId);
+        const nextStreak = isWinner ? (cur.winStreak ?? 0) + 1 : 0;
+        const bestStreak = Math.max(cur.bestWinStreak ?? 0, nextStreak);
+        const koraInc = input.specialMove?.authorUserId === p.userId ? 1 : 0;
+        this.db
+          .prepare(
+            'UPDATE stats SET win_streak = ?, best_win_streak = ?, kora_wins = kora_wins + ? WHERE user_id = ?',
+          )
+          .run(nextStreak, bestStreak, koraInc, p.userId);
       }
 
       this.applyEloUpdatesSync(validParticipantIds, winnerUserId);
@@ -1047,24 +1202,82 @@ export class SqliteStore implements PersistenceStore {
         input.specialMove ?? null,
       );
 
+      const dailyQuests: DailyQuestAward[] = [];
+      const playedAt = input.endedAt || Date.now();
+
       for (const userId of validParticipantIds) {
         const storedUser = this.getUserByIdSync(userId);
         if (!storedUser) continue;
         const updatedStats = this.getStatsSync(userId);
+        const isWinner = userId === winnerUserId;
+        const didSpecialMove = input.specialMove?.authorUserId === userId;
+
+        const qEval = evaluateDailyQuestsForGame({
+          currentState: updatedStats.dailyQuests ?? buildDefaultDailyQuests(undefined),
+          isWinner,
+          winReason: input.winReason,
+          didSpecialMove,
+          newWinStreak: updatedStats.winStreak ?? 0,
+          nowMs: playedAt,
+        });
+
+        let finalXp = updatedStats.xp + qEval.bonusXp;
+        let finalLevel = levelFromXp(finalXp);
+        let finalTrophies = updatedStats.trophies + qEval.bonusTrophies;
+
+        this.db
+          .prepare(
+            'UPDATE stats SET daily_quests_json = ?, xp = ?, level = ?, trophies = ? WHERE user_id = ?',
+          )
+          .run(JSON.stringify(qEval.nextState), finalXp, finalLevel, finalTrophies, userId);
+
+        const xpAward = xp.find((a) => a.userId === userId);
+        if (xpAward && qEval.bonusXp > 0) {
+          const prevLevel = xpAward.level;
+          xpAward.xpGained += qEval.bonusXp;
+          xpAward.xp = finalXp;
+          xpAward.level = finalLevel;
+          xpAward.leveledUp = finalLevel > xpAward.previousLevel;
+          xpAward.progression = progressForXp(finalXp);
+          if (finalLevel > prevLevel) {
+            for (const c of cosmeticsUnlockedBetween(prevLevel, finalLevel)) {
+              if (!xpAward.unlocked.some((u) => u.kind === c.kind && u.id === c.id)) {
+                xpAward.unlocked.push(c);
+              }
+            }
+          }
+        }
+        const trophyAward = trophies.find((t) => t.userId === userId);
+        if (trophyAward && qEval.bonusTrophies > 0) {
+          trophyAward.trophies = finalTrophies;
+          trophyAward.delta += qEval.bonusTrophies;
+          trophyAward.rank = rankForTrophies(finalTrophies);
+          trophyAward.rankChanged = trophyAward.previousRank.label !== trophyAward.rank.label;
+          trophyAward.promoted = finalTrophies > trophyAward.previousTrophies && trophyAward.rankChanged;
+        }
+
+        dailyQuests.push({
+          userId,
+          dailyQuests: qEval.nextState,
+          firstWinTriggered: qEval.firstWinTriggered,
+          completedQuests: qEval.completedQuests,
+          bonusXp: qEval.bonusXp,
+          bonusTrophies: qEval.bonusTrophies,
+        });
+
         const evalResult = evaluateUnlockedAchievements(
           updatedStats,
           storedUser.achievements ?? [],
           {
-            isWinner: userId === winnerUserId,
+            isWinner,
             winReason: input.winReason,
-            didSpecialMove: input.specialMove?.authorUserId === userId,
+            didSpecialMove,
           },
         );
         if (evalResult.newlyUnlocked.length > 0) {
           this.db
             .prepare('UPDATE users SET achievements_json = ? WHERE user_id = ?')
             .run(JSON.stringify(evalResult.all), userId);
-          const xpAward = xp.find((a) => a.userId === userId);
           if (xpAward) {
             for (const c of evalResult.newlyUnlockedCosmetics) {
               if (!xpAward.unlocked.some((u) => u.kind === c.kind && u.id === c.id)) {
@@ -1075,7 +1288,43 @@ export class SqliteStore implements PersistenceStore {
         }
       }
 
-      return { xp, trophies };
+      if (validParticipantIds.length >= 2) {
+        const matchHistoryId = randomUUID();
+        const historyParticipants: MatchHistoryParticipant[] = validParticipants.map((p) => {
+          const u = this.getUserByIdSync(p.userId);
+          const ta = trophies.find((t) => t.userId === p.userId);
+          return {
+            userId: p.userId,
+            displayName: u?.displayName || 'Invité',
+            won: p.userId === winnerUserId,
+            eliminated: p.eliminated,
+            trophyDelta: ta?.delta ?? 0,
+          };
+        });
+        this.db
+          .prepare(
+            `INSERT INTO match_history (
+              id, room_code, played_at, win_reason, winner_user_id, special_move_kind, participants_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            matchHistoryId,
+            input.roomCode,
+            playedAt,
+            input.winReason,
+            winnerUserId,
+            input.specialMove?.kind ?? null,
+            JSON.stringify(historyParticipants),
+          );
+        const linkStmt = this.db.prepare(
+          'INSERT OR IGNORE INTO match_history_participants (match_id, user_id, played_at) VALUES (?, ?, ?)',
+        );
+        for (const uid of validParticipantIds) {
+          linkStmt.run(matchHistoryId, uid, playedAt);
+        }
+      }
+
+      return { xp, trophies, dailyQuests };
     });
   }
 
@@ -1241,6 +1490,251 @@ export class SqliteStore implements PersistenceStore {
         avatarFrame: isAvatarFrameId(r.avatar_frame) ? r.avatar_frame : DEFAULT_AVATAR_FRAME,
       };
     });
+  }
+
+  async getMatchHistory(userId: string, limit = 20): Promise<MatchHistoryEntry[]> {
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(limit) || 20));
+    const rows = this.db
+      .prepare(
+        `SELECT mh.id, mh.room_code, mh.played_at, mh.win_reason, mh.winner_user_id, mh.special_move_kind, mh.participants_json
+         FROM match_history mh
+         JOIN match_history_participants mhp ON mhp.match_id = mh.id
+         WHERE mhp.user_id = ?
+         ORDER BY mh.played_at DESC
+         LIMIT ?`,
+      )
+      .all(userId, safeLimit) as Array<{
+      id: string;
+      room_code: string;
+      played_at: number;
+      win_reason: string | null;
+      winner_user_id: string | null;
+      special_move_kind: string | null;
+      participants_json: string;
+    }>;
+
+    return rows.map((r) => {
+      let participants: MatchHistoryParticipant[] = [];
+      try {
+        const parsed = JSON.parse(r.participants_json);
+        if (Array.isArray(parsed)) participants = parsed as MatchHistoryParticipant[];
+      } catch {
+        participants = [];
+      }
+      return {
+        id: r.id,
+        roomCode: r.room_code,
+        playedAt: Number(r.played_at),
+        winReason: (r.win_reason as MatchHistoryEntry['winReason']) ?? null,
+        winnerUserId: r.winner_user_id ?? null,
+        specialMoveKind: (r.special_move_kind as MatchHistoryEntry['specialMoveKind']) ?? null,
+        participants,
+      };
+    });
+  }
+
+  private getFriendRelationStatusSync(viewerId: string, targetId: string): FriendRelationStatus {
+    if (!viewerId || viewerId === targetId) return 'none';
+    const [low, high] = viewerId < targetId ? [viewerId, targetId] : [targetId, viewerId];
+    const row = this.db
+      .prepare('SELECT status, requested_by FROM friendships WHERE user_low = ? AND user_high = ? LIMIT 1')
+      .get(low, high) as { status: string; requested_by: string } | undefined;
+    if (!row) return 'none';
+    if (row.status === 'accepted') return 'accepted';
+    return row.requested_by === viewerId ? 'pending_out' : 'pending_in';
+  }
+
+  async getPublicProfile(targetUserId: string, viewerUserId?: string): Promise<PublicProfileView | null> {
+    const user = this.getUserByIdSync(targetUserId);
+    if (!user) return null;
+    const stats = this.getStatsSync(targetUserId);
+    const recentMatches = await this.getMatchHistory(targetUserId, 8);
+    const friendStatus = viewerUserId
+      ? this.getFriendRelationStatusSync(viewerUserId, targetUserId)
+      : 'none';
+
+    return {
+      userId: user.userId,
+      displayName: user.displayName || 'Invité',
+      avatarUrl: user.avatarUrl ?? null,
+      nameStyle: user.nameStyle ?? DEFAULT_NAME_STYLE,
+      playerTitle: user.playerTitle ?? DEFAULT_PLAYER_TITLE,
+      avatarFrame: user.avatarFrame ?? DEFAULT_AVATAR_FRAME,
+      battleBanner: user.battleBanner ?? DEFAULT_BATTLE_BANNER,
+      battleStat: user.battleStat ?? DEFAULT_BATTLE_STAT,
+      achievements: user.achievements ?? [],
+      stats,
+      rank: rankForTrophies(stats.trophies),
+      recentMatches,
+      friendStatus,
+    };
+  }
+
+  async listFriends(userId: string): Promise<FriendsOverview> {
+    const rows = this.db
+      .prepare(
+        `SELECT f.user_low, f.user_high, f.status, f.requested_by, f.created_at,
+                u.user_id, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                COALESCE(s.trophies, 0) AS trophies
+         FROM friendships f
+         JOIN users u ON u.user_id = CASE WHEN f.user_low = ? THEN f.user_high ELSE f.user_low END
+         LEFT JOIN stats s ON s.user_id = u.user_id
+         WHERE f.user_low = ? OR f.user_high = ?
+         ORDER BY f.updated_at DESC
+         LIMIT 100`,
+      )
+      .all(userId, userId, userId) as Array<{
+      status: string;
+      requested_by: string;
+      created_at: number;
+      user_id: string;
+      display_name: string;
+      avatar_url: string | null;
+      name_style: string | null;
+      avatar_frame: string | null;
+      player_title: string | null;
+      trophies: number;
+    }>;
+
+    const friends: FriendEntry[] = [];
+    const incoming: FriendEntry[] = [];
+    const outgoing: FriendEntry[] = [];
+
+    for (const r of rows) {
+      const trophies = Number(r.trophies ?? 0);
+      const entry: FriendEntry = {
+        userId: r.user_id,
+        displayName: r.display_name || 'Invité',
+        avatarUrl: r.avatar_url ?? null,
+        nameStyle: isNameStyleId(r.name_style) ? r.name_style : DEFAULT_NAME_STYLE,
+        avatarFrame: isAvatarFrameId(r.avatar_frame) ? r.avatar_frame : DEFAULT_AVATAR_FRAME,
+        playerTitle: isPlayerTitleId(r.player_title) ? r.player_title : DEFAULT_PLAYER_TITLE,
+        trophies,
+        rank: rankForTrophies(trophies),
+        createdAt: Number(r.created_at),
+      };
+      if (r.status === 'accepted') {
+        friends.push(entry);
+      } else if (r.requested_by === userId) {
+        outgoing.push(entry);
+      } else {
+        incoming.push(entry);
+      }
+    }
+
+    return { friends, incoming, outgoing };
+  }
+
+  async sendFriendRequest(
+    requesterId: string,
+    targetIdentifier: string,
+  ): Promise<{ ok: boolean; error?: string; targetUserId?: string }> {
+    const clean = targetIdentifier.trim();
+    if (!clean) return { ok: false, error: 'Pseudo ou identifiant requis.' };
+
+    let target = this.getUserByIdSync(clean) ?? this.getUserByUsernameSync(clean);
+    if (!target) {
+      const byDisplay = this.db
+        .prepare(`SELECT ${USER_COLS} FROM users WHERE LOWER(display_name) = LOWER(?) ORDER BY last_seen DESC LIMIT 1`)
+        .get(clean) as UserRow | undefined;
+      if (byDisplay) target = mapUser(byDisplay);
+    }
+
+    if (!target) return { ok: false, error: 'Joueur introuvable.' };
+    if (target.userId === requesterId) {
+      return { ok: false, error: 'Vous ne pouvez pas vous ajouter vous-même.' };
+    }
+
+    const [low, high] =
+      requesterId < target.userId ? [requesterId, target.userId] : [target.userId, requesterId];
+    const existing = this.db
+      .prepare('SELECT status, requested_by FROM friendships WHERE user_low = ? AND user_high = ? LIMIT 1')
+      .get(low, high) as { status: string; requested_by: string } | undefined;
+
+    const now = Date.now();
+    if (existing) {
+      if (existing.status === 'accepted') {
+        return { ok: false, error: 'Vous êtes déjà amis.' };
+      }
+      if (existing.requested_by !== requesterId) {
+        this.db
+          .prepare("UPDATE friendships SET status = 'accepted', updated_at = ? WHERE user_low = ? AND user_high = ?")
+          .run(now, low, high);
+        return { ok: true, targetUserId: target.userId };
+      }
+      return { ok: false, error: 'Demande déjà envoyée.' };
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO friendships (user_low, user_high, status, requested_by, created_at, updated_at)
+         VALUES (?, ?, 'pending', ?, ?, ?)`,
+      )
+      .run(low, high, requesterId, now, now);
+
+    return { ok: true, targetUserId: target.userId };
+  }
+
+  async respondFriendRequest(
+    userId: string,
+    otherUserId: string,
+    action: 'accept' | 'decline' | 'remove',
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!otherUserId || otherUserId === userId) {
+      return { ok: false, error: 'Joueur invalide.' };
+    }
+    const [low, high] = userId < otherUserId ? [userId, otherUserId] : [otherUserId, userId];
+    if (action === 'decline' || action === 'remove') {
+      this.db
+        .prepare('DELETE FROM friendships WHERE user_low = ? AND user_high = ?')
+        .run(low, high);
+      return { ok: true };
+    }
+
+    const existing = this.db
+      .prepare('SELECT status, requested_by FROM friendships WHERE user_low = ? AND user_high = ? LIMIT 1')
+      .get(low, high) as { status: string; requested_by: string } | undefined;
+    if (!existing) return { ok: false, error: 'Invitation introuvable.' };
+    if (existing.requested_by === userId) {
+      return { ok: false, error: 'Seul le destinataire peut accepter cette demande.' };
+    }
+
+    this.db
+      .prepare("UPDATE friendships SET status = 'accepted', updated_at = ? WHERE user_low = ? AND user_high = ?")
+      .run(Date.now(), low, high);
+    return { ok: true };
+  }
+
+  async createReport(input: CreateReportInput): Promise<{ ok: boolean; error?: string }> {
+    if (!input.reporterId || !input.targetId || input.reporterId === input.targetId) {
+      return { ok: false, error: 'Signalement invalide.' };
+    }
+    const reason = sanitizeDisplayText(input.reason).slice(0, 120);
+    if (!reason) return { ok: false, error: 'Motif requis.' };
+
+    const cutoff = Date.now() - 12 * 60 * 60 * 1000;
+    const recent = this.db
+      .prepare(
+        'SELECT id FROM reports WHERE reporter_id = ? AND target_id = ? AND created_at > ? LIMIT 1',
+      )
+      .get(input.reporterId, input.targetId, cutoff);
+    if (recent) {
+      return { ok: false, error: 'Vous avez déjà signalé ce joueur récemment.' };
+    }
+
+    this.db
+      .prepare(
+        'INSERT INTO reports (id, reporter_id, target_id, reason, room_code, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        randomUUID(),
+        input.reporterId,
+        input.targetId,
+        reason,
+        input.roomCode ?? null,
+        Date.now(),
+      );
+    return { ok: true };
   }
 
   async createTournament(input: CreateTournamentInput): Promise<StoredTournament> {
@@ -1452,6 +1946,29 @@ export class SqliteStore implements PersistenceStore {
         ORDER BY created_at ASC`,
       )
       .all() as unknown as TournamentRow[];
+
+    const result: StoredTournamentFull[] = [];
+    for (const row of rows) {
+      const tournament = mapTournament(row);
+      result.push({
+        tournament,
+        players: await this.getTournamentPlayers(tournament.id),
+        matches: await this.getMatchesForTournament(tournament.id),
+      });
+    }
+    return result;
+  }
+
+  async loadRecentCompletedTournaments(limit = 15): Promise<StoredTournamentFull[]> {
+    const safeLimit = Math.max(1, Math.min(30, Math.floor(limit) || 15));
+    const rows = this.db
+      .prepare(
+        `SELECT ${TOURNAMENT_COLS} FROM tournaments
+        WHERE status = 'completed'
+        ORDER BY updated_at DESC
+        LIMIT ?`,
+      )
+      .all(safeLimit) as unknown as TournamentRow[];
 
     const result: StoredTournamentFull[] = [];
     for (const row of rows) {

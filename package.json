@@ -14,7 +14,8 @@
     "dev": "npm run build:fast --workspace=la-mappe-client && npm run dev --workspace=la-mappe-server",
     "build": "npm run build --workspace=la-mappe-client && npm run build --workspace=la-mappe-server",
     "start": "npm run start --workspace=la-mappe-server",
-    "lint": "npm run lint --workspace=la-mappe-client && npm run lint --workspace=la-mappe-server"
+    "lint": "npm run lint --workspace=la-mappe-client && npm run lint --workspace=la-mappe-server",
+    "test": "npx --yes tsx --test client/src/utils/*.test.ts server/src/*.test.ts && npx --yes tsx server/src/verify-turn-manager.ts"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",

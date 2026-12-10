@@ -45,7 +45,17 @@ import type {
   WinReason,
   XpAward,
   XpProgress,
+  BotDifficulty,
+  DailyQuestAward,
+  FriendsOverview,
+  LobbyChatBroadcast,
+  LobbyChatPresetId,
+  MatchHistoryEntry,
+  PublicProfileView,
+  RoomInviteEvent,
+  SeasonSummary,
 } from '../types';
+import { ambientMusic } from '../audio/ambient';
 import { sfx } from '../audio/sfx';
 import { haptics } from '../utils/haptics';
 import { usePrefs } from '../prefs/PrefsContext';
@@ -893,6 +903,16 @@ export interface GameState {
   xpAward: XpAward | null;
   /** Emotes actives par siège (`userId -> SeatEmote`). */
   seatEmotes: Record<string, SeatEmote>;
+
+  // ── Social, historique, saison & quêtes ──────────────────────────────────
+  season: SeasonSummary | null;
+  matchHistory: MatchHistoryEntry[];
+  friends: FriendsOverview | null;
+  publicProfile: PublicProfileView | null;
+  publicProfileLoading: boolean;
+  lobbyChatMessages: LobbyChatBroadcast[];
+  roomInvite: RoomInviteEvent | null;
+  dailyQuestBanner: DailyQuestAward | null;
 }
 
 const initialState: GameState = {
@@ -936,6 +956,14 @@ const initialState: GameState = {
   progression: null,
   xpAward: null,
   seatEmotes: {},
+  season: null,
+  matchHistory: [],
+  friends: null,
+  publicProfile: null,
+  publicProfileLoading: false,
+  lobbyChatMessages: [],
+  roomInvite: null,
+  dailyQuestBanner: null,
 };
 
 /** Marque un événement serveur : nom + compteur + payload (audit §5.9). */
@@ -966,6 +994,12 @@ function resetToLobbyState(s: GameState): GameState {
     rankLadder: s.rankLadder,
     cosmetics: s.cosmetics,
     progression: s.progression,
+    season: s.season,
+    matchHistory: s.matchHistory,
+    friends: s.friends,
+    publicProfile: s.publicProfile,
+    roomInvite: s.roomInvite,
+    dailyQuestBanner: s.dailyQuestBanner,
     // Le gain de la dernière partie survit à la sortie de table : c'est
     // justement au retour au menu qu'on l'anime.
     trophyAward: s.trophyAward,
@@ -2000,6 +2034,21 @@ export function useGame() {
 
     socket.on('tournament_match_ready', (payload: TournamentMatchReadyEvent) => {
       currentTournamentIdRef.current = payload.tournamentId;
+      sfx.play('your-turn');
+      try {
+        if (
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted' &&
+          typeof document !== 'undefined' &&
+          document.hidden
+        ) {
+          new Notification('La Mappe — Votre match de tournoi est prêt !', {
+            body: `Table ${payload.roomCode} ouverte.`,
+          });
+        }
+      } catch {
+        /* notifications indisponibles */
+      }
       const wasInGame = appViewRef.current === 'game';
       applyState((s) => ({ ...s, pendingMatch: payload }));
       // Auto-enter unless the user is mid-game (showing a finished overlay); in
@@ -2025,6 +2074,7 @@ export function useGame() {
               roomCode: res.roomCode ?? payload.roomCode,
               pendingMatch: null,
               joinedViaQuickMatch: false,
+              lobbyChatMessages: [],
               appView: nextView,
             };
           });
@@ -2035,6 +2085,66 @@ export function useGame() {
     socket.on('tournament_completed', (payload: TournamentCompletedEvent) => {
       if (currentTournamentIdRef.current !== payload.tournamentId) return;
       applyState((s) => ({ ...s, tournamentChampion: payload }));
+    });
+
+    socket.on('lobby_chat', (payload: LobbyChatBroadcast) => {
+      if (roomCodeRef.current !== payload.roomCode) return;
+      applyState((s) => ({
+        ...s,
+        lobbyChatMessages: [...s.lobbyChatMessages.slice(-29), payload],
+      }));
+    });
+
+    socket.on('kicked_from_room', () => {
+      roomRef.current = null;
+      roomCodeRef.current = null;
+      playerOrderRef.current = [];
+      appViewRef.current = 'home';
+      resetTable();
+      applyState((s) =>
+        withEvent(
+          {
+            ...resetToLobbyState(s),
+            error: 'Vous avez été exclu de la salle par l’hôte.',
+          },
+          'kicked_from_room',
+          null,
+        ),
+      );
+    });
+
+    socket.on('friends_updated', () => {
+      socket.emit('list_friends', {}, (res: { ok?: boolean } & Partial<FriendsOverview>) => {
+        if (!res?.ok) return;
+        applyState((s) => ({
+          ...s,
+          friends: {
+            friends: res.friends ?? [],
+            incoming: res.incoming ?? [],
+            outgoing: res.outgoing ?? [],
+          },
+        }));
+      });
+    });
+
+    socket.on('room_invite', (payload: RoomInviteEvent) => {
+      sfx.play('emote');
+      applyState((s) => withEvent({ ...s, roomInvite: payload }, 'room_invite', payload));
+    });
+
+    socket.on('daily_quests_updated', (payload: DailyQuestAward) => {
+      const hasBonus = payload.firstWinTriggered || payload.completedQuests.length > 0;
+      applyState((s) =>
+        withEvent(
+          {
+            ...s,
+            dailyQuestBanner: hasBonus ? payload : s.dailyQuestBanner,
+            stats: s.stats ? { ...s.stats, dailyQuests: payload.dailyQuests } : s.stats,
+          },
+          'daily_quests_updated',
+          payload,
+        ),
+      );
     });
 
     };
@@ -2135,6 +2245,7 @@ export function useGame() {
         trophyAward: null,
         xpAward: null,
         seatEmotes: {},
+        lobbyChatMessages: roomCode !== s.roomCode ? [] : s.lobbyChatMessages,
       }));
     },
     [applyState, resetTable, setSnapshot],
@@ -2143,6 +2254,7 @@ export function useGame() {
   /** Déverrouille l'AudioContext — à appeler depuis un vrai geste utilisateur. */
   const unlockAudio = useCallback(() => {
     sfx.unlock();
+    ambientMusic.unlock();
   }, []);
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -2150,8 +2262,13 @@ export function useGame() {
   // ═════════════════════════════════════════════════════════════════════════
 
   const createRoom = useCallback(
-    async (playerName: string, visibility: RoomVisibility = 'private') => {
+    async (
+      playerName: string,
+      visibility: RoomVisibility = 'private',
+      seriesTarget: 1 | 2 = 1,
+    ) => {
       sfx.unlock();
+      ambientMusic.unlock();
       applyState((s) => ({ ...s, error: null, gameOver: null }));
       const res = await emit<{
         ok: boolean;
@@ -2159,7 +2276,7 @@ export function useGame() {
         playerId?: string;
         roomCode?: string;
         room?: RoomView;
-      }>('create_room', { playerName, visibility });
+      }>('create_room', { playerName, visibility, seriesTarget });
 
       if (!res.ok || !res.roomCode) {
         applyState((s) => ({ ...s, error: res.error ?? 'Impossible de créer le salon.' }));
@@ -2175,6 +2292,7 @@ export function useGame() {
   const quickMatch = useCallback(
     async (playerName: string) => {
       sfx.unlock();
+      ambientMusic.unlock();
       applyState((s) => ({ ...s, error: null, gameOver: null }));
       const res = await emit<QuickMatchAck>('quick_match', { playerName });
 
@@ -2190,8 +2308,13 @@ export function useGame() {
   );
 
   const playVsBots = useCallback(
-    async (playerName: string, botCount: 1 | 2 | 3) => {
+    async (
+      playerName: string,
+      botCount: 1 | 2 | 3,
+      difficulty: BotDifficulty = 'normal',
+    ) => {
       sfx.unlock();
+      ambientMusic.unlock();
       applyState((s) => ({ ...s, error: null, gameOver: null }));
       const res = await emit<{
         ok: boolean;
@@ -2199,7 +2322,7 @@ export function useGame() {
         playerId?: string;
         roomCode?: string;
         room?: RoomView;
-      }>('play_vs_bots', { playerName, botCount });
+      }>('play_vs_bots', { playerName, botCount, difficulty });
 
       if (!res.ok || !res.roomCode) {
         applyState((s) => ({ ...s, error: res.error ?? 'Impossible de lancer la partie solo.' }));
@@ -2397,12 +2520,17 @@ export function useGame() {
 
   const listLeaderboard = useCallback(
     async (limit = 20) => {
-      const res = await emit<{ ok: boolean; leaderboard?: LeaderboardEntry[] }>(
-        'list_leaderboard',
-        { limit },
-      );
+      const res = await emit<{
+        ok: boolean;
+        leaderboard?: LeaderboardEntry[];
+        season?: SeasonSummary;
+      }>('list_leaderboard', { limit });
       if (res.ok) {
-        applyState((s) => ({ ...s, leaderboard: res.leaderboard ?? [] }));
+        applyState((s) => ({
+          ...s,
+          leaderboard: res.leaderboard ?? [],
+          season: res.season ?? s.season,
+        }));
       }
     },
     [applyState, emit],
@@ -2551,17 +2679,23 @@ export function useGame() {
     [applyState, emit],
   );
 
-  const addBotToRoom = useCallback(async (): Promise<boolean> => {
-    const roomCode = roomCodeRef.current;
-    if (!roomCode) return false;
-    sfx.unlock();
-    const res = await emit<{ ok: boolean; error?: string }>('add_bot_to_room', { roomCode });
-    if (!res.ok) {
-      applyState((s) => ({ ...s, error: res.error ?? 'Impossible d’ajouter un robot.' }));
-      return false;
-    }
-    return true;
-  }, [applyState, emit]);
+  const addBotToRoom = useCallback(
+    async (difficulty?: BotDifficulty): Promise<boolean> => {
+      const roomCode = roomCodeRef.current;
+      if (!roomCode) return false;
+      sfx.unlock();
+      const res = await emit<{ ok: boolean; error?: string }>('add_bot_to_room', {
+        roomCode,
+        difficulty,
+      });
+      if (!res.ok) {
+        applyState((s) => ({ ...s, error: res.error ?? 'Impossible d’ajouter un robot.' }));
+        return false;
+      }
+      return true;
+    },
+    [applyState, emit],
+  );
 
   const sendEmote = useCallback((emote: EmoteId | string) => {
     const socket = socketRef.current;
@@ -2796,6 +2930,12 @@ export function useGame() {
         tournaments: [],
         pendingMatch: null,
         tournamentChampion: null,
+        friends: null,
+        matchHistory: [],
+        publicProfile: null,
+        roomInvite: null,
+        dailyQuestBanner: null,
+        lobbyChatMessages: [],
         appView: 'home',
         error: null,
         statusMessage: 'Déconnecté. Session invitée active.',
@@ -2879,6 +3019,12 @@ export function useGame() {
         tournaments: [],
         pendingMatch: null,
         tournamentChampion: null,
+        friends: null,
+        matchHistory: [],
+        publicProfile: null,
+        roomInvite: null,
+        dailyQuestBanner: null,
+        lobbyChatMessages: [],
         appView: 'home',
         error: null,
         statusMessage: 'Votre compte et vos données ont été supprimés.',
@@ -3329,6 +3475,7 @@ export function useGame() {
         lastTrick: null,
         xpAward: null,
         seatEmotes: {},
+        lobbyChatMessages: [],
         appView: 'waiting',
       }));
     },
@@ -3351,10 +3498,247 @@ export function useGame() {
       lastTrick: null,
       xpAward: null,
       seatEmotes: {},
+      lobbyChatMessages: [],
       appView: 'tournaments',
     }));
     if (tournamentId) void getTournament(tournamentId);
   }, [applyState, getTournament, resetTable]);
+
+  // ── Spectateur, séries Bo3, salon & social ───────────────────────────────
+
+  const spectateRoom = useCallback(
+    async (roomCode: string): Promise<boolean> => {
+      const code = roomCode.trim().toUpperCase();
+      if (!code) return false;
+      const res = await emit<{ ok: boolean; error?: string; roomCode?: string; room?: RoomView }>(
+        'spectate_room',
+        { roomCode: code },
+      );
+      if (!res.ok || !res.room) {
+        applyState((s) => ({ ...s, error: res.error ?? 'Impossible d’observer ce match.' }));
+        return false;
+      }
+      const room = res.room;
+      resetTable();
+      roomRef.current = room;
+      roomCodeRef.current = res.roomCode ?? code;
+      playerOrderRef.current = room.playerOrder;
+      const nextView: ExtendedAppView = room.gamePhase === 'lobby' ? 'waiting' : 'game';
+      appViewRef.current = nextView;
+      setSnapshot(room);
+      applyState((s) => ({
+        ...s,
+        room,
+        roomCode: res.roomCode ?? code,
+        appView: nextView,
+        joinedViaQuickMatch: false,
+        gameOver: null,
+        lastTrick: null,
+        trophyAward: null,
+        xpAward: null,
+        seatEmotes: {},
+        lobbyChatMessages: [],
+        error: null,
+      }));
+      return true;
+    },
+    [applyState, emit, resetTable, setSnapshot],
+  );
+
+  const setSeriesTarget = useCallback(
+    async (seriesTarget: 1 | 2): Promise<boolean> => {
+      const roomCode = roomCodeRef.current;
+      if (!roomCode) return false;
+      const res = await emit<{ ok: boolean; error?: string }>('set_series_target', {
+        roomCode,
+        seriesTarget,
+      });
+      if (!res.ok) {
+        applyState((s) => ({ ...s, error: res.error ?? 'Modification impossible.' }));
+        return false;
+      }
+      return true;
+    },
+    [applyState, emit],
+  );
+
+  const toggleRematchReady = useCallback(async (): Promise<boolean> => {
+    const roomCode = roomCodeRef.current;
+    if (!roomCode) return false;
+    const res = await emit<{ ok: boolean; error?: string }>('toggle_rematch_ready', { roomCode });
+    if (!res.ok) {
+      applyState((s) => ({ ...s, error: res.error ?? 'Action impossible.' }));
+      return false;
+    }
+    return true;
+  }, [applyState, emit]);
+
+  const sendLobbyChat = useCallback(
+    async (presetId: LobbyChatPresetId): Promise<boolean> => {
+      const roomCode = roomCodeRef.current;
+      if (!roomCode) return false;
+      const res = await emit<{ ok: boolean; error?: string }>('send_lobby_chat', {
+        roomCode,
+        presetId,
+      });
+      if (!res.ok) {
+        applyState((s) => ({ ...s, error: res.error ?? 'Envoi impossible.' }));
+        return false;
+      }
+      return true;
+    },
+    [applyState, emit],
+  );
+
+  const kickPlayer = useCallback(
+    async (targetUserId: string): Promise<boolean> => {
+      const roomCode = roomCodeRef.current;
+      if (!roomCode) return false;
+      const res = await emit<{ ok: boolean; error?: string }>('kick_player', {
+        roomCode,
+        targetUserId,
+      });
+      if (!res.ok) {
+        applyState((s) => ({ ...s, error: res.error ?? 'Exclusion impossible.' }));
+        return false;
+      }
+      return true;
+    },
+    [applyState, emit],
+  );
+
+  const loadMatchHistory = useCallback(
+    async (limit = 20): Promise<void> => {
+      const res = await emit<{ ok: boolean; matches?: MatchHistoryEntry[] }>(
+        'get_match_history',
+        { limit },
+      );
+      if (res.ok) {
+        applyState((s) => ({ ...s, matchHistory: res.matches ?? [] }));
+      }
+    },
+    [applyState, emit],
+  );
+
+  const openPublicProfile = useCallback(
+    async (targetUserId: string): Promise<void> => {
+      applyState((s) => ({ ...s, publicProfileLoading: true, error: null }));
+      const res = await emit<{ ok: boolean; error?: string; profile?: PublicProfileView }>(
+        'get_public_profile',
+        { targetUserId },
+      );
+      if (!res.ok || !res.profile) {
+        applyState((s) => ({
+          ...s,
+          publicProfileLoading: false,
+          error: res.error ?? 'Profil indisponible.',
+        }));
+        return;
+      }
+      applyState((s) => ({
+        ...s,
+        publicProfile: res.profile ?? null,
+        publicProfileLoading: false,
+      }));
+    },
+    [applyState, emit],
+  );
+
+  const closePublicProfile = useCallback(() => {
+    applyState((s) => ({ ...s, publicProfile: null, publicProfileLoading: false }));
+  }, [applyState]);
+
+  const listFriends = useCallback(async (): Promise<void> => {
+    const res = await emit<{ ok: boolean } & Partial<FriendsOverview>>('list_friends', {});
+    if (res.ok) {
+      applyState((s) => ({
+        ...s,
+        friends: {
+          friends: res.friends ?? [],
+          incoming: res.incoming ?? [],
+          outgoing: res.outgoing ?? [],
+        },
+      }));
+    }
+  }, [applyState, emit]);
+
+  const sendFriendRequest = useCallback(
+    async (target: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await emit<{ ok: boolean; error?: string }>('send_friend_request', { target });
+      if (res.ok) {
+        void listFriends();
+        const curProfile = stateRef.current.publicProfile;
+        if (curProfile && (curProfile.userId === target || curProfile.displayName === target)) {
+          void openPublicProfile(curProfile.userId);
+        }
+      }
+      return res;
+    },
+    [emit, listFriends, openPublicProfile],
+  );
+
+  const respondFriendRequest = useCallback(
+    async (
+      targetUserId: string,
+      action: 'accept' | 'decline' | 'remove',
+    ): Promise<boolean> => {
+      const res = await emit<{ ok: boolean; error?: string }>('respond_friend_request', {
+        targetUserId,
+        action,
+      });
+      if (!res.ok) {
+        applyState((s) => ({ ...s, error: res.error ?? 'Action impossible.' }));
+        return false;
+      }
+      void listFriends();
+      if (stateRef.current.publicProfile?.userId === targetUserId) {
+        void openPublicProfile(targetUserId);
+      }
+      return true;
+    },
+    [applyState, emit, listFriends, openPublicProfile],
+  );
+
+  const inviteFriendToRoom = useCallback(
+    async (targetUserId: string, explicitRoomCode?: string): Promise<{ ok: boolean; error?: string }> => {
+      const roomCode = explicitRoomCode ?? roomCodeRef.current ?? '';
+      if (!roomCode) return { ok: false, error: 'Aucune salle active.' };
+      return emit<{ ok: boolean; error?: string }>('invite_friend_to_room', {
+        targetUserId,
+        roomCode,
+      });
+    },
+    [emit],
+  );
+
+  const acceptRoomInvite = useCallback(
+    async (playerName: string): Promise<boolean> => {
+      const invite = stateRef.current.roomInvite;
+      if (!invite) return false;
+      applyState((s) => ({ ...s, roomInvite: null }));
+      return joinRoom(invite.roomCode, playerName);
+    },
+    [applyState, joinRoom],
+  );
+
+  const dismissRoomInvite = useCallback(() => {
+    applyState((s) => ({ ...s, roomInvite: null }));
+  }, [applyState]);
+
+  const dismissDailyQuestBanner = useCallback(() => {
+    applyState((s) => ({ ...s, dailyQuestBanner: null }));
+  }, [applyState]);
+
+  const reportPlayer = useCallback(
+    async (targetUserId: string, reason: string): Promise<{ ok: boolean; error?: string }> => {
+      return emit<{ ok: boolean; error?: string }>('report_player', {
+        targetUserId,
+        reason,
+        roomCode: roomCodeRef.current ?? undefined,
+      });
+    },
+    [emit],
+  );
 
   /** Saute la chorégraphie en cours et affiche immédiatement l'état serveur. */
   const flushAnimations = useCallback(() => {
@@ -3369,7 +3753,7 @@ export function useGame() {
     const room = state.room;
     const me = state.playerId;
     const turn = room?.turn ?? null;
-    if (!room || !turn || !me) return false;
+    if (!room || !turn || !me || room.isSpectator) return false;
     if (room.gamePhase !== 'playing') return false;
     if (room.players[me]?.eliminated) return false;
     if (turn.phase === 'waiting_leader') return turn.leaderId === me;
@@ -3526,5 +3910,22 @@ export function useGame() {
     joinRandomRoom,
     openTableBrowser,
     closeTableBrowser,
+    // ── Spectateur, séries, salon & social ──────────────────────────────────
+    spectateRoom,
+    setSeriesTarget,
+    toggleRematchReady,
+    sendLobbyChat,
+    kickPlayer,
+    loadMatchHistory,
+    openPublicProfile,
+    closePublicProfile,
+    listFriends,
+    sendFriendRequest,
+    respondFriendRequest,
+    inviteFriendToRoom,
+    acceptRoomInvite,
+    dismissRoomInvite,
+    dismissDailyQuestBanner,
+    reportPlayer,
   };
 }

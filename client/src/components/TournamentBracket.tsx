@@ -12,6 +12,7 @@ interface TournamentBracketProps {
   pendingMatch: TournamentMatchReadyEvent | null;
   error: string | null;
   onJoinMatch: (roomCode: string) => void;
+  onSpectateMatch?: (roomCode: string) => void;
   onRestartMatch: (tournamentId: string, matchId: string) => void;
   onCancel: (tournamentId: string) => Promise<boolean>;
   onBack: () => void;
@@ -30,6 +31,7 @@ export function TournamentBracket({
   pendingMatch,
   error,
   onJoinMatch,
+  onSpectateMatch,
   onRestartMatch,
   onCancel,
   onBack,
@@ -39,6 +41,9 @@ export function TournamentBracket({
   const isCreator = tournament.createdBy === playerId;
   const completed = tournament.status === 'completed';
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [notifPerm, setNotifPerm] = useState<string>(() =>
+    typeof Notification !== 'undefined' ? Notification.permission : 'denied',
+  );
 
   const nameOf = useMemo(() => {
     const map = new Map(players.map((p) => [p.userId, p.displayName]));
@@ -117,6 +122,15 @@ export function TournamentBracket({
             Rejoindre ma table
           </button>
         )}
+        {m.status === 'active' && m.roomCode && !mine && onSpectateMatch && (
+          <button
+            type="button"
+            onClick={() => onSpectateMatch(m.roomCode!)}
+            className="btn-secondary mt-2.5 w-full min-h-[38px] rounded-xl text-xs text-[#00D4FF]"
+          >
+            Observer ce match
+          </button>
+        )}
         {needsRestart && (
           <div className="mt-2.5">
             <p className="text-xs text-amber-200 mb-1.5">Match interrompu.</p>
@@ -152,7 +166,21 @@ export function TournamentBracket({
           <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 text-center truncate px-2 min-w-0">
             {tournament.name}
           </h1>
-          <span className="w-20 hidden sm:block" aria-hidden />
+          {!completed && notifPerm === 'default' ? (
+            <button
+              type="button"
+              onClick={async () => {
+                if (typeof Notification === 'undefined') return;
+                const p = await Notification.requestPermission();
+                setNotifPerm(p);
+              }}
+              className="btn-secondary min-h-[38px] px-3 rounded-xl text-xs shrink-0"
+            >
+              Alertes
+            </button>
+          ) : (
+            <span className="w-20 hidden sm:block" aria-hidden />
+          )}
         </header>
 
         {!completed &&

@@ -38,12 +38,19 @@ export function Tournaments({
   onClearError,
 }: TournamentsProps) {
   const [showCreate, setShowCreate] = useState(false);
+  const [listTab, setListTab] = useState<'active' | 'completed'>('active');
   const [pseudoDraft, setPseudoDraft] = useState(displayName);
   const [name, setName] = useState('');
   const [format, setFormat] = useState<TournamentFormat>('single_elim');
   const [maxPlayers, setMaxPlayers] = useState(8);
   const [playersPerMatch, setPlayersPerMatch] = useState(4);
   const [busy, setBusy] = useState(false);
+
+  const activeTournaments = tournaments.filter(
+    (t) => t.status === 'registration' || t.status === 'in_progress',
+  );
+  const completedTournaments = tournaments.filter((t) => t.status === 'completed');
+  const shownTournaments = listTab === 'active' ? activeTournaments : completedTournaments;
 
   useEffect(() => {
     if (displayName) setPseudoDraft(displayName);
@@ -262,22 +269,39 @@ export function Tournaments({
 
           {/* Colonne droite : Liste */}
           <section className="studio-card p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-display font-bold text-slate-50">
-                Tournois ouverts
-              </h2>
-              <span className="text-xs font-mono text-[#8D98A8]">{tournaments.length}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="grid grid-cols-2 gap-1 seg-track flex-1">
+                <button
+                  type="button"
+                  data-active={listTab === 'active'}
+                  onClick={() => setListTab('active')}
+                  className="seg-btn py-1.5 px-3 text-xs font-semibold"
+                >
+                  Ouverts & en cours ({activeTournaments.length})
+                </button>
+                <button
+                  type="button"
+                  data-active={listTab === 'completed'}
+                  onClick={() => setListTab('completed')}
+                  className="seg-btn py-1.5 px-3 text-xs font-semibold"
+                >
+                  Terminés ({completedTournaments.length})
+                </button>
+              </div>
             </div>
 
-            {tournaments.length === 0 ? (
+            {shownTournaments.length === 0 ? (
               <p className="text-sm text-[#8D98A8] py-10 text-center">
-                Aucun tournoi actif pour le moment.
+                {listTab === 'active'
+                  ? 'Aucun tournoi actif pour le moment.'
+                  : 'Aucun tournoi terminé récemment.'}
               </p>
             ) : (
               <ul className="grid gap-2.5">
-                {tournaments.map((t) => {
+                {shownTournaments.map((t) => {
                   const full = t.playerCount >= t.maxPlayers;
                   const open = t.status === 'registration';
+                  const finished = t.status === 'completed';
                   return (
                     <li
                       key={t.id}
@@ -288,7 +312,13 @@ export function Tournaments({
                         <p className="text-xs text-[#8D98A8] mt-0.5">
                           {FORMAT_LABELS[t.format]} · {t.playerCount}/{t.maxPlayers} joueurs ·{' '}
                           {t.playersPerMatch}/table
-                          {!open && ' · en cours'}
+                          {!open && !finished && ' · en cours'}
+                          {finished && t.championName && (
+                            <span className="text-amber-300 font-semibold">
+                              {' '}
+                              · Champion : {t.championName}
+                            </span>
+                          )}
                         </p>
                       </div>
                       <button

@@ -1,4 +1,3 @@
-// [MODIF] Fenêtre modale d'informations légales (Mentions légales, Confidentialité, CGU, Cookies/stockage) — À FAIRE VALIDER.
 import { useEffect } from 'react';
 
 export type LegalTab = 'mentions' | 'privacy' | 'cgu' | 'cookies';
@@ -16,6 +15,10 @@ const TABS: Array<{ id: LegalTab; label: string }> = [
   { id: 'cgu', label: 'CGU' },
   { id: 'cookies', label: 'Cookies & stockage' },
 ];
+
+const CONTACT_EMAIL = import.meta.env.VITE_LEGAL_EMAIL?.trim() || 'nzuenzuekjjosueexo@gmail.com';
+const PUBLISHER_NAME = import.meta.env.VITE_LEGAL_PUBLISHER?.trim() || 'Équipe La Mappe (projet communautaire indépendant)';
+const DB_PROVIDER = import.meta.env.VITE_LEGAL_DB_HOST?.trim() || 'PostgreSQL managé (Europe / Render-Supabase-Neon) et SQLite local';
 
 export function LegalModal({
   open,
@@ -54,8 +57,8 @@ export function LegalModal({
             <h2 id="legal-modal-title" className="text-base sm:text-lg font-display font-bold text-slate-50 truncate">
               Informations légales — La Mappe
             </h2>
-            <p className="text-[0.7rem] text-amber-300/90 mt-0.5">
-              Modèle à faire valider avant ouverture commerciale au public
+            <p className="text-[0.7rem] text-[#8D98A8] mt-0.5">
+              Service gratuit sans mise d’argent ni publicité
             </p>
           </div>
           <button
@@ -95,28 +98,26 @@ export function LegalModal({
           {initialTab === 'mentions' && (
             <section className="space-y-3">
               <h3 className="text-sm font-display font-bold text-slate-50">
-                Mentions légales (à faire valider)
+                Mentions légales
               </h3>
               <p>
-                <strong>Éditeur du site :</strong> [NOM ET PRÉNOM OU RAISON SOCIALE], résidant à
-                [ADRESSE POSTALE COMPLÈTE]. Contact :{' '}
-                <span className="font-mono text-slate-200">[EMAIL DE CONTACT]</span>.
-              </p>
-              <p>
-                <strong>Directeur de publication :</strong> [NOM DU RESPONSABLE].
+                <strong>Éditeur du service :</strong> {PUBLISHER_NAME}. Contact :{' '}
+                <a href={`mailto:${CONTACT_EMAIL}`} className="font-mono text-[#00D4FF] hover:underline">
+                  {CONTACT_EMAIL}
+                </a>
+                .
               </p>
               <p>
                 <strong>Hébergement applicatif :</strong> Render Services Inc. (525 Brannan Street,
                 San Francisco, CA 94107, États-Unis — render.com).
               </p>
               <p>
-                <strong>Hébergement de la base de données :</strong> [NOM DU FOURNISSEUR POSTGRESQL
-                EX. SUPABASE / NEON ET RÉGION CHOISIE EX. EU-WEST].
+                <strong>Stockage des données :</strong> {DB_PROVIDER}.
               </p>
               <p>
                 <strong>Propriété intellectuelle :</strong> Les règles visuelles, interfaces, cartes
-                SVG et textes de La Mappe sont protégés. Toute reproduction ou extraction automatisée
-                sans autorisation est interdite.
+                illustrées et textes de La Mappe sont réservés à l’utilisation personnelle dans le
+                cadre du service. Toute extraction automatisée sans autorisation est interdite.
               </p>
             </section>
           )}
@@ -124,22 +125,24 @@ export function LegalModal({
           {initialTab === 'privacy' && (
             <section className="space-y-3">
               <h3 className="text-sm font-display font-bold text-slate-50">
-                Politique de confidentialité &amp; RGPD (à faire valider)
+                Politique de confidentialité &amp; RGPD
               </h3>
               <p>
-                La Mappe applique le principe de minimisation des données : aucune adresse e-mail,
-                aucun numéro de téléphone ni donnée bancaire n’est collecté pour jouer.
+                La Mappe applique le principe de minimisation des données : vous pouvez jouer dès
+                l’ouverture en invité, ou associer un compte e-mail / Google pour sauvegarder votre
+                progression sur plusieurs appareils.
               </p>
               <ul className="list-disc pl-5 space-y-1.5">
                 <li>
                   <strong>Données enregistrées :</strong> identifiant technique aléatoire (UUID),
-                  jeton d’appareil, pseudo affiché, identifiant de récupération optionnel et mot de
-                  passe chiffré (hachage bcrypt), statistiques de jeu (parties, victoires, trophées,
-                  XP, ELO) et cosmétiques équipés.
+                  jeton de session, pseudo affiché, photo de profil optionnelle, statistiques de jeu
+                  (parties, victoires, séries, quêtes du jour, trophées, XP, ELO), historique des
+                  matchs, liste d’amis et cosmétiques équipés.
                 </li>
                 <li>
                   <strong>Finalité :</strong> permettre la reconnexion à une partie en cours, le
-                  classement, les tournois et la sauvegarde de votre progression.
+                  classement, les tournois, les invitations entre amis et la sauvegarde de votre
+                  progression.
                 </li>
                 <li>
                   <strong>Durée de conservation :</strong> tant que votre compte reste actif, ou
@@ -149,12 +152,15 @@ export function LegalModal({
                   <strong>Vos droits (accès, rectification, effacement) :</strong> vous pouvez
                   supprimer intégralement votre compte et vos données à tout moment depuis{' '}
                   <strong>Mon profil → Supprimer mon compte et mes données</strong>, ou en écrivant à{' '}
-                  <span className="font-mono text-slate-200">[EMAIL DE CONTACT]</span>.
+                  <a href={`mailto:${CONTACT_EMAIL}`} className="font-mono text-[#00D4FF] hover:underline">
+                    {CONTACT_EMAIL}
+                  </a>
+                  .
                 </li>
                 <li>
-                  <strong>Sous-traitants &amp; transferts :</strong> l’application ne charge aucune
-                  police ou régie publicitaire tierce. Les données transitent uniquement vers
-                  l’hébergeur applicatif (Render) et la base de données PostgreSQL configurée.
+                  <strong>Sous-traitants &amp; transferts :</strong> l’application n’intègre aucune
+                  régie publicitaire. Les données transitent uniquement vers l’hébergeur applicatif
+                  et les services d’authentification/stockage configurés.
                 </li>
               </ul>
             </section>
@@ -163,7 +169,7 @@ export function LegalModal({
           {initialTab === 'cgu' && (
             <section className="space-y-3">
               <h3 className="text-sm font-display font-bold text-slate-50">
-                Conditions générales d’utilisation (à faire valider)
+                Conditions générales d’utilisation
               </h3>
               <ul className="list-disc pl-5 space-y-1.5">
                 <li>
@@ -171,9 +177,9 @@ export function LegalModal({
                   d’argent réel ni achat intégré.
                 </li>
                 <li>
-                  <strong>Règles de comportement :</strong> choisissez un pseudo respectueux. Tout
-                  pseudo injurieux, usurpation d’identité, triche, automatisation ou aspiration de
-                  données entraîne la suppression du compte ou le blocage d’accès.
+                  <strong>Règles de comportement :</strong> choisissez un pseudo et une photo
+                  respectueux. Tout contenu injurieux, usurpation d’identité, triche, automatisation
+                  ou signalement avéré entraîne la suspension ou la suppression du compte.
                 </li>
                 <li>
                   <strong>Arbitrage serveur :</strong> le serveur fait seul foi sur la distribution
@@ -190,31 +196,31 @@ export function LegalModal({
           {initialTab === 'cookies' && (
             <section className="space-y-3">
               <h3 className="text-sm font-display font-bold text-slate-50">
-                Politique cookies &amp; stockage local (à faire valider)
+                Cookies &amp; stockage local
               </h3>
               <p>
-                <strong>Zéro traceur publicitaire ou analytique :</strong> La Mappe ne dépose aucun
-                cookie de suivi, aucune mesure d’audience tierce et n’affiche aucune publicité.
+                <strong>Zéro traceur publicitaire :</strong> La Mappe ne dépose aucun cookie
+                publicitaire et n’affiche aucune annonce.
               </p>
               <p>
-                <strong>Stockage technique strictement nécessaire (localStorage) :</strong>
+                <strong>Stockage technique strictement nécessaire :</strong>
               </p>
               <ul className="list-disc pl-5 space-y-1">
                 <li>
-                  <code className="font-mono text-slate-100">lamappe_device_token</code> &amp;{' '}
+                  <code className="font-mono text-slate-100">lamappe_session</code> (cookie
+                  HttpOnly sécurisé), <code className="font-mono text-slate-100">lamappe_device_token</code> &amp;{' '}
                   <code className="font-mono text-slate-100">lamappe_user_id</code> : conservent
-                  votre session invitée ou connectée entre deux rechargements.
+                  votre session entre deux rechargements.
                 </li>
                 <li>
-                  <code className="font-mono text-slate-100">lamappe.prefs.v1</code> : mémorise vos
-                  réglages (vitesse, volume sonore, intensité des effets, vibrations).
+                  <code className="font-mono text-slate-100">lamappe_prefs_v1</code> : mémorise vos
+                  réglages (vitesse, musique, volume sonore, mode daltonien, vibrations).
                 </li>
               </ul>
               <p>
-                Conformément aux recommandations CNIL, ces stockages strictement nécessaires au
-                fonctionnement du jeu demandé par l’utilisateur ne requièrent pas de bandeau de
-                consentement publicitaire. Vous pouvez les effacer via les réglages de votre
-                navigateur ou le bouton de suppression de compte.
+                Ces traceurs strictement nécessaires au fonctionnement du jeu ne requièrent pas de
+                bandeau publicitaire. Vous pouvez les effacer via les réglages de votre navigateur ou
+                le bouton de suppression de compte.
               </p>
             </section>
           )}

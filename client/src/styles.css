@@ -575,6 +575,12 @@
   .card[data-suit='spade'] .card__face--front {
     --pip-color: var(--pip-black);
   }
+  html[data-colorblind='true'] .card[data-suit='diamond'] .card__face--front {
+    --pip-color: #0369a1;
+  }
+  html[data-colorblind='true'] .card[data-suit='club'] .card__face--front {
+    --pip-color: #15803d;
+  }
 
   /* — Halos d'état, posés sur le slot (hors backface) — */
   .card[data-playable='true']::after,

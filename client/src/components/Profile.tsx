@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import type {
   AccountStatus,
   CosmeticCatalogueAck,
+  MatchHistoryEntry,
   RankInfo,
   RankTierSummary,
   UserStats,
@@ -19,6 +20,8 @@ import { usePrefs } from '../prefs/PrefsContext';
 import { centerOf, fx } from '../fx/engine';
 import { SkinGallery } from './SkinGallery';
 import { AuthForm } from './AuthForm';
+import { DailyQuestsCard } from './DailyQuestsCard';
+import { MatchHistoryList } from './MatchHistoryList';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import {
   IconArrowLeft,
@@ -62,6 +65,8 @@ interface ProfileProps {
   onLogoutAccount: () => Promise<boolean>;
   // [MODIF] Action de suppression définitive du compte (RGPD).
   onDeleteAccount: () => Promise<boolean>;
+  matchHistory?: MatchHistoryEntry[];
+  onLoadMatchHistory?: () => Promise<void>;
 }
 
 const THEME_SWATCH: Record<string, string> = {
@@ -132,6 +137,8 @@ export function Profile({
   onFirebaseAuth,
   onLogoutAccount,
   onDeleteAccount,
+  matchHistory = [],
+  onLoadMatchHistory,
 }: ProfileProps) {
   const { fxMult } = usePrefs();
   const [panel, setPanel] = useState<Panel>('none');
@@ -171,6 +178,10 @@ export function Profile({
   useEffect(() => {
     if (connected && !cosmetics) void onLoadCosmetics();
   }, [connected, cosmetics, onLoadCosmetics]);
+
+  useEffect(() => {
+    if (connected && onLoadMatchHistory) void onLoadMatchHistory();
+  }, [connected, onLoadMatchHistory]);
 
   useEffect(() => {
     if (!confirmDeleteOpen) return;
@@ -504,6 +515,18 @@ export function Profile({
                 <StatCard label="Tout déposer" value={stats?.dumpAllWins ?? 0} tone="text-[#00D4FF]" />
                 <StatCard label="Réussite" value={`${ratio}%`} />
               </div>
+            </section>
+
+            <DailyQuestsCard stats={stats} />
+
+            <section className="studio-card p-5">
+              <h2 className="text-sm font-display font-bold text-slate-50 mb-3">
+                Historique récent
+              </h2>
+              <MatchHistoryList
+                matches={matchHistory}
+                viewerUserId={account?.userId ?? ''}
+              />
             </section>
 
             {/* Gestion du compte */}

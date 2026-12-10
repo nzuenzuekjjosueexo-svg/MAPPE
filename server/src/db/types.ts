@@ -12,6 +12,8 @@ import type {
   BattleBannerId,
   BattleStatId,
   CardBackId,
+  DailyQuestItem,
+  DailyQuestState,
   NameStyleId,
   PlayerTitleId,
   SkinId,
@@ -78,6 +80,14 @@ export interface StoredStats {
   level: number;
   /** Trophées affichés. Plancher à 0. */
   trophies: number;
+  /** Série de victoires actuelle. */
+  winStreak?: number;
+  /** Meilleure série de victoires historique. */
+  bestWinStreak?: number;
+  /** Nombre de coups spéciaux réussis (Kora / Rafale / Carnage). */
+  koraWins?: number;
+  /** Progression des quêtes du jour (UTC). */
+  dailyQuests?: DailyQuestState;
 }
 
 /** Variation de trophées sur UNE partie (événement `trophies_awarded`). */
@@ -144,10 +154,81 @@ export interface GameResultInput {
   specialMove: SpecialMoveSummary | null;
 }
 
+export interface DailyQuestAward {
+  userId: string;
+  dailyQuests: DailyQuestState;
+  firstWinTriggered: boolean;
+  completedQuests: DailyQuestItem[];
+  bonusXp: number;
+  bonusTrophies: number;
+}
+
 /** Récompenses renvoyées par `recordGameResult`. */
 export interface GameRewards {
   xp: XpAward[];
   trophies: TrophyAward[];
+  dailyQuests?: DailyQuestAward[];
+}
+
+export interface MatchHistoryParticipant {
+  userId: string;
+  displayName: string;
+  won: boolean;
+  eliminated: boolean;
+  trophyDelta: number;
+}
+
+export interface MatchHistoryEntry {
+  id: string;
+  roomCode: string;
+  playedAt: number;
+  winReason: WinReason | null;
+  winnerUserId: string | null;
+  specialMoveKind: SpecialMoveSummary['kind'] | null;
+  participants: MatchHistoryParticipant[];
+}
+
+export type FriendRelationStatus = 'none' | 'pending_out' | 'pending_in' | 'accepted';
+
+export interface FriendEntry {
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  nameStyle: NameStyleId;
+  avatarFrame: AvatarFrameId;
+  playerTitle: PlayerTitleId;
+  trophies: number;
+  rank: RankInfo;
+  createdAt: number;
+}
+
+export interface FriendsOverview {
+  friends: FriendEntry[];
+  incoming: FriendEntry[];
+  outgoing: FriendEntry[];
+}
+
+export interface PublicProfileView {
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  nameStyle: NameStyleId;
+  playerTitle: PlayerTitleId;
+  avatarFrame: AvatarFrameId;
+  battleBanner: BattleBannerId;
+  battleStat: BattleStatId;
+  achievements: AchievementId[];
+  stats: StoredStats;
+  rank: RankInfo;
+  recentMatches: MatchHistoryEntry[];
+  friendStatus: FriendRelationStatus;
+}
+
+export interface CreateReportInput {
+  reporterId: string;
+  targetId: string;
+  reason: string;
+  roomCode?: string | null;
 }
 
 // ── Tournois ──────────────────────────────────────────────────────────────────
@@ -223,6 +304,9 @@ export interface ProfileRestoreInput {
   elo?: number;
   xp?: number;
   trophies?: number;
+  winStreak?: number;
+  bestWinStreak?: number;
+  koraWins?: number;
   cardBack?: string;
   preferredTableTheme?: string | null;
   skin?: string;
@@ -279,6 +363,20 @@ export interface PersistenceStore {
 
   incrementStats(userId: string, delta: Partial<Omit<StoredStats, 'userId'>>): Promise<void>;
   getLeaderboard(limit: number): Promise<LeaderboardEntry[]>;
+  getMatchHistory(userId: string, limit?: number): Promise<MatchHistoryEntry[]>;
+  getPublicProfile(targetUserId: string, viewerUserId?: string): Promise<PublicProfileView | null>;
+
+  listFriends(userId: string): Promise<FriendsOverview>;
+  sendFriendRequest(
+    requesterId: string,
+    targetIdentifier: string,
+  ): Promise<{ ok: boolean; error?: string; targetUserId?: string }>;
+  respondFriendRequest(
+    userId: string,
+    otherUserId: string,
+    action: 'accept' | 'decline' | 'remove',
+  ): Promise<{ ok: boolean; error?: string }>;
+  createReport(input: CreateReportInput): Promise<{ ok: boolean; error?: string }>;
 
   createTournament(input: CreateTournamentInput): Promise<StoredTournament>;
   getTournament(tournamentId: string): Promise<StoredTournament | null>;
@@ -301,6 +399,7 @@ export interface PersistenceStore {
     update: { points?: number; eliminated?: boolean },
   ): Promise<void>;
   loadActiveTournaments(): Promise<StoredTournamentFull[]>;
+  loadRecentCompletedTournaments?(limit?: number): Promise<StoredTournamentFull[]>;
 
   close(): Promise<void>;
 }

@@ -7,7 +7,7 @@ import type {
   RoomVisibility,
   TableTheme,
 } from '../types/game.js';
-import { TABLE_THEMES } from '../types/game.js';
+import { DEFAULT_BOT_DIFFICULTY, TABLE_THEMES } from '../types/game.js';
 import { createDeck, shuffleDeck } from './cards.js';
 
 export const MIN_PLAYERS = 2;
@@ -107,6 +107,11 @@ export function removePlayerFromRoom(room: RoomState, userId: string): boolean {
 
   delete room.players[userId];
   room.playerOrder = room.playerOrder.filter((id) => id !== userId);
+  room.rematchReadyIds = room.rematchReadyIds.filter((id) => id !== userId);
+  delete room.kickVotes[userId];
+  for (const targetId of Object.keys(room.kickVotes)) {
+    room.kickVotes[targetId] = room.kickVotes[targetId].filter((id) => id !== userId);
+  }
   if (room.hostId === userId) {
     room.hostId = room.playerOrder[0] ?? '';
   }
@@ -137,6 +142,13 @@ export function createEmptyRoom(
     totalTurns: HAND_SIZE,
     unbeatenThrees: {},
     specialMove: null,
+    botDifficulty: DEFAULT_BOT_DIFFICULTY,
+    spectators: {},
+    rematchReadyIds: [],
+    seriesTarget: 1,
+    seriesScores: {},
+    playedCardsHistory: [],
+    kickVotes: {},
   };
 }
 
@@ -156,6 +168,8 @@ export function addPlayerToRoom(
     return { ok: false, error: 'Joueur déjà présent dans la salle.', code: 'already_joined' };
   }
 
+  delete room.spectators[userId];
+
   room.players[userId] = {
     userId,
     socketId,
@@ -170,6 +184,33 @@ export function addPlayerToRoom(
     room.hostId = userId;
   }
   return { ok: true };
+}
+
+export function addSpectatorToRoom(
+  room: RoomState,
+  userId: string,
+  name: string,
+  socketId: string | null,
+): { ok: boolean; error?: string } {
+  if (room.players[userId] && !room.players[userId].left) {
+    return { ok: false, error: 'Vous êtes déjà joueur à cette table.' };
+  }
+  if (Object.keys(room.spectators).length >= 20 && !room.spectators[userId]) {
+    return { ok: false, error: 'Limite de spectateurs atteinte pour cette table.' };
+  }
+  room.spectators[userId] = {
+    userId,
+    name,
+    socketId,
+    joinedAt: room.spectators[userId]?.joinedAt ?? Date.now(),
+  };
+  return { ok: true };
+}
+
+export function removeSpectatorFromRoom(room: RoomState, userId: string): boolean {
+  if (!room.spectators[userId]) return false;
+  delete room.spectators[userId];
+  return true;
 }
 
 export function dealHands(room: RoomState): { ok: boolean; error?: string } {
@@ -218,6 +259,9 @@ export function dealHands(room: RoomState): { ok: boolean; error?: string } {
   room.totalTurns = HAND_SIZE;
   room.unbeatenThrees = {};
   room.specialMove = null;
+  room.rematchReadyIds = [];
+  room.playedCardsHistory = [];
+  room.kickVotes = {};
 
   return { ok: true };
 }

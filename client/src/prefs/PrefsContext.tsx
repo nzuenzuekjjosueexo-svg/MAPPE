@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { ambientMusic } from '../audio/ambient';
 import { sfx } from '../audio/sfx';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { haptics } from '../utils/haptics';
@@ -65,7 +66,8 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     root.setAttribute('data-pace', prefs.pace);
     root.setAttribute('data-reduced-motion', reducedMotion ? 'true' : 'false');
     root.setAttribute('data-intensity', reducedMotion ? 'sober' : prefs.intensity);
-  }, [prefs.pace, prefs.intensity, reducedMotion]);
+    root.setAttribute('data-colorblind', prefs.fourColorSuits ? 'true' : 'false');
+  }, [prefs.pace, prefs.intensity, prefs.fourColorSuits, reducedMotion]);
 
   // Synchronisation vers les moteurs non-React.
   useEffect(() => {
@@ -75,6 +77,14 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     sfx.setVolume(prefs.volume);
   }, [prefs.volume]);
+
+  useEffect(() => {
+    ambientMusic.setEnabled(prefs.music);
+  }, [prefs.music]);
+
+  useEffect(() => {
+    ambientMusic.setVolume(prefs.musicVolume);
+  }, [prefs.musicVolume]);
 
   useEffect(() => {
     haptics.setEnabled(prefs.haptics);

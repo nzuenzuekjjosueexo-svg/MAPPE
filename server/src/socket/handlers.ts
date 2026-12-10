@@ -5,9 +5,11 @@ import type {
   AvatarFrameId,
   BattleBannerId,
   BattleStatId,
+  BotDifficulty,
   CardBackId,
   EmoteBroadcast,
   EmoteId,
+  LobbyChatBroadcast,
   NameStyleId,
   PlayerTitleId,
   PublicRoomSummary,
@@ -22,6 +24,7 @@ import {
   DEFAULT_AVATAR_FRAME,
   DEFAULT_BATTLE_BANNER,
   DEFAULT_BATTLE_STAT,
+  DEFAULT_BOT_DIFFICULTY,
   DEFAULT_CARD_BACK,
   DEFAULT_NAME_STYLE,
   DEFAULT_PLAYER_TITLE,
@@ -30,8 +33,10 @@ import {
   isAvatarFrameId,
   isBattleBannerId,
   isBattleStatId,
+  isBotDifficulty,
   isCardBackId,
   isEmoteId,
+  isLobbyChatPresetId,
   isNameStyleId,
   isPlayerTitleId,
   isSkinId,
@@ -56,9 +61,11 @@ import {
   TRICK_FX_CATALOGUE,
   type CosmeticKind,
 } from '../game/xp.js';
+import { currentSeasonSummary } from '../game/quests.js';
 import { rankForTrophies, RANK_LADDER } from '../game/trophies.js';
 import {
   addPlayerToRoom,
+  addSpectatorToRoom,
   createEmptyRoom,
   findBestJoinablePublicRoom,
   generateUniqueRoomCode,
@@ -66,24 +73,29 @@ import {
   MAX_PLAYERS,
   MIN_PLAYERS,
   normalizeRoomCode,
+  removeSpectatorFromRoom,
   ROOM_FULL_MESSAGE,
 } from '../game/room.js';
 import {
   evaluateAutoStart,
   findRoomByUserId,
+  findSpectatingRoomByUserId,
   getGraceEndsAt,
   getReconnectGraceMs,
   handlePlayerLeave,
   handleSocketDisconnect,
+  kickLobbyPlayer,
   playerDumpAll,
   playerPlayCard,
   reattachPlayer,
   replayGame,
   rooms,
+  setRoomSeriesTarget,
   setStatsRecorder,
   setTournamentResultReporter,
   setTurnEventEmitter,
   startGame,
+  toggleRematchReady,
 } from '../game/turnManager.js';
 import type { ProfileRestoreInput, StoredStats, StoredUser, TournamentFormat } from '../db/types.js';
 import {
@@ -152,6 +164,7 @@ interface CreateRoomPayload {
   playerName: string;
   visibility?: RoomVisibility;
   tableTheme?: string;
+  seriesTarget?: 1 | 2;
 }
 
 interface SelectCosmeticPayload {
@@ -171,6 +184,12 @@ interface QuickMatchPayload {
 interface PlayVsBotsPayload {
   playerName?: string;
   botCount: 1 | 2 | 3;
+  difficulty?: BotDifficulty;
+}
+
+interface AddBotPayload {
+  roomCode: string;
+  difficulty?: BotDifficulty;
 }
 
 interface PlayCardPayload {
@@ -606,6 +625,7 @@ function sanitizeRoomForClient(roomCode: string, viewerUserId?: string) {
   if (!room) return null;
 
   const viewer = viewerUserId ? room.players[viewerUserId] : undefined;
+  const isSpectator = Boolean(viewerUserId && !viewer && room.spectators[viewerUserId]);
 
   return {
     code: room.code,
@@ -626,7 +646,13 @@ function sanitizeRoomForClient(roomCode: string, viewerUserId?: string) {
     banqueSize: room.banque.length,
     maxPlayers: MAX_PLAYERS,
     playerOrder: room.playerOrder,
-    myHand: serializeCards(viewer?.hand ?? []),
+    botDifficulty: room.botDifficulty,
+    seriesTarget: room.seriesTarget,
+    seriesScores: room.seriesScores,
+    rematchReadyIds: room.rematchReadyIds,
+    spectatorCount: Object.keys(room.spectators).length,
+    isSpectator,
+    myHand: isSpectator ? [] : serializeCards(viewer?.hand ?? []),
     players: Object.fromEntries(
       Object.entries(room.players).map(([userId, p]) => [
         userId,
@@ -790,6 +816,12 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         if (isBotId(award.userId)) continue;
         const socketId = getSocketIdByUser(award.userId);
         if (socketId) io.to(socketId).emit('trophies_awarded', award);
+      }
+      for (const qAward of rewards.dailyQuests ?? []) {
+        if (isBotId(qAward.userId)) continue;
+        if (!qAward.firstWinTriggered && qAward.completedQuests.length === 0) continue;
+        const socketId = getSocketIdByUser(qAward.userId);
+        if (socketId) io.to(socketId).emit('daily_quests_updated', qAward);
       }
     })().catch((err) => {
       console.error("[stats] échec d'enregistrement de la partie :", err);
@@ -1019,7 +1051,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       const rawLimit = typeof payload?.limit === 'number' && Number.isFinite(payload.limit) ? payload.limit : 10;
       const limit = Math.max(1, Math.min(50, Math.floor(rawLimit)));
       try {
-        ack?.({ ok: true, leaderboard: await getStore().getLeaderboard(limit) });
+        ack?.({
+          ok: true,
+          leaderboard: await getStore().getLeaderboard(limit),
+          season: currentSeasonSummary(),
+        });
       } catch (err) {
         console.error('[classement] échec de lecture :', err);
         ack?.({ ok: false, error: 'Classement indisponible.' });
@@ -1415,6 +1451,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         const visibility: RoomVisibility = payload?.visibility === 'public' ? 'public' : 'private';
         const roomCode = generateUniqueRoomCode(rooms);
         rooms[roomCode] = createEmptyRoom(roomCode, visibility);
+        if (payload?.seriesTarget === 2) rooms[roomCode].seriesTarget = 2;
 
         const hostTheme = await resolveHostTableTheme(currentUserId, payload?.tableTheme);
         if (hostTheme) rooms[roomCode].tableTheme = hostTheme;
@@ -1451,6 +1488,9 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       const currentUserId = uid();
       const rawName = sanitizeDisplayText(payload?.playerName);
       const botCount = Number(payload?.botCount);
+      const difficulty = isBotDifficulty(payload?.difficulty)
+        ? payload.difficulty
+        : DEFAULT_BOT_DIFFICULTY;
 
       if (![1, 2, 3].includes(botCount)) {
         ack?.({ ok: false, error: 'Choisissez 1, 2 ou 3 robots.' });
@@ -1473,7 +1513,13 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           return;
         }
 
-        const result = createBotRoom(currentUserId, playerName, socket.id, botCount as 1 | 2 | 3);
+        const result = createBotRoom(
+          currentUserId,
+          playerName,
+          socket.id,
+          botCount as 1 | 2 | 3,
+          difficulty,
+        );
         if (!result.ok || !result.roomCode) {
           ack?.({ ok: false, error: result.error ?? 'Impossible de créer la partie solo.' });
           return;
@@ -1492,7 +1538,10 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           roomCode: result.roomCode,
           room: sanitizeRoomForClient(result.roomCode, currentUserId),
         });
-        logRoomRoster(result.roomCode, `partie solo — ${playerName} + ${botCount} robot(s)`);
+        logRoomRoster(
+          result.roomCode,
+          `partie solo (${difficulty}) — ${playerName} + ${botCount} robot(s)`,
+        );
         emitRoomState(io, result.roomCode);
         await emitStatsToUser(io, currentUserId);
       } catch (err) {
@@ -1501,7 +1550,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
     });
 
-    socket.on('add_bot_to_room', (payload: RoomActionPayload, ack?: (res: unknown) => void) => {
+    socket.on('add_bot_to_room', (payload: AddBotPayload, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'add_bot_to_room', 12, 60_000)) {
         ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
         return;
@@ -1518,14 +1567,15 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         return;
       }
 
-      const result = addBotToRoom(roomCode);
+      const difficulty = isBotDifficulty(payload?.difficulty) ? payload.difficulty : undefined;
+      const result = addBotToRoom(roomCode, difficulty);
       if (!result.ok) {
         ack?.({ ok: false, error: result.error });
         return;
       }
 
       ack?.({ ok: true, room: sanitizeRoomForClient(roomCode, currentUserId) });
-      logRoomRoster(roomCode, 'robot ajouté');
+      logRoomRoster(roomCode, `robot ajouté (${room.botDifficulty})`);
       emitRoomState(io, roomCode);
     });
 
@@ -1923,6 +1973,14 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
 
       const room = rooms[roomCode];
+      if (room && room.spectators[currentUserId] && !room.players[currentUserId]) {
+        removeSpectatorFromRoom(room, currentUserId);
+        socket.leave(roomCode);
+        emitRoomState(io, roomCode);
+        ack?.({ ok: true });
+        return;
+      }
+
       if (!room || !room.players[currentUserId]) {
         socket.leave(roomCode);
         ack?.({ ok: true });
@@ -1941,6 +1999,320 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
 
       ack?.({ ok: true });
+    });
+
+    socket.on('spectate_room', async (payload: RoomActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'spectate_room', 20, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
+      const currentUserId = uid();
+      const roomCode = normalizeRoomCode(payload?.roomCode);
+      const room = roomCode ? rooms[roomCode] : undefined;
+      if (!room) {
+        ack?.({ ok: false, error: 'Salle ou match introuvable.' });
+        return;
+      }
+      const seated = findRoomByUserId(currentUserId);
+      if (seated && seated.code !== room.code) {
+        ack?.({ ok: false, error: 'Quittez d’abord votre salle actuelle.' });
+        return;
+      }
+
+      const prevSpectating = findSpectatingRoomByUserId(currentUserId);
+      if (prevSpectating && prevSpectating.code !== room.code) {
+        removeSpectatorFromRoom(prevSpectating, currentUserId);
+        socket.leave(prevSpectating.code);
+        emitRoomState(io, prevSpectating.code);
+      }
+
+      if (room.players[currentUserId]) {
+        reattachPlayer(room.code, currentUserId, socket.id);
+        socket.join(room.code);
+        ack?.({ ok: true, roomCode: room.code, room: sanitizeRoomForClient(room.code, currentUserId) });
+        emitRoomState(io, room.code);
+        return;
+      }
+
+      const status = await getAccountStatus(currentUserId);
+      const displayName = status?.displayName?.trim() || 'Spectateur';
+      const added = addSpectatorToRoom(room, currentUserId, displayName, socket.id);
+      if (!added.ok) {
+        ack?.({ ok: false, error: added.error ?? 'Impossible de observer ce match.' });
+        return;
+      }
+
+      socket.join(room.code);
+      const snapshot = sanitizeRoomForClient(room.code, currentUserId);
+      ack?.({ ok: true, roomCode: room.code, room: snapshot });
+      emitRoomState(io, room.code);
+    });
+
+    socket.on('set_series_target', (payload: { roomCode: string; seriesTarget: 1 | 2 }, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'set_series_target', 15, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
+      const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
+      const target = payload?.seriesTarget === 2 ? 2 : 1;
+      const result = setRoomSeriesTarget(roomCode, uid(), target);
+      ack?.(sanitizeActionAck(result));
+      if (result.ok) emitRoomState(io, roomCode);
+    });
+
+    socket.on('toggle_rematch_ready', (payload: RoomActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'toggle_rematch_ready', 20, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
+      const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
+      const currentUserId = uid();
+      const result = toggleRematchReady(roomCode, currentUserId);
+      if (!result.ok) {
+        ack?.({ ok: false, error: result.error });
+        return;
+      }
+      ack?.({ ok: true, rematchReadyIds: result.room?.rematchReadyIds ?? [] });
+      emitRoomState(io, roomCode);
+      if (result.allHumansReady && result.room && result.room.playerOrder.length >= MIN_PLAYERS) {
+        const replayed = replayGame(roomCode);
+        if (replayed.ok) {
+          logRoomRoster(roomCode, 'revanche unanime lancée');
+          emitRoomState(io, roomCode);
+          scheduleAllPendingBots(roomCode);
+        }
+      }
+    });
+
+    socket.on('send_lobby_chat', (payload: { roomCode?: string; presetId?: string }, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'send_lobby_chat', 12, 30_000)) {
+        ack?.({ ok: false, error: 'Patientez avant d’envoyer un autre message.' });
+        return;
+      }
+      const currentUserId = uid();
+      const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
+      const room = roomCode ? rooms[roomCode] : undefined;
+      const player = room?.players[currentUserId];
+      const spectator = room?.spectators[currentUserId];
+      if (!room || (!player && !spectator) || player?.left) {
+        ack?.({ ok: false, error: 'Salle introuvable.' });
+        return;
+      }
+      if (!isLobbyChatPresetId(payload?.presetId)) {
+        ack?.({ ok: false, error: 'Message prédéfini invalide.' });
+        return;
+      }
+      const msg: LobbyChatBroadcast = {
+        roomCode,
+        userId: currentUserId,
+        displayName: player?.name ?? spectator?.name ?? 'Joueur',
+        presetId: payload.presetId,
+        at: Date.now(),
+      };
+      io.to(roomCode).emit('lobby_chat', msg);
+      ack?.({ ok: true });
+    });
+
+    socket.on('kick_player', (payload: { roomCode?: string; targetUserId?: string }, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'kick_player', 10, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
+      const currentUserId = uid();
+      const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
+      const targetUserId = typeof payload?.targetUserId === 'string' ? payload.targetUserId.trim() : '';
+      const result = kickLobbyPlayer(roomCode, currentUserId, targetUserId);
+      if (!result.ok) {
+        ack?.({ ok: false, error: result.error });
+        return;
+      }
+      const targetSocketId = getSocketIdByUser(targetUserId);
+      if (targetSocketId) {
+        io.to(targetSocketId).emit('kicked_from_room', { roomCode });
+        const targetSocket = io.sockets.sockets.get(targetSocketId);
+        targetSocket?.leave(roomCode);
+      }
+      logRoomRoster(roomCode, `exclusion de ${targetUserId.slice(0, 8)} par l'hôte`);
+      emitRoomState(io, roomCode);
+      ack?.({ ok: true });
+    });
+
+    socket.on('get_match_history', async (payload: { limit?: number } | undefined, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'get_match_history', 25, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
+      try {
+        const limit = typeof payload?.limit === 'number' ? payload.limit : 20;
+        const matches = await getStore().getMatchHistory(uid(), limit);
+        ack?.({ ok: true, matches });
+      } catch (err) {
+        console.error('[historique] échec lecture :', err);
+        ack?.({ ok: false, error: 'Historique indisponible.' });
+      }
+    });
+
+    socket.on('get_public_profile', async (payload: { targetUserId?: string }, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'get_public_profile', 30, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
+      const targetUserId = typeof payload?.targetUserId === 'string' ? payload.targetUserId.trim() : '';
+      if (!targetUserId || isBotId(targetUserId)) {
+        ack?.({ ok: false, error: 'Profil indisponible pour ce joueur.' });
+        return;
+      }
+      try {
+        const profile = await getStore().getPublicProfile(targetUserId, uid());
+        if (!profile) {
+          ack?.({ ok: false, error: 'Joueur introuvable.' });
+          return;
+        }
+        ack?.({ ok: true, profile });
+      } catch (err) {
+        console.error('[profil_public] échec lecture :', err);
+        ack?.({ ok: false, error: 'Profil public indisponible.' });
+      }
+    });
+
+    socket.on('list_friends', async (_payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'list_friends', 30, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
+      try {
+        const overview = await getStore().listFriends(uid());
+        const enrich = (entry: (typeof overview.friends)[number]) => {
+          const online = Boolean(getSocketIdByUser(entry.userId));
+          const activeRoom = online ? findRoomByUserId(entry.userId) : undefined;
+          return {
+            ...entry,
+            online,
+            roomCode: activeRoom?.code ?? null,
+          };
+        };
+        ack?.({
+          ok: true,
+          friends: overview.friends.map(enrich),
+          incoming: overview.incoming,
+          outgoing: overview.outgoing,
+        });
+      } catch (err) {
+        console.error('[amis] échec list_friends :', err);
+        ack?.({ ok: false, error: 'Liste d’amis indisponible.' });
+      }
+    });
+
+    socket.on('send_friend_request', async (payload: { target?: string }, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'send_friend_request', 12, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de demandes envoyées. Patientez.' });
+        return;
+      }
+      const target = typeof payload?.target === 'string' ? payload.target : '';
+      try {
+        const res = await getStore().sendFriendRequest(uid(), target);
+        if (!res.ok) {
+          ack?.({ ok: false, error: res.error });
+          return;
+        }
+        if (res.targetUserId) {
+          const targetSock = getSocketIdByUser(res.targetUserId);
+          if (targetSock) io.to(targetSock).emit('friends_updated');
+        }
+        ack?.({ ok: true });
+      } catch (err) {
+        console.error('[amis] échec send_friend_request :', err);
+        ack?.({ ok: false, error: 'Impossible d’envoyer la demande.' });
+      }
+    });
+
+    socket.on('respond_friend_request', async (payload: { targetUserId?: string; action?: string }, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'respond_friend_request', 20, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes.' });
+        return;
+      }
+      const targetUserId = typeof payload?.targetUserId === 'string' ? payload.targetUserId : '';
+      const action = payload?.action;
+      if (action !== 'accept' && action !== 'decline' && action !== 'remove') {
+        ack?.({ ok: false, error: 'Action invalide.' });
+        return;
+      }
+      try {
+        const res = await getStore().respondFriendRequest(uid(), targetUserId, action);
+        if (!res.ok) {
+          ack?.({ ok: false, error: res.error });
+          return;
+        }
+        const targetSock = getSocketIdByUser(targetUserId);
+        if (targetSock) io.to(targetSock).emit('friends_updated');
+        ack?.({ ok: true });
+      } catch (err) {
+        console.error('[amis] échec respond_friend_request :', err);
+        ack?.({ ok: false, error: 'Impossible de mettre à jour la relation.' });
+      }
+    });
+
+    socket.on('invite_friend_to_room', async (payload: { targetUserId?: string; roomCode?: string }, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'invite_friend_to_room', 12, 60_000)) {
+        ack?.({ ok: false, error: 'Patientez avant de renvoyer une invitation.' });
+        return;
+      }
+      const currentUserId = uid();
+      const targetUserId = typeof payload?.targetUserId === 'string' ? payload.targetUserId.trim() : '';
+      const roomCode = normalizeRoomCode(payload?.roomCode ?? '') ?? '';
+      const room = roomCode ? rooms[roomCode] : undefined;
+      if (!room) {
+        ack?.({ ok: false, error: 'Salle introuvable.' });
+        return;
+      }
+      try {
+        const friends = await getStore().listFriends(currentUserId);
+        if (!friends.friends.some((f) => f.userId === targetUserId)) {
+          ack?.({ ok: false, error: 'Ce joueur n’est pas dans votre liste d’amis.' });
+          return;
+        }
+        const targetSock = getSocketIdByUser(targetUserId);
+        if (!targetSock) {
+          ack?.({ ok: false, error: 'Cet ami n’est pas en ligne actuellement.' });
+          return;
+        }
+        const sender = room.players[currentUserId] ?? { name: (await getAccountStatus(currentUserId))?.displayName || 'Un ami' };
+        io.to(targetSock).emit('room_invite', {
+          fromUserId: currentUserId,
+          fromName: sender.name,
+          roomCode,
+          at: Date.now(),
+        });
+        ack?.({ ok: true });
+      } catch (err) {
+        console.error('[amis] échec invite_friend_to_room :', err);
+        ack?.({ ok: false, error: 'Invitation impossible.' });
+      }
+    });
+
+    socket.on('report_player', async (payload: { targetUserId?: string; reason?: string; roomCode?: string }, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'report_player', 5, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de signalements envoyés. Patientez.' });
+        return;
+      }
+      const targetUserId = typeof payload?.targetUserId === 'string' ? payload.targetUserId.trim() : '';
+      const reason = typeof payload?.reason === 'string' ? payload.reason : '';
+      if (!targetUserId || isBotId(targetUserId)) {
+        ack?.({ ok: false, error: 'Joueur invalide.' });
+        return;
+      }
+      try {
+        const res = await getStore().createReport({
+          reporterId: uid(),
+          targetId: targetUserId,
+          reason,
+          roomCode: typeof payload?.roomCode === 'string' ? payload.roomCode.slice(0, 8) : null,
+        });
+        ack?.(res);
+      } catch (err) {
+        console.error('[signalement] échec createReport :', err);
+        ack?.({ ok: false, error: 'Signalement impossible.' });
+      }
     });
 
     // ── Tournois (async) ────────────────────────────────────────────────────
@@ -2115,7 +2487,14 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       if (!stillLive) return;
 
       for (const roomCode of Object.keys(rooms)) {
-        const player = rooms[roomCode]?.players[currentUserId];
+        const room = rooms[roomCode];
+        if (!room) continue;
+        const spec = room.spectators[currentUserId];
+        if (spec && (!spec.socketId || spec.socketId === socket.id)) {
+          removeSpectatorFromRoom(room, currentUserId);
+          emitRoomState(io, roomCode);
+        }
+        const player = room.players[currentUserId];
         if (!player || player.left) continue;
         if (player.socketId && player.socketId !== socket.id) continue;
 

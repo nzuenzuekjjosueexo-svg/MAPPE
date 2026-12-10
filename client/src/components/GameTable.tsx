@@ -99,6 +99,10 @@ export interface GameTableProps {
   graceMs?: number;
   /** Mode match tutoriel guidé (facultatif). */
   tutorial?: TutorialTableConfig;
+  /** Vote « Prêt pour la revanche » en fin de partie multijoueur. */
+  onToggleRematchReady?: () => Promise<boolean>;
+  /** Ouvre le profil public d'un adversaire humain. */
+  onInspectPlayer?: (userId: string) => void;
 }
 
 export interface TutorialTableConfig {
@@ -157,6 +161,8 @@ export function GameTable({
   disconnectedAt = null,
   graceMs = 40_000,
   tutorial,
+  onToggleRematchReady,
+  onInspectPlayer,
 }: GameTableProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelId>('none');
@@ -318,6 +324,105 @@ export function GameTable({
   useEffect(() => {
     setSelectedId((id) => (id && handCards.some((c) => c.id === id) ? id : null));
   }, [handCards]);
+
+  // Raccourcis clavier PC : flèches pour choisir, Entrée/Espace pour jouer, D pour tout déposer, L pour le journal.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (panel !== 'none') {
+          e.preventDefault();
+          setPanel('none');
+          return;
+        }
+        if (confirmLeave) {
+          e.preventDefault();
+          setConfirmLeave(false);
+          return;
+        }
+        if (selectedId) {
+          e.preventDefault();
+          setSelectedId(null);
+          return;
+        }
+        if (!tutorial && room.gamePhase === 'playing' && !hasGameOver && !room.isSpectator) {
+          if (document.querySelector('[role="dialog"]')) return;
+          e.preventDefault();
+          setConfirmLeave(true);
+        }
+        return;
+      }
+
+      if (panel !== 'none' || confirmLeave || hasGameOver) return;
+      if (document.querySelector('[role="dialog"]')) return;
+
+      if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        setPanel('log');
+        return;
+      }
+
+      if (room.isSpectator) return;
+
+      if ((e.key === 'd' || e.key === 'D') && canDumpAll) {
+        e.preventDefault();
+        onDumpAll();
+        return;
+      }
+
+      if (!isMyTurn || playableCards.length === 0) return;
+
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const curIdx = selectedId ? playableCards.findIndex((c) => c.id === selectedId) : -1;
+        const delta = e.key === 'ArrowRight' ? 1 : -1;
+        const nextIdx =
+          curIdx === -1
+            ? delta > 0
+              ? 0
+              : playableCards.length - 1
+            : (curIdx + delta + playableCards.length) % playableCards.length;
+        const nextCard = playableCards[nextIdx];
+        if (nextCard) setSelectedId(nextCard.id);
+        return;
+      }
+
+      if (e.key === 'Enter' || e.key === ' ') {
+        if (selectedCard && playableCards.some((c) => cardsEqual(c, selectedCard))) {
+          e.preventDefault();
+          handlePlay(selectedCard);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    canDumpAll,
+    confirmLeave,
+    handlePlay,
+    hasGameOver,
+    isMyTurn,
+    onDumpAll,
+    panel,
+    playableCards,
+    room.gamePhase,
+    room.isSpectator,
+    selectedCard,
+    selectedId,
+    tutorial,
+  ]);
 
   /* ── Zone de pli ─────────────────────────────────────────────────────────── */
   const [compactLandscape, setCompactLandscape] = useState(false);
@@ -517,6 +622,27 @@ export function GameTable({
           <span className="px-1.5 sm:px-2 py-0.5 rounded-md text-[0.65rem] sm:text-[0.68rem] bg-[#1e212c] border border-white/10 font-mono tracking-[0.14em] sm:tracking-[0.18em] font-semibold text-[#9aa4b2]">
             {room.code}
           </span>
+          {room.seriesTarget === 2 && (
+            <span
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.65rem] font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-200 whitespace-nowrap"
+              title="Série en 2 manches gagnantes (Best-of-3)"
+            >
+              Bo3
+              {room.seriesScores && (
+                <span className="font-mono text-amber-100">
+                  · {room.seriesScores[playerId] ?? 0}
+                </span>
+              )}
+            </span>
+          )}
+          {(room.spectatorCount ?? 0) > 0 && (
+            <span
+              className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md text-[0.65rem] font-mono bg-[#00D4FF]/12 border border-[#00D4FF]/30 text-[#00D4FF] whitespace-nowrap"
+              title={`${room.spectatorCount} spectateur(s)`}
+            >
+              {room.spectatorCount} spect.
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -589,6 +715,18 @@ export function GameTable({
             )}
           </div>
         </section>
+      )}
+
+      {room.isSpectator && (
+        <div
+          className="game-alert"
+          role="status"
+          style={{ borderColor: 'rgba(0, 212, 255, 0.35)' }}
+        >
+          <span className="text-xs text-[#00D4FF] font-medium">
+            Mode spectateur — Vous observez cette table en direct ({room.spectatorCount ?? 1} spectateur{(room.spectatorCount ?? 1) > 1 ? 's' : ''}).
+          </span>
+        </div>
       )}
 
       {error && (
@@ -669,6 +807,11 @@ export function GameTable({
                   urgent={clock.urgent}
                   mood={mood}
                   emote={seatEmotes[id] ?? null}
+                  onClick={
+                    !tutorial && !player.isBot && id !== playerId && onInspectPlayer
+                      ? () => onInspectPlayer(id)
+                      : undefined
+                  }
                 />
               );
             })}
@@ -788,98 +931,118 @@ export function GameTable({
         data-awaited={isMyTurn ? 'true' : undefined}
         data-urgent={isMyTurn && timerActive && clock.urgent ? 'true' : undefined}
       >
-        <div className="hand-meta">
-          {isMobile && room.players[playerId] && (
-            <span className="inline-flex items-center gap-1.5 max-w-full min-w-0 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-xs font-semibold text-[#f8fafc]">
-              <PlayerAvatar
-                size="xs"
-                name={room.players[playerId].name}
-                avatarUrl={room.players[playerId].avatarUrl}
-                avatarFrame={room.players[playerId].avatarFrame}
-              />
-              <StyledPlayerName
-                name={room.players[playerId].name}
-                nameStyle={room.players[playerId].nameStyle}
-                suffix={<span className="text-white/45 font-normal shrink-0">(vous)</span>}
-                nameClassName="max-w-[14ch]"
-              />
+        {room.isSpectator ? (
+          <div className="w-full py-2 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#9aa4b2]">
+            <span>
+              Vous observez cette table en direct · Tour {display.turnNumber || 1}
             </span>
-          )}
-          <span className="flex items-center gap-1.5 font-semibold">
-            {room.leaderId === playerId && (
-              <IconCrown className="w-3.5 h-3.5 text-amber-300" aria-hidden />
-            )}
-            Votre main
-            <span className="text-[#9aa4b2] font-normal">({handCards.length})</span>
-          </span>
-          {isMyTurn && (
-            <span className="text-[#00d4ff] font-medium animate-fade-in">
-              {turn?.phase === 'waiting_leader' ? 'À vous de mener' : 'À vous de suivre'}
-            </span>
-          )}
-          {!isMyTurn && !display.gameOver && (
-            <span className="text-white/45">
-              {turn?.leaderId === playerId && turn.phase === 'others_responding'
-                ? 'En attente des autres joueurs…'
-                : room.players[playerId]?.eliminated
-                  ? 'Vous êtes éliminé'
-                  : 'En attente de votre tour…'}
-            </span>
-          )}
-        </div>
-
-        <HandFan
-          hand={handCards}
-          playable={isMyTurn ? playableCards : []}
-          selectedId={selectedId}
-          onSelect={(card) => setSelectedId((id) => (id === card.id ? null : card.id))}
-          onPlay={handlePlay}
-          onInvalid={tutorial?.onInvalidCard}
-          disabled={!isMyTurn}
-          compact={isMobile}
-          hint={handHint}
-          dropZoneRef={trickZoneRef}
-          onDropActiveChange={setDropActive}
-        />
-
-        <div className="hand-actions">
-          {canDumpAll && (
             <button
               type="button"
-              onClick={onDumpAll}
-              className="min-h-[44px] px-3.5 sm:px-5 rounded-xl font-semibold text-xs sm:text-sm text-lime-100 bg-lime-500/15 border border-lime-400/40 whitespace-nowrap transition hover:bg-lime-500/25 hover:-translate-y-0.5"
+              onClick={onLeave}
+              className="btn-secondary min-h-[38px] px-4 rounded-xl text-xs"
             >
-              Tout déposer <span className="text-lime-300/70">(≤ 21)</span>
+              Quitter l’observation
             </button>
-          )}
-          {isMyTurn && (
-            <button
-              type="button"
-              onClick={() => selectedCard && handlePlay(selectedCard)}
-              disabled={!selectedCard}
-              aria-label={
-                selectedCard
-                  ? `Jouer le ${selectedCard.rank} de ${SUIT_LABELS[selectedCard.suit]}`
-                  : 'Jouer la carte'
-              }
-              className="btn-primary min-h-[44px] px-5 sm:px-7 text-xs sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-1.5"
-            >
-              {selectedCard ? (
-                <>
-                  <span>Jouer · {selectedCard.rank}</span>
-                  <span style={{ color: SUIT_COLORS_ON_DARK[selectedCard.suit] }}>
-                    <SuitIcon suit={selectedCard.suit} className="w-3.5 h-3.5" />
-                  </span>
-                </>
-              ) : (
-                'Jouer la carte'
+          </div>
+        ) : (
+          <>
+            <div className="hand-meta">
+              {isMobile && room.players[playerId] && (
+                <span className="inline-flex items-center gap-1.5 max-w-full min-w-0 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-xs font-semibold text-[#f8fafc]">
+                  <PlayerAvatar
+                    size="xs"
+                    name={room.players[playerId].name}
+                    avatarUrl={room.players[playerId].avatarUrl}
+                    avatarFrame={room.players[playerId].avatarFrame}
+                  />
+                  <StyledPlayerName
+                    name={room.players[playerId].name}
+                    nameStyle={room.players[playerId].nameStyle}
+                    suffix={<span className="text-white/45 font-normal shrink-0">(vous)</span>}
+                    nameClassName="max-w-[14ch]"
+                  />
+                </span>
               )}
-            </button>
-          )}
-        </div>
+              <span className="flex items-center gap-1.5 font-semibold">
+                {room.leaderId === playerId && (
+                  <IconCrown className="w-3.5 h-3.5 text-amber-300" aria-hidden />
+                )}
+                Votre main
+                <span className="text-[#9aa4b2] font-normal">({handCards.length})</span>
+              </span>
+              {isMyTurn && (
+                <span className="text-[#00d4ff] font-medium animate-fade-in">
+                  {turn?.phase === 'waiting_leader' ? 'À vous de mener' : 'À vous de suivre'}
+                </span>
+              )}
+              {!isMyTurn && !display.gameOver && (
+                <span className="text-white/45">
+                  {turn?.leaderId === playerId && turn.phase === 'others_responding'
+                    ? 'En attente des autres joueurs…'
+                    : room.players[playerId]?.eliminated
+                      ? 'Vous êtes éliminé'
+                      : 'En attente de votre tour…'}
+                </span>
+              )}
+            </div>
+
+            <HandFan
+              hand={handCards}
+              playable={isMyTurn ? playableCards : []}
+              selectedId={selectedId}
+              onSelect={(card) => setSelectedId((id) => (id === card.id ? null : card.id))}
+              onPlay={handlePlay}
+              onInvalid={tutorial?.onInvalidCard}
+              disabled={!isMyTurn}
+              compact={isMobile}
+              hint={handHint}
+              dropZoneRef={trickZoneRef}
+              onDropActiveChange={setDropActive}
+            />
+
+            <div className="hand-actions">
+              {canDumpAll && (
+                <button
+                  type="button"
+                  onClick={onDumpAll}
+                  className="min-h-[44px] px-3.5 sm:px-5 rounded-xl font-semibold text-xs sm:text-sm text-lime-100 bg-lime-500/15 border border-lime-400/40 whitespace-nowrap transition hover:bg-lime-500/25 hover:-translate-y-0.5"
+                >
+                  Tout déposer <span className="text-lime-300/70">(≤ 21)</span>
+                </button>
+              )}
+              {isMyTurn && (
+                <button
+                  type="button"
+                  onClick={() => selectedCard && handlePlay(selectedCard)}
+                  disabled={!selectedCard}
+                  aria-label={
+                    selectedCard
+                      ? `Jouer le ${selectedCard.rank} de ${SUIT_LABELS[selectedCard.suit]}`
+                      : 'Jouer la carte'
+                  }
+                  className="btn-primary min-h-[44px] px-5 sm:px-7 text-xs sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-1.5"
+                >
+                  {selectedCard ? (
+                    <>
+                      <span>Jouer · {selectedCard.rank}</span>
+                      <span style={{ color: SUIT_COLORS_ON_DARK[selectedCard.suit] }}>
+                        <SuitIcon suit={selectedCard.suit} className="w-3.5 h-3.5" />
+                      </span>
+                    </>
+                  ) : (
+                    'Jouer la carte'
+                  )}
+                </button>
+              )}
+            </div>
+            <p className="hidden lg:block text-[0.64rem] text-white/35 mt-1 tracking-wide select-none">
+              ←/→ Choisir · Entrée Jouer · D Tout déposer · L Journal
+            </p>
+          </>
+        )}
       </footer>
 
-      {!tutorial && (
+      {!tutorial && !room.isSpectator && (
         <EmoteWheel
           emotes={DEFAULT_EMOTES}
           onSend={(id) => onSendEmote?.(id)}
@@ -1158,8 +1321,52 @@ export function GameTable({
                   </div>
                 )}
 
+                {room.seriesTarget === 2 && room.seriesScores && (
+                  <div className="mt-4 studio-subcard rounded-xl px-4 py-3 text-left">
+                    <div className="flex items-center justify-between text-[0.7rem] uppercase tracking-wider text-amber-200/80 font-semibold mb-1.5">
+                      <span>Série Best-of-3 (2 manches)</span>
+                      <span>
+                        {Math.max(...Object.values(room.seriesScores), 0) >= 2
+                          ? 'Série remportée'
+                          : 'Manche suivante prête'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {room.playerOrder.map((pid) => (
+                        <span
+                          key={pid}
+                          className="px-2.5 py-1 rounded-lg text-xs bg-black/35 border border-white/10 text-slate-200 tabular-nums"
+                        >
+                          {room.players[pid]?.name ?? 'Joueur'} :{' '}
+                          <strong className="text-amber-300">
+                            {room.seriesScores?.[pid] ?? 0}/2
+                          </strong>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="mt-6 flex flex-col gap-2.5">
-                  {isTournamentMatch ? (
+                  {room.isSpectator ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setPanel('log')}
+                        className="btn-secondary w-full min-h-[44px] flex items-center justify-center gap-2 text-sm"
+                      >
+                        <IconLog className="w-4 h-4" />
+                        Revoir les plis
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onLeave}
+                        className="btn-primary w-full min-h-[46px] text-sm"
+                      >
+                        Quitter l’observation
+                      </button>
+                    </>
+                  ) : isTournamentMatch ? (
                     <>
                       {nextMatchRoomCode && onJoinNextMatch && (
                         <button
@@ -1185,17 +1392,48 @@ export function GameTable({
                     </>
                   ) : (
                     <>
-                      {isHost ? (
-                        <button
-                          type="button"
-                          onClick={onReplay}
-                          className="btn-primary w-full min-h-[46px] text-sm"
-                        >
-                          Rejouer
-                        </button>
-                      ) : (
-                        <p className="text-sm text-[#9aa4b2] py-2">En attente de l’hôte pour rejouer…</p>
-                      )}
+                      {(() => {
+                        const humanIds = room.playerOrder.filter(
+                          (id) => !room.players[id]?.isBot && !room.players[id]?.left,
+                        );
+                        const readyIds = room.rematchReadyIds ?? [];
+                        const iAmReady = readyIds.includes(playerId);
+                        const showRematchVote =
+                          humanIds.length >= 2 && Boolean(onToggleRematchReady);
+                        return (
+                          <>
+                            {showRematchVote && (
+                              <button
+                                type="button"
+                                onClick={() => void onToggleRematchReady?.()}
+                                className={[
+                                  'w-full min-h-[44px] px-4 rounded-xl text-sm font-semibold border transition',
+                                  iAmReady
+                                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-100'
+                                    : 'btn-secondary',
+                                ].join(' ')}
+                              >
+                                {iAmReady
+                                  ? `Prêt pour la revanche ✓ (${readyIds.length}/${humanIds.length})`
+                                  : `Prêt pour la revanche (${readyIds.length}/${humanIds.length})`}
+                              </button>
+                            )}
+                            {isHost ? (
+                              <button
+                                type="button"
+                                onClick={onReplay}
+                                className="btn-primary w-full min-h-[46px] text-sm"
+                              >
+                                Rejouer
+                              </button>
+                            ) : (
+                              <p className="text-sm text-[#9aa4b2] py-1">
+                                En attente de l’hôte (ou vote unanime)…
+                              </p>
+                            )}
+                          </>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => setPanel('log')}

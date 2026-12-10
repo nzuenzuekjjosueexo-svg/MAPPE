@@ -125,12 +125,33 @@ app.get('/health', (_req, res) => {
 
 function cookieSecurityFlags(req: express.Request): { secure: boolean; crossSite: boolean } {
   const secure = Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
-  const crossSite = req.headers['sec-fetch-site'] === 'cross-site';
+  const secFetchSite = extractFirstHeader(req.headers['sec-fetch-site']);
+  const secFetchDest = extractFirstHeader(req.headers['sec-fetch-dest']);
+  const crossSite =
+    secFetchSite === 'cross-site' || (secure && secFetchDest === 'iframe');
   return { secure, crossSite };
+}
+
+function isTrustedSessionRequest(req: express.Request): boolean {
+  const forwardedHost = extractFirstHeader(req.headers['x-forwarded-host']);
+  const hostHeader = forwardedHost || extractFirstHeader(req.headers.host);
+  const origin = extractFirstHeader(req.headers.origin);
+  if (origin) {
+    return isAllowedOrigin(origin, hostHeader);
+  }
+  const secFetchSite = extractFirstHeader(req.headers['sec-fetch-site']);
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+    return false;
+  }
+  return true;
 }
 
 app.post('/api/session', express.json({ limit: '16kb' }), async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  if (!isTrustedSessionRequest(req)) {
+    res.status(403).json({ ok: false });
+    return;
+  }
   const rawToken = typeof req.body?.deviceToken === 'string' ? req.body.deviceToken.trim() : '';
   if (!isValidSessionToken(rawToken)) {
     res.status(400).json({ ok: false });
@@ -151,6 +172,10 @@ app.post('/api/session', express.json({ limit: '16kb' }), async (req, res) => {
 
 app.post('/api/session/clear', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  if (!isTrustedSessionRequest(req)) {
+    res.status(403).json({ ok: false });
+    return;
+  }
   res.setHeader('Set-Cookie', buildClearSessionCookieHeader(cookieSecurityFlags(req)));
   res.json({ ok: true });
 });

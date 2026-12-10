@@ -1,7 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Home } from './components/Home';
 import { FxLayer } from './fx/FxLayer';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { FriendsModal } from './components/FriendsModal';
+import { PublicProfileModal } from './components/PublicProfileModal';
 import { useGame } from './hooks/useGame';
 import { applyPwaGlobalStatus, derivePwaStatus } from './utils/pwaStatusSync';
 import { forceSyncPwaAssets } from './pwa';
@@ -105,6 +108,7 @@ export function App() {
    * secondaires sans recharger la page ni couper la socket.
    */
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false);
   const tutorialOpenRef = useRef(tutorialOpen);
   tutorialOpenRef.current = tutorialOpen;
 
@@ -324,6 +328,9 @@ export function App() {
             pendingMatch={game.pendingMatch}
             error={game.error}
             onJoinMatch={game.joinTournamentMatch}
+            onSpectateMatch={(code) => {
+              void game.spectateRoom(code);
+            }}
             onRestartMatch={game.restartTournamentMatch}
             onCancel={game.cancelTournament}
             onBack={game.exitTournamentView}
@@ -353,6 +360,10 @@ export function App() {
           connected={game.connected}
           entries={game.leaderboard}
           currentUserId={game.playerId}
+          season={game.season}
+          onSelectPlayer={(uid) => {
+            void game.openPublicProfile(uid);
+          }}
           onRefresh={() => game.listLeaderboard()}
           onBack={backHome}
         />
@@ -370,6 +381,8 @@ export function App() {
           rank={game.rank}
           rankLadder={game.rankLadder}
           cosmetics={game.cosmetics}
+          matchHistory={game.matchHistory}
+          onLoadMatchHistory={game.loadMatchHistory}
           onLoadCosmetics={game.getCosmetics}
           onSelectCardBack={handleSelectCardBack}
           onSelectTableTheme={handleSelectTableTheme}
@@ -419,6 +432,14 @@ export function App() {
           autoStartSecondsLeft={game.autoStartSecondsLeft}
           onStart={game.startGame}
           onAddBot={game.addBotToRoom}
+          onSetSeriesTarget={game.setSeriesTarget}
+          onKickPlayer={game.kickPlayer}
+          onOpenFriends={() => setFriendsOpen(true)}
+          lobbyChatMessages={game.lobbyChatMessages}
+          onSendLobbyChat={game.sendLobbyChat}
+          onInspectPlayer={(uid) => {
+            void game.openPublicProfile(uid);
+          }}
           onLeave={isTournamentMatch ? game.returnToTournament : game.leaveRoom}
           onCancelQuickMatch={game.cancelQuickMatch}
           onClearError={clearError}
@@ -444,6 +465,10 @@ export function App() {
           onClearError={clearError}
           onLeave={isTournamentMatch ? game.returnToTournament : game.leaveRoom}
           onReplay={game.replayGame}
+          onToggleRematchReady={game.toggleRematchReady}
+          onInspectPlayer={(uid) => {
+            void game.openPublicProfile(uid);
+          }}
           isTournamentMatch={isTournamentMatch}
           nextMatchRoomCode={game.pendingMatch?.roomCode ?? null}
           onReturnToTournament={game.returnToTournament}
@@ -484,6 +509,8 @@ export function App() {
         onOpenTables={game.openTableBrowser}
         onOpenTournaments={game.openTournaments}
         onOpenLeaderboard={game.openLeaderboard}
+        onOpenFriends={() => setFriendsOpen(true)}
+        incomingFriendCount={game.friends?.incoming.length ?? 0}
         onStartTutorial={openTutorial}
         onFirebaseAuth={game.authenticateWithFirebase}
         onClaimAccount={game.claimAccount}
@@ -511,6 +538,96 @@ export function App() {
       <Suspense fallback={null}>{renderScreen()}</Suspense>
       <FxLayer />
       <OfflineIndicator />
+
+      <FriendsModal
+        open={friendsOpen}
+        connected={game.connected}
+        overview={game.friends}
+        currentRoomCode={game.roomCode}
+        onClose={() => setFriendsOpen(false)}
+        onRefresh={game.listFriends}
+        onSendRequest={game.sendFriendRequest}
+        onRespondRequest={game.respondFriendRequest}
+        onInviteToRoom={game.inviteFriendToRoom}
+        onSpectateRoom={game.spectateRoom}
+        onInspectProfile={(id) => {
+          setFriendsOpen(false);
+          void game.openPublicProfile(id);
+        }}
+      />
+
+      <PublicProfileModal
+        profile={game.publicProfile}
+        loading={game.publicProfileLoading}
+        selfUserId={game.playerId}
+        onClose={game.closePublicProfile}
+        onAddFriend={game.sendFriendRequest}
+        onRespondFriend={game.respondFriendRequest}
+        onReportPlayer={game.reportPlayer}
+      />
+
+      {game.roomInvite &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="status"
+            className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl bg-[#151822]/95 backdrop-blur-md border border-[#00D4FF]/45 p-4 shadow-2xl animate-pop-in space-y-2.5"
+          >
+            <p className="text-xs font-bold text-slate-50">
+              {game.roomInvite.fromName} vous invite à sa table ({game.roomInvite.roomCode})
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={game.dismissRoomInvite}
+                className="btn-secondary min-h-[34px] px-3 rounded-lg text-xs"
+              >
+                Ignorer
+              </button>
+              <button
+                type="button"
+                onClick={() => void game.acceptRoomInvite(name || 'Joueur')}
+                className="btn-primary flex-1 min-h-[34px] px-3 rounded-lg text-xs"
+              >
+                Rejoindre
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {game.dailyQuestBanner &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="status"
+            className="fixed top-4 right-4 z-50 max-w-sm rounded-2xl bg-[#151822]/95 backdrop-blur-md border border-emerald-400/45 p-4 shadow-2xl animate-pop-in space-y-2"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold text-emerald-300">
+                  {game.dailyQuestBanner.firstWinTriggered
+                    ? 'Bonus 1re victoire du jour !'
+                    : 'Défi quotidien accompli !'}
+                </p>
+                <p className="text-xs text-slate-200 mt-0.5">
+                  +{game.dailyQuestBanner.bonusXp} XP
+                  {game.dailyQuestBanner.bonusTrophies > 0
+                    ? ` · +${game.dailyQuestBanner.bonusTrophies} trophées`
+                    : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={game.dismissDailyQuestBanner}
+                className="btn-secondary min-h-[30px] px-2.5 rounded-lg text-[0.7rem]"
+              >
+                Fermer
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

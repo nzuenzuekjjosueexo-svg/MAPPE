@@ -64,6 +64,42 @@ export interface EmoteBroadcast {
   at: number;
 }
 
+export const LOBBY_CHAT_PRESETS = [
+  'pret',
+  'attends',
+  'lance',
+  'revanche',
+  'bienvenue',
+  'bonne-chance',
+] as const;
+export type LobbyChatPresetId = (typeof LOBBY_CHAT_PRESETS)[number];
+
+export const LOBBY_CHAT_LABELS: Record<LobbyChatPresetId, string> = {
+  pret: 'Je suis prêt !',
+  attends: 'J’attends un ami…',
+  lance: 'On lance ?',
+  revanche: 'On fait une revanche ?',
+  bienvenue: 'Bienvenue à la table !',
+  'bonne-chance': 'Bonne chance à tous !',
+};
+
+export interface LobbyChatBroadcast {
+  roomCode: string;
+  userId: string;
+  displayName: string;
+  presetId: LobbyChatPresetId;
+  at: number;
+}
+
+export const BOT_DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
+export type BotDifficulty = (typeof BOT_DIFFICULTIES)[number];
+
+export const BOT_DIFFICULTY_LABELS: Record<BotDifficulty, string> = {
+  easy: 'Facile',
+  normal: 'Normal',
+  hard: 'Expert',
+};
+
 export interface PlayerView {
   id: string;
   name: string;
@@ -221,6 +257,12 @@ export interface RoomView {
   banqueSize: number;
   maxPlayers: number;
   playerOrder: string[];
+  botDifficulty?: BotDifficulty;
+  seriesTarget?: 1 | 2;
+  seriesScores?: Record<string, number>;
+  rematchReadyIds?: string[];
+  spectatorCount?: number;
+  isSpectator?: boolean;
   myHand: Card[];
   players: Record<string, PlayerView>;
   turn: TurnView | null;
@@ -263,6 +305,8 @@ export interface GameOverEvent {
   reason: WinReason;
   /** Coup spécial de la partie, s'il y en a eu un. */
   specialMove?: SpecialMoveView | null;
+  seriesTarget?: 1 | 2;
+  seriesScores?: Record<string, number>;
 }
 
 export interface TimerStartedEvent {
@@ -320,6 +364,113 @@ export interface UserStats {
   level?: number;
   /** Trophées : la progression compétitive affichée. Plancher à 0. */
   trophies?: number;
+  winStreak?: number;
+  bestWinStreak?: number;
+  koraWins?: number;
+  dailyQuests?: DailyQuestState;
+}
+
+export type DailyQuestKind =
+  | 'play_games'
+  | 'win_games'
+  | 'win_with_3'
+  | 'dump_all_win'
+  | 'win_streak_2';
+
+export interface DailyQuestItem {
+  kind: DailyQuestKind;
+  title: string;
+  description: string;
+  target: number;
+  progress: number;
+  completed: boolean;
+  rewardXp: number;
+  rewardTrophies: number;
+}
+
+export interface DailyQuestState {
+  dateKey: string;
+  firstWinClaimed: boolean;
+  quests: DailyQuestItem[];
+}
+
+export interface DailyQuestAward {
+  userId: string;
+  dailyQuests: DailyQuestState;
+  firstWinTriggered: boolean;
+  completedQuests: DailyQuestItem[];
+  bonusXp: number;
+  bonusTrophies: number;
+}
+
+export interface SeasonSummary {
+  seasonId: string;
+  label: string;
+  daysLeft: number;
+  endsAt: number;
+}
+
+export interface MatchHistoryParticipant {
+  userId: string;
+  displayName: string;
+  won: boolean;
+  eliminated: boolean;
+  trophyDelta: number;
+}
+
+export interface MatchHistoryEntry {
+  id: string;
+  roomCode: string;
+  playedAt: number;
+  winReason: WinReason | null;
+  winnerUserId: string | null;
+  specialMoveKind: SpecialMoveKind | null;
+  participants: MatchHistoryParticipant[];
+}
+
+export type FriendRelationStatus = 'none' | 'pending_in' | 'pending_out' | 'accepted';
+
+export interface FriendEntry {
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  nameStyle: NameStyleId;
+  avatarFrame: AvatarFrameId;
+  playerTitle: PlayerTitleId;
+  trophies: number;
+  rank: RankInfo;
+  createdAt: number;
+  online?: boolean;
+  roomCode?: string | null;
+}
+
+export interface FriendsOverview {
+  friends: FriendEntry[];
+  incoming: FriendEntry[];
+  outgoing: FriendEntry[];
+}
+
+export interface PublicProfileView {
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  nameStyle: NameStyleId;
+  playerTitle: PlayerTitleId;
+  avatarFrame: AvatarFrameId;
+  battleBanner: BattleBannerId;
+  battleStat: BattleStatId;
+  achievements: AchievementId[];
+  stats: UserStats;
+  rank: RankInfo;
+  recentMatches: MatchHistoryEntry[];
+  friendStatus: FriendRelationStatus;
+}
+
+export interface RoomInviteEvent {
+  fromUserId: string;
+  fromName: string;
+  roomCode: string;
+  at: number;
 }
 
 /** One leaderboard row (top players by trophies). */
@@ -540,6 +691,9 @@ export interface TournamentSummary {
   maxPlayers: number;
   playersPerMatch: number;
   createdBy: string;
+  championUserId?: string | null;
+  championName?: string | null;
+  updatedAt?: number;
 }
 
 export interface TournamentPlayerView {

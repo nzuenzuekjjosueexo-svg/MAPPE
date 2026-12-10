@@ -48,6 +48,8 @@ export interface SeatBadgeProps {
    * sinon elle serait rognée par `overflow: hidden` de `.table-surface`.
    */
   emotePlacement?: 'top' | 'bottom';
+  /** Clic sur le siège pour consulter le profil public (joueurs humains). */
+  onClick?: () => void;
   style?: CSSProperties;
   className?: string;
 }
@@ -122,6 +124,7 @@ export function SeatBadge({
   mood = 'idle',
   emote = null,
   emotePlacement,
+  onClick,
   style,
   className = '',
 }: SeatBadgeProps) {
@@ -149,14 +152,29 @@ export function SeatBadge({
   const moodLabel = MOOD_LABELS[mood];
   if (moodLabel) states.push(moodLabel);
 
+  const CardTag = onClick ? 'button' : 'div';
+  const cardExtraProps = onClick
+    ? {
+        type: 'button' as const,
+        onClick,
+        'aria-label': `Voir le profil de ${player.name}`,
+      }
+    : {};
+
   return (
     <div className={`seat ${className}`} style={style} ref={seatRef}>
-      <div
-        className="seat-card"
+      <CardTag
+        className={[
+          'seat-card',
+          onClick ? 'text-left cursor-pointer hover:border-[#00D4FF]/50 transition' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
         data-awaited={awaited ? 'true' : undefined}
         data-offline={offline ? 'true' : undefined}
         data-eliminated={player.eliminated ? 'true' : undefined}
         data-mood={mood !== 'idle' ? mood : undefined}
+        {...cardExtraProps}
       >
         <PlayerAvatar
           size="match"
@@ -242,7 +260,7 @@ export function SeatBadge({
           {player.name}
           {states.length > 0 ? ` — ${states.join(', ')}` : ''}
         </span>
-      </div>
+      </CardTag>
 
       {emote && (
         <EmoteBubble

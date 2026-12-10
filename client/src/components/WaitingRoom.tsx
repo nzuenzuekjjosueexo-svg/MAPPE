@@ -1,6 +1,15 @@
 import { useState } from 'react';
-import type { RoomView } from '../types';
-import { IconBot, IconCrown, IconGlobe, IconLock, IconShare } from './Icons';
+import {
+  BOT_DIFFICULTIES,
+  BOT_DIFFICULTY_LABELS,
+  LOBBY_CHAT_LABELS,
+  LOBBY_CHAT_PRESETS,
+  type BotDifficulty,
+  type LobbyChatBroadcast,
+  type LobbyChatPresetId,
+  type RoomView,
+} from '../types';
+import { IconBot, IconCrown, IconGlobe, IconLock, IconShare, IconUser } from './Icons';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 
 interface WaitingRoomProps {
@@ -10,7 +19,13 @@ interface WaitingRoomProps {
   joinedViaQuickMatch: boolean;
   autoStartSecondsLeft: number | null;
   onStart: () => void;
-  onAddBot?: () => Promise<boolean>;
+  onAddBot?: (difficulty?: BotDifficulty) => Promise<boolean>;
+  onSetSeriesTarget?: (target: 1 | 2) => Promise<boolean>;
+  onKickPlayer?: (userId: string) => Promise<boolean>;
+  onOpenFriends?: () => void;
+  lobbyChatMessages?: LobbyChatBroadcast[];
+  onSendLobbyChat?: (presetId: LobbyChatPresetId) => Promise<boolean>;
+  onInspectPlayer?: (userId: string) => void;
   onLeave: () => void;
   onCancelQuickMatch: () => void;
   onClearError: () => void;
@@ -24,17 +39,27 @@ export function WaitingRoom({
   autoStartSecondsLeft,
   onStart,
   onAddBot,
+  onSetSeriesTarget,
+  onKickPlayer,
+  onOpenFriends,
+  lobbyChatMessages = [],
+  onSendLobbyChat,
+  onInspectPlayer,
   onLeave,
   onCancelQuickMatch,
   onClearError,
 }: WaitingRoomProps) {
   const [copied, setCopied] = useState<'none' | 'code' | 'link'>('none');
   const [addingBot, setAddingBot] = useState(false);
+  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>(room.botDifficulty ?? 'normal');
+  const [chatBusy, setChatBusy] = useState(false);
   const isHost = room.hostId === playerId;
+  const isSpectator = Boolean(room.isSpectator);
   const isPublic = room.visibility === 'public';
   const count = room.playerOrder.length;
   const canStart = isHost && count >= 2;
-  const canAddBot = isHost && !room.tournamentId && count < room.maxPlayers && Boolean(onAddBot);
+  const canAddBot =
+    isHost && !isSpectator && !room.tournamentId && count < room.maxPlayers && Boolean(onAddBot);
   const countdown = room.autoStart?.secondsLeft ?? autoStartSecondsLeft;
   const showCountdown = countdown != null && count >= 2;
   const leave = joinedViaQuickMatch ? onCancelQuickMatch : onLeave;
@@ -72,8 +97,15 @@ export function WaitingRoom({
   const handleAddBot = async () => {
     if (!onAddBot || addingBot) return;
     setAddingBot(true);
-    await onAddBot();
+    await onAddBot(botDifficulty);
     setAddingBot(false);
+  };
+
+  const handleSendChat = async (presetId: LobbyChatPresetId) => {
+    if (!onSendLobbyChat || chatBusy) return;
+    setChatBusy(true);
+    await onSendLobbyChat(presetId);
+    setChatBusy(false);
   };
 
   return (
@@ -88,6 +120,11 @@ export function WaitingRoom({
                 <IconLock className="w-3.5 h-3.5 text-[#8D98A8]" />
               )}
               <span>{isPublic ? 'Salon public · partie rapide' : 'Salon privé'}</span>
+              {room.seriesTarget === 2 && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-400/30 text-[0.65rem] font-semibold">
+                  Best-of-3
+                </span>
+              )}
             </p>
             <h1 className="text-xl sm:text-2xl font-display font-extrabold text-slate-50 mt-0.5">
               Salle d’attente
@@ -97,6 +134,19 @@ export function WaitingRoom({
             {count}/{room.maxPlayers} joueurs
           </span>
         </header>
+
+        {(isSpectator || (room.spectatorCount ?? 0) > 0) && (
+          <div className="mb-4 px-4 py-2.5 rounded-xl bg-[#00D4FF]/10 border border-[#00D4FF]/30 text-xs text-[#C8D1DD] flex items-center justify-between gap-2">
+            <span>
+              {isSpectator
+                ? 'Vous observez cette table en mode spectateur.'
+                : 'Spectateurs connectés à la table'}
+            </span>
+            <span className="font-mono font-bold text-[#00D4FF]">
+              {room.spectatorCount ?? 1} spectateur{(room.spectatorCount ?? 1) > 1 ? 's' : ''}
+            </span>
+          </div>
+        )}
 
         <div className="studio-card p-5 sm:p-6">
           <div className="grid gap-4 sm:grid-cols-2 items-stretch mb-5">
@@ -116,16 +166,28 @@ export function WaitingRoom({
               </span>
             </button>
 
-            <div className="flex flex-col justify-between gap-2.5">
-              {!room.tournamentId && (
-                <button
-                  type="button"
-                  onClick={shareLink}
-                  className="btn-secondary flex-1 min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm text-[#00D4FF]"
-                >
-                  <IconShare className="w-4 h-4" />
-                  <span>{copied === 'link' ? 'Lien copié' : 'Partager le lien d’invitation'}</span>
-                </button>
+            <div className="flex flex-col justify-between gap-2">
+              {!room.tournamentId && !isSpectator && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={shareLink}
+                    className="btn-secondary flex-1 min-h-[42px] px-3 py-2 rounded-xl text-xs text-[#00D4FF]"
+                  >
+                    <IconShare className="w-4 h-4 shrink-0" />
+                    <span>{copied === 'link' ? 'Lien copié' : 'Partager le lien'}</span>
+                  </button>
+                  {onOpenFriends && (
+                    <button
+                      type="button"
+                      onClick={onOpenFriends}
+                      className="btn-secondary min-h-[42px] px-3 py-2 rounded-xl text-xs text-slate-100 shrink-0"
+                    >
+                      <IconUser className="w-4 h-4 text-[#00D4FF]" />
+                      <span>Inviter un ami</span>
+                    </button>
+                  )}
+                </div>
               )}
 
               {showCountdown ? (
@@ -137,15 +199,36 @@ export function WaitingRoom({
                 </div>
               ) : (
                 <div className="studio-subcard px-4 py-3 text-xs text-[#8D98A8] flex items-center">
-                  {isHost
-                    ? canStart
-                      ? 'Vous pouvez lancer la partie.'
-                      : 'Minimum 2 joueurs pour démarrer.'
-                    : 'En attente du lancement par l’hôte.'}
+                  {isSpectator
+                    ? 'En attente du lancement de la partie.'
+                    : isHost
+                      ? canStart
+                        ? 'Vous pouvez lancer la partie.'
+                        : 'Minimum 2 joueurs pour démarrer.'
+                      : 'En attente du lancement par l’hôte.'}
                 </div>
               )}
             </div>
           </div>
+
+          {isHost && !isSpectator && !room.tournamentId && onSetSeriesTarget && (
+            <div className="mb-4 studio-subcard p-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-200">Format de la table</span>
+              <div className="grid grid-cols-2 gap-1 seg-track w-full sm:w-auto sm:min-w-[230px]">
+                {([1, 2] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    data-active={(room.seriesTarget ?? 1) === t}
+                    onClick={() => void onSetSeriesTarget(t)}
+                    className="seg-btn py-1.5 px-3 text-xs"
+                  >
+                    {t === 1 ? '1 manche' : 'Best-of-3'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8D98A8] mb-2.5">
             Joueurs autour de la table
@@ -157,6 +240,8 @@ export function WaitingRoom({
               const isMe = id === playerId;
               const host = id === room.hostId;
               const isBot = p.isBot ?? id.startsWith('bot_');
+              const canInspect = !isBot && !isMe && Boolean(onInspectPlayer);
+              const canKick = isHost && !isMe && !room.tournamentId && Boolean(onKickPlayer);
               return (
                 <li
                   key={id}
@@ -170,19 +255,36 @@ export function WaitingRoom({
                     isBot={isBot}
                   />
                   <div className="min-w-0 flex-1">
-                    <StyledPlayerName
-                      name={p.name}
-                      nameStyle={p.nameStyle}
-                      playerTitle={p.playerTitle}
-                      isBot={isBot}
-                      showTitle
-                      suffix={
-                        isMe ? (
-                          <span className="text-[#8D98A8] font-normal shrink-0">(vous)</span>
-                        ) : undefined
-                      }
-                      nameClassName="text-sm font-semibold text-slate-100"
-                    />
+                    {canInspect ? (
+                      <button
+                        type="button"
+                        onClick={() => onInspectPlayer?.(id)}
+                        className="text-left max-w-full hover:underline"
+                      >
+                        <StyledPlayerName
+                          name={p.name}
+                          nameStyle={p.nameStyle}
+                          playerTitle={p.playerTitle}
+                          isBot={isBot}
+                          showTitle
+                          nameClassName="text-sm font-semibold text-slate-100"
+                        />
+                      </button>
+                    ) : (
+                      <StyledPlayerName
+                        name={p.name}
+                        nameStyle={p.nameStyle}
+                        playerTitle={p.playerTitle}
+                        isBot={isBot}
+                        showTitle
+                        suffix={
+                          isMe ? (
+                            <span className="text-[#8D98A8] font-normal shrink-0">(vous)</span>
+                          ) : undefined
+                        }
+                        nameClassName="text-sm font-semibold text-slate-100"
+                      />
+                    )}
                     {(host || isBot) && (
                       <div className="text-[0.68rem] text-[#8D98A8] flex items-center gap-2 mt-0.5">
                         {host && (
@@ -198,6 +300,15 @@ export function WaitingRoom({
                       </div>
                     )}
                   </div>
+                  {canKick && (
+                    <button
+                      type="button"
+                      onClick={() => void onKickPlayer?.(id)}
+                      className="btn-secondary min-h-[30px] px-2.5 rounded-lg text-[0.7rem] text-rose-300 shrink-0"
+                    >
+                      Exclure
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -216,19 +327,65 @@ export function WaitingRoom({
           </ul>
 
           {canAddBot && (
-            <div className="mt-4">
+            <div className="mt-4 studio-subcard p-3 flex flex-col gap-2.5">
+              <div className="grid grid-cols-3 gap-1 seg-track">
+                {BOT_DIFFICULTIES.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    data-active={botDifficulty === d}
+                    onClick={() => setBotDifficulty(d)}
+                    className="seg-btn py-1.5 text-xs"
+                  >
+                    {BOT_DIFFICULTY_LABELS[d]}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={handleAddBot}
                 disabled={addingBot}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-sm font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-400/30 transition hover:bg-emerald-500/18 disabled:opacity-45 flex items-center justify-center gap-2"
+                className="w-full min-h-[42px] py-2 px-4 rounded-xl text-sm font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-400/30 transition hover:bg-emerald-500/18 disabled:opacity-45 flex items-center justify-center gap-2"
               >
                 <IconBot className="w-4 h-4" />
                 <span>{addingBot ? 'Ajout du robot…' : 'Ajouter un robot'}</span>
               </button>
-              <p className="mt-1.5 text-center text-[0.7rem] text-[#8D98A8]">
+              <p className="text-center text-[0.7rem] text-[#8D98A8]">
                 Ajouter un robot passe la table en entraînement (sans trophées ni ELO).
               </p>
+            </div>
+          )}
+
+          {onSendLobbyChat && (
+            <div className="mt-4 studio-subcard p-3 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[0.68rem] uppercase tracking-wider font-semibold text-[#8D98A8]">
+                  Messages rapides du salon
+                </span>
+              </div>
+              {lobbyChatMessages.length > 0 && (
+                <ul className="max-h-28 overflow-y-auto flex flex-col gap-1 text-xs pr-1">
+                  {lobbyChatMessages.map((msg, idx) => (
+                    <li key={`${msg.userId}-${msg.at}-${idx}`} className="text-slate-200">
+                      <span className="font-semibold text-[#00D4FF]">{msg.displayName} : </span>
+                      <span>{LOBBY_CHAT_LABELS[msg.presetId]}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {LOBBY_CHAT_PRESETS.map((presetId) => (
+                  <button
+                    key={presetId}
+                    type="button"
+                    disabled={chatBusy}
+                    onClick={() => void handleSendChat(presetId)}
+                    className="btn-secondary min-h-[32px] px-2.5 py-1 rounded-lg text-[0.7rem]"
+                  >
+                    {LOBBY_CHAT_LABELS[presetId]}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -256,7 +413,11 @@ export function WaitingRoom({
             >
               {leaveLabel}
             </button>
-            {isHost ? (
+            {isSpectator ? (
+              <div className="flex-1 min-h-[48px] grid place-items-center py-3 px-3 rounded-xl bg-[#11131B] border border-white/8 text-sm text-[#8D98A8] text-center">
+                Mode spectateur — la partie démarrera bientôt
+              </div>
+            ) : isHost ? (
               <button
                 type="button"
                 onClick={onStart}

@@ -37,6 +37,7 @@ export function buildSessionCookieHeader(token: string, opts: SessionCookieOptio
     opts.secure && opts.crossSite ? 'SameSite=None' : 'SameSite=Lax',
   ];
   if (opts.secure) attrs.push('Secure');
+  if (opts.secure && opts.crossSite) attrs.push('Partitioned');
   return attrs.join('; ');
 }
 
@@ -50,5 +51,6 @@ export function buildClearSessionCookieHeader(opts: SessionCookieOptions): strin
     opts.secure && opts.crossSite ? 'SameSite=None' : 'SameSite=Lax',
   ];
   if (opts.secure) attrs.push('Secure');
+  if (opts.secure && opts.crossSite) attrs.push('Partitioned');
   return attrs.join('; ');
 }

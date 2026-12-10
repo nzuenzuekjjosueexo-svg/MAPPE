@@ -12,7 +12,8 @@ import {
   rooms,
   setPostDealHook,
 } from '../game/turnManager.js';
-import type { RoomState } from '../types/game.js';
+import type { BotDifficulty, RoomState } from '../types/game.js';
+import { DEFAULT_BOT_DIFFICULTY, isBotDifficulty } from '../types/game.js';
 import { decideBotAction } from './botBrain.js';
 import {
   createBotDisplayName,
@@ -178,6 +179,7 @@ export function createBotRoom(
   hostName: string,
   hostSocketId: string,
   botCount: number,
+  difficulty: BotDifficulty = DEFAULT_BOT_DIFFICULTY,
 ): CreateBotRoomResult {
   if (botCount < 1 || botCount > 3) {
     return { ok: false, error: 'Nombre de robots invalide (1 à 3).' };
@@ -188,6 +190,7 @@ export function createBotRoom(
 
   const roomCode = generateUniqueRoomCode(rooms);
   const room = createEmptyRoom(roomCode, 'private');
+  room.botDifficulty = isBotDifficulty(difficulty) ? difficulty : DEFAULT_BOT_DIFFICULTY;
   rooms[roomCode] = room;
 
   const hostResult = addPlayerToRoom(room, hostUserId, hostName, hostSocketId);
@@ -207,7 +210,10 @@ export function createBotRoom(
 }
 
 /** Adds a single bot to a lobby room (host-only). Returns false when full or invalid. */
-export function addBotToRoom(roomCode: string): { ok: boolean; error?: string } {
+export function addBotToRoom(
+  roomCode: string,
+  difficulty?: BotDifficulty,
+): { ok: boolean; error?: string } {
   const room = rooms[roomCode];
   if (!room) return { ok: false, error: 'Salle introuvable.' };
   if (room.gamePhase !== 'lobby') {
@@ -215,6 +221,9 @@ export function addBotToRoom(roomCode: string): { ok: boolean; error?: string } 
   }
   if (isRoomFull(room)) {
     return { ok: false, error: 'La salle est pleine (4 joueurs max).' };
+  }
+  if (difficulty && isBotDifficulty(difficulty)) {
+    room.botDifficulty = difficulty;
   }
 
   const botIndex = room.playerOrder.filter((id) => isBotUserId(id)).length;

@@ -9,6 +9,7 @@ import {
   type Pace,
 } from '../prefs/prefs';
 import { haptics } from '../utils/haptics';
+import { ambientMusic } from '../audio/ambient';
 import { sfx } from '../audio/sfx';
 import { SidePanel } from './SidePanel';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -155,7 +156,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       </Row>
 
       {prefs.sound && (
-        <Row label="Volume">
+        <Row label="Volume des effets">
           <input
             type="range"
             min={0}
@@ -169,6 +170,43 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
           />
         </Row>
       )}
+
+      <Row label="Musique d’ambiance" hint="Nappe sonore douce générée localement pendant vos parties.">
+        <Toggle
+          label="Musique d’ambiance"
+          checked={prefs.music}
+          onChange={(v) => {
+            setPrefs({ music: v });
+            if (v) ambientMusic.unlock();
+          }}
+        />
+      </Row>
+
+      {prefs.music && (
+        <Row label="Volume de la musique">
+          <input
+            type="range"
+            min={5}
+            max={100}
+            step={5}
+            value={Math.round(prefs.musicVolume * 100)}
+            onChange={(e) => setPrefs({ musicVolume: Number(e.target.value) / 100 })}
+            aria-label="Volume de la musique d’ambiance"
+            className="w-40 accent-[#00D4FF]"
+          />
+        </Row>
+      )}
+
+      <Row
+        label="Jeu 4 couleurs (daltonisme)"
+        hint="Affiche le Carreau en bleu et le Trèfle en vert pour distinguer immédiatement chaque couleur."
+      >
+        <Toggle
+          label="Mode 4 couleurs pour daltoniens"
+          checked={prefs.fourColorSuits}
+          onChange={(v) => setPrefs({ fourColorSuits: v })}
+        />
+      </Row>
 
       <Row
         label="Vibration"

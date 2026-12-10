@@ -21,20 +21,29 @@ export interface Prefs {
   pace: Pace;
   /** Effets sonores activés. */
   sound: boolean;
+  /** Musique d'ambiance activée. */
+  music: boolean;
+  /** Volume de la musique d'ambiance, 0..1. */
+  musicVolume: number;
   /** Retour haptique activé (ignoré si `navigator.vibrate` est absent). */
   haptics: boolean;
   /** Volume global des effets, 0..1. */
   volume: number;
   /** Intensité des effets festifs. */
   intensity: Intensity;
+  /** Jeu à 4 couleurs (accessibilité daltonisme : Carreau bleu, Trèfle vert). */
+  fourColorSuits: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
   pace: 'normal',
   sound: true,
+  music: false,
+  musicVolume: 0.35,
   haptics: true,
   volume: 0.7,
   intensity: 'normal',
+  fourColorSuits: false,
 };
 
 /**
@@ -91,12 +100,19 @@ export function sanitizePrefs(raw: unknown): Prefs {
   return {
     pace: isPace(o.pace) ? o.pace : DEFAULT_PREFS.pace,
     sound: typeof o.sound === 'boolean' ? o.sound : DEFAULT_PREFS.sound,
+    music: typeof o.music === 'boolean' ? o.music : DEFAULT_PREFS.music,
+    musicVolume:
+      typeof o.musicVolume === 'number' && Number.isFinite(o.musicVolume)
+        ? Math.min(1, Math.max(0, o.musicVolume))
+        : DEFAULT_PREFS.musicVolume,
     haptics: typeof o.haptics === 'boolean' ? o.haptics : DEFAULT_PREFS.haptics,
     volume:
       typeof o.volume === 'number' && Number.isFinite(o.volume)
         ? Math.min(1, Math.max(0, o.volume))
         : DEFAULT_PREFS.volume,
     intensity: isIntensity(o.intensity) ? o.intensity : DEFAULT_PREFS.intensity,
+    fourColorSuits:
+      typeof o.fourColorSuits === 'boolean' ? o.fourColorSuits : DEFAULT_PREFS.fourColorSuits,
   };
 }
 

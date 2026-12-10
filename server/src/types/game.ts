@@ -299,6 +299,89 @@ export interface EmoteBroadcast {
   at: number;
 }
 
+// ── Chat rapide du salon (liste blanche stricte) ────────────────────────────
+
+export const LOBBY_CHAT_PRESETS = [
+  'pret',
+  'attends',
+  'lance',
+  'revanche',
+  'bienvenue',
+  'bonne-chance',
+] as const;
+export type LobbyChatPresetId = (typeof LOBBY_CHAT_PRESETS)[number];
+
+export const LOBBY_CHAT_LABELS: Record<LobbyChatPresetId, string> = {
+  pret: 'Je suis prêt !',
+  attends: 'J’attends un ami…',
+  lance: 'On lance ?',
+  revanche: 'On fait une revanche ?',
+  bienvenue: 'Bienvenue à la table !',
+  'bonne-chance': 'Bonne chance à tous !',
+};
+
+export function isLobbyChatPresetId(value: unknown): value is LobbyChatPresetId {
+  return typeof value === 'string' && (LOBBY_CHAT_PRESETS as readonly string[]).includes(value);
+}
+
+export interface LobbyChatBroadcast {
+  roomCode: string;
+  userId: string;
+  displayName: string;
+  presetId: LobbyChatPresetId;
+  at: number;
+}
+
+// ── Difficulté des robots ────────────────────────────────────────────────────
+
+export const BOT_DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
+export type BotDifficulty = (typeof BOT_DIFFICULTIES)[number];
+export const DEFAULT_BOT_DIFFICULTY: BotDifficulty = 'normal';
+
+export function isBotDifficulty(value: unknown): value is BotDifficulty {
+  return typeof value === 'string' && (BOT_DIFFICULTIES as readonly string[]).includes(value);
+}
+
+// ── Quêtes quotidiennes & saison classée ─────────────────────────────────────
+
+export type DailyQuestKind =
+  | 'play_games'
+  | 'win_games'
+  | 'win_with_3'
+  | 'dump_all_win'
+  | 'win_streak_2';
+
+export interface DailyQuestItem {
+  kind: DailyQuestKind;
+  title: string;
+  description: string;
+  target: number;
+  progress: number;
+  completed: boolean;
+  rewardXp: number;
+  rewardTrophies: number;
+}
+
+export interface DailyQuestState {
+  dateKey: string;
+  firstWinClaimed: boolean;
+  quests: DailyQuestItem[];
+}
+
+export interface SeasonSummary {
+  seasonId: string;
+  label: string;
+  endsAt: number;
+  daysLeft: number;
+}
+
+export interface SpectatorEntry {
+  userId: string;
+  name: string;
+  socketId: string | null;
+  joinedAt: number;
+}
+
 /**
  * Auto-start countdown state for public/quick-match rooms (server-only timers).
  * Stripped from client snapshots — clients receive a derived `secondsLeft` instead.
@@ -379,6 +462,20 @@ export interface RoomState {
   unbeatenThrees: Record<string, number[]>;
   /** Coup spécial abouti sur cette partie, figé à la fin. */
   specialMove: SpecialMoveSummary | null;
+  /** Difficulté des robots de cette table. */
+  botDifficulty: BotDifficulty;
+  /** Spectateurs en lecture seule (aucune main ni coup possible). */
+  spectators: Record<string, SpectatorEntry>;
+  /** Joueurs ayant cliqué « Prêt pour la revanche » en fin de manche. */
+  rematchReadyIds: string[];
+  /** Format de série : 1 = manche simple, 2 = premier à 2 manches gagnantes (Bo3). */
+  seriesTarget: 1 | 2;
+  /** Manches gagnées dans la série courante par userId. */
+  seriesScores: Record<string, number>;
+  /** Historique complet des cartes déjà tombées dans la donne courante (mémoire IA). */
+  playedCardsHistory: Card[];
+  /** Votes d'expulsion en salon (cible -> liste des votants). */
+  kickVotes: Record<string, string[]>;
 }
 
 /** Coup spécial abouti, tel qu'il est diffusé au client et persisté. */
