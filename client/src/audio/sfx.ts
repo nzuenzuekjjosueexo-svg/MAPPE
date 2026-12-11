@@ -40,7 +40,15 @@ export type SfxName =
   /** Série de plis remportés : ding dont la hauteur monte avec la série. */
   | 'streak'
   /** Cartes ramassées vers la Banque. */
-  | 'collect';
+  | 'collect'
+  /** Clic sur un paquet mystère avant ouverture. */
+  | 'pack-tap'
+  /** Amélioration de rareté sur un paquet mystère. */
+  | 'pack-upgrade'
+  /** Ouverture d'un paquet Commun / Rare / Épique. */
+  | 'pack-open-rare'
+  /** Ouverture d'un paquet Mythique / Légendaire. */
+  | 'pack-open-legendary';
 
 type Ctx = AudioContext;
 
@@ -446,6 +454,56 @@ function render(name: SfxName, c: Ctx, out: AudioNode, t: number): void {
       });
       break;
     }
+
+    case 'pack-tap': {
+      const lp = lowpass(c, out, 3200);
+      tone(c, lp, 'triangle', 420, t, { a: 0.002, d: 0.06, s: 0.1, r: 0.05, peak: 0.2 }, 520, 60);
+      break;
+    }
+
+    case 'pack-upgrade': {
+      const lp = lowpass(c, out, 5000);
+      tone(c, lp, 'triangle', 523.25, t, { a: 0.004, d: 0.09, s: 0.2, r: 0.14, peak: 0.18 });
+      tone(c, lp, 'triangle', 783.99, t + 0.07, { a: 0.004, d: 0.12, s: 0.25, r: 0.22, peak: 0.2 });
+      break;
+    }
+
+    case 'pack-open-rare': {
+      const lp = lowpass(c, out, 5500);
+      [523.25, 659.25, 987.77].forEach((f, i) => {
+        tone(c, lp, 'triangle', f, t + i * 0.06, {
+          a: 0.004,
+          d: 0.12,
+          s: 0.3,
+          r: 0.28,
+          peak: 0.18,
+          hold: i === 2 ? 0.08 : 0,
+        });
+      });
+      break;
+    }
+
+    case 'pack-open-legendary': {
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1000, t);
+      lp.frequency.exponentialRampToValueAtTime(5200, t + 0.55);
+      lp.connect(out);
+      [523.25, 659.25, 783.99, 1046.5, 1567.98].forEach((f, i) => {
+        const last = i === 4;
+        const at = t + i * 0.075;
+        tone(c, lp, 'sawtooth', f, at, {
+          a: 0.006,
+          d: last ? 0.24 : 0.1,
+          s: last ? 0.45 : 0.25,
+          r: last ? 0.65 : 0.15,
+          peak: 0.19,
+          hold: last ? 0.22 : 0,
+        });
+        tone(c, lp, 'sine', f * 2, at, { a: 0.006, d: 0.12, s: 0.2, r: 0.25, peak: 0.08 });
+      });
+      break;
+    }
   }
 }
 
@@ -458,6 +516,8 @@ const MIN_GAP_MS: Partial<Record<SfxName, number>> = {
   countdown: 120,
   tick: 400,
   invalid: 200,
+  'pack-tap': 70,
+  'pack-upgrade': 90,
 };
 
 function now(): number {

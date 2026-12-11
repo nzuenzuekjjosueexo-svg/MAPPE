@@ -53,6 +53,18 @@
           "type": "integer",
           "description": "Prestige trophy count (starts at 0)."
         },
+        "coins": {
+          "type": "integer",
+          "description": "Gold coins balance earned from match wins (starts at 0)."
+        },
+        "shards": {
+          "type": "integer",
+          "description": "Universal cosmetic shards balance used to forge skins (starts at 0)."
+        },
+        "packMeta": {
+          "type": "object",
+          "description": "Daily/weekly progression caps, pity counters, and pending mystery packs queue."
+        },
         "cardBack": {
           "type": "string",
           "maxLength": 40,
@@ -111,6 +123,10 @@
           "type": "array",
           "description": "Unlocked achievement IDs allowlist (max 20 entries)."
         },
+        "purchasedCosmetics": {
+          "type": "array",
+          "description": "Cosmetics purchased with gold coins in shop (format '<kind>:<id>', max 100 entries)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -134,6 +150,9 @@
         "xp",
         "level",
         "trophies",
+        "coins",
+        "shards",
+        "packMeta",
         "cardBack",
         "preferredTableTheme",
         "skin",
@@ -144,6 +163,7 @@
         "battleStat",
         "trickFx",
         "achievements",
+        "purchasedCosmetics",
         "createdAt",
         "updatedAt"
       ]

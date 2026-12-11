@@ -63,6 +63,9 @@ export async function saveCloudProfile(
         xp: clean.xp,
         level: clean.level,
         trophies: clean.trophies,
+        coins: clean.coins,
+        shards: clean.shards,
+        packMeta: clean.packMeta,
         cardBack: clean.cardBack,
         preferredTableTheme: clean.preferredTableTheme,
         skin: clean.skin,
@@ -73,6 +76,7 @@ export async function saveCloudProfile(
         battleStat: clean.battleStat,
         trickFx: clean.trickFx,
         achievements: clean.achievements,
+        purchasedCosmetics: clean.purchasedCosmetics,
         updatedAt: serverTimestamp(),
       });
     }

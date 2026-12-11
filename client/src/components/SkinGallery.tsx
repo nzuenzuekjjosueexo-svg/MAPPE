@@ -8,18 +8,27 @@ import {
   preloadSkinGalleryPreviews,
   type LocalSkinCacheStatus,
 } from '../utils/skinPreloader';
-import { IconCheck, IconLock, IconTrophy } from './Icons';
+import { IconCheck, IconCoin, IconLock, IconShop, IconTrophy } from './Icons';
 
 export interface SkinGalleryProps {
   entries: CosmeticEntryView[];
   selectedId: string;
   level: number;
+  coins?: number;
   onSelect: (id: string) => Promise<boolean>;
+  onOpenShop?: () => void;
 }
 
 type SkinFilter = 'all' | 'unlocked' | 'locked';
 
-export function SkinGallery({ entries, selectedId, level, onSelect }: SkinGalleryProps) {
+export function SkinGallery({
+  entries,
+  selectedId,
+  level,
+  coins = 0,
+  onSelect,
+  onOpenShop,
+}: SkinGalleryProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [filter, setFilter] = useState<SkinFilter>('all');
   const [cacheStatus, setCacheStatus] = useState<LocalSkinCacheStatus | null>(null);
@@ -143,9 +152,20 @@ export function SkinGallery({ entries, selectedId, level, onSelect }: SkinGaller
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-[#8D98A8]">
           Débloquez les skins en jouant — par{' '}
-          <strong className="text-slate-200">trophées, victoires, séries ou exploits</strong> — ou via votre niveau XP.
+          <strong className="text-slate-200">trophées, victoires, séries ou exploits</strong> — ou achetez-les en boutique ({coins} pièces).
         </span>
-        <div className="inline-flex rounded-lg border border-white/10 bg-[#151822] p-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenShop && (
+            <button
+              type="button"
+              onClick={onOpenShop}
+              className="btn-secondary min-h-[32px] px-2.5 py-1 rounded-lg text-[0.72rem] whitespace-nowrap"
+            >
+              <IconShop className="w-3.5 h-3.5 text-amber-300" />
+              <span>Ouvrir la boutique</span>
+            </button>
+          )}
+          <div className="inline-flex rounded-lg border border-white/10 bg-[#151822] p-0.5">
           {(
             [
               ['all', `Tous (${visibleEntries.length})`],
@@ -167,6 +187,7 @@ export function SkinGallery({ entries, selectedId, level, onSelect }: SkinGaller
               {text}
             </button>
           ))}
+        </div>
         </div>
       </div>
 
@@ -198,17 +219,24 @@ export function SkinGallery({ entries, selectedId, level, onSelect }: SkinGaller
                     <IconLock className="w-3 h-3 shrink-0 mt-0.5" />
                   )}
                   <span className="leading-tight">
-                    {entry.unlockLabel ?? `Niv. ${entry.requiredLevel} (vous : ${level})`}
+                    {typeof entry.priceCoins === 'number'
+                      ? `${entry.priceCoins} pièces${typeof entry.priceShards === 'number' ? ` · ${entry.priceShards} Éclats` : ''} · ${entry.unlockLabel ?? 'Boutique · Paquets · Forge'}`
+                      : (entry.unlockLabel ?? `Niv. ${entry.requiredLevel} (vous : ${level})`)}
                   </span>
                 </span>
               ) : (
                 <span className="skin-card__lock inline-flex items-center justify-between gap-2 text-[#00D4FF]">
                   <span>{busyId === entry.id ? '…' : isSelected ? 'Équipé' : 'Équiper'}</span>
-                  {entry.altUnlock && (
+                  {entry.purchased ? (
+                    <span className="inline-flex items-center gap-1 text-[0.65rem] text-amber-200 truncate">
+                      <IconCoin className="w-3 h-3 shrink-0" />
+                      <span>Acheté</span>
+                    </span>
+                  ) : entry.altUnlock ? (
                     <span className="text-[0.65rem] text-[#8D98A8] truncate">
                       {entry.altUnlock.badge}
                     </span>
-                  )}
+                  ) : null}
                 </span>
               )}
             </button>

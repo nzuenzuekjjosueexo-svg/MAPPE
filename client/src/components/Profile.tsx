@@ -30,6 +30,7 @@ import {
   IconCheck,
   IconLock,
   IconMail,
+  IconShop,
   IconShuffle,
   IconTrash,
   IconTrophy,
@@ -48,6 +49,7 @@ interface ProfileProps {
   onSelectCardBack: (id: string) => Promise<boolean>;
   onSelectTableTheme: (id: string | null) => Promise<boolean>;
   onSelectSkin: (id: string) => Promise<boolean>;
+  onOpenShop?: () => void;
   onSelectNameStyle: (id: string) => Promise<boolean>;
   onSelectPlayerTitle: (id: string) => Promise<boolean>;
   onSelectAvatarFrame: (id: string) => Promise<boolean>;
@@ -121,6 +123,7 @@ export function Profile({
   onSelectCardBack,
   onSelectTableTheme,
   onSelectSkin,
+  onOpenShop,
   onSelectNameStyle,
   onSelectPlayerTitle,
   onSelectAvatarFrame,
@@ -169,6 +172,7 @@ export function Profile({
     : 'Session invitée sur cet appareil';
   const elo = stats?.elo ?? 1000;
   const trophies = stats?.trophies ?? 0;
+  const coins = stats?.coins ?? cosmetics?.coins ?? 0;
   const badge = rankStyle(rank);
 
   const activeProg = progression ?? cosmetics?.progression ?? null;
@@ -669,9 +673,23 @@ export function Profile({
 
           {/* Colonne droite : Cosmétiques */}
           <section className="studio-card p-5 sm:p-6 min-w-0">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-display font-bold text-slate-50">Personnalisation</h2>
-              <span className="text-xs text-[#8D98A8]">Niveau {level}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 className="text-base font-display font-bold text-slate-50">Personnalisation</h2>
+                <span className="text-xs text-[#8D98A8] tabular-nums">
+                  Niveau {level} · {coins} pièces d’or
+                </span>
+              </div>
+              {onOpenShop && (
+                <button
+                  type="button"
+                  onClick={onOpenShop}
+                  className="btn-secondary min-h-[36px] px-3 py-1.5 rounded-xl text-xs whitespace-nowrap"
+                >
+                  <IconShop className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Boutique</span>
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-4 gap-1 seg-track mb-4">
@@ -1167,7 +1185,9 @@ export function Profile({
                 entries={cosmetics?.skins ?? []}
                 selectedId={cosmetics?.selectedSkin ?? 'aucun'}
                 level={level}
+                coins={coins}
                 onSelect={onSelectSkin}
+                onOpenShop={onOpenShop}
               />
             )}
           </section>

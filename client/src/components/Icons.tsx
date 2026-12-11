@@ -250,6 +250,44 @@ export function IconTrash(props: IconProps) {
   );
 }
 
+export function IconCoin(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="5" strokeOpacity="0.45" />
+      <path d="M12 8.5v7M10 10.5c0-.8.9-1.5 2-1.5s2 .6 2 1.4c0 .9-1 1.3-2 1.6s-2 .7-2 1.6c0 .8.9 1.4 2 1.4s2-.6 2-1.4" />
+    </svg>
+  );
+}
+
+export function IconShop(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 9h16l-1.2 9.5a2 2 0 0 1-2 1.5H7.2a2 2 0 0 1-2-1.5L4 9Z" />
+      <path d="M8 9V6.5a4 4 0 0 1 8 0V9" />
+      <path d="M9.5 13.5h5" />
+    </svg>
+  );
+}
+
+export function IconShard(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 2.5 19.5 9 12 21.5 4.5 9 12 2.5Z" />
+      <path d="M12 2.5v19M4.5 9h15" strokeOpacity="0.55" />
+    </svg>
+  );
+}
+
+export function IconPack(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="5" y="3.5" width="14" height="17" rx="2.5" />
+      <path d="M5 8.5h14M12 11.5l1.4 2.4 2.6.4-1.9 1.8.4 2.6-2.5-1.3-2.5 1.3.4-2.6-1.9-1.8 2.6-.4 1.4-2.4Z" />
+    </svg>
+  );
+}
+
 export function SuitIcon({
   suit,
   className = 'inline-block w-[0.95em] h-[0.95em] align-[-0.12em]',

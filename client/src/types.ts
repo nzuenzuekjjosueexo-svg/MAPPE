@@ -347,6 +347,7 @@ export interface AccountStatus {
   battleStat?: BattleStatId;
   trickFx?: TrickFxId;
   achievements?: AchievementId[];
+  purchasedCosmetics?: string[];
 }
 
 /** Aggregated lifetime stats for a user. */
@@ -364,6 +365,12 @@ export interface UserStats {
   level?: number;
   /** Trophées : la progression compétitive affichée. Plancher à 0. */
   trophies?: number;
+  /** Pièces d'or gagnées en victoire, utilisables en boutique. */
+  coins?: number;
+  /** Éclats universels pour forger des skins. */
+  shards?: number;
+  /** Compteurs quotidiens/hebdomadaires et file de paquets mystères. */
+  economy?: PlayerEconomyStateView;
   winStreak?: number;
   bestWinStreak?: number;
   koraWins?: number;
@@ -597,6 +604,15 @@ export interface XpAward {
   unlocked: UnlockedCosmetic[];
 }
 
+/** Gain de pièces d'or d'une victoire. Poussé via l'événement `coins_awarded`. */
+export interface CoinAward {
+  userId: string;
+  coinsGained: number;
+  previousCoins: number;
+  coins: number;
+  source: 'win' | 'bot_win';
+}
+
 /** Sent by the server right after the guest-token handshake resolves the identity. */
 export interface AuthenticatedEvent {
   userId: string;
@@ -689,7 +705,14 @@ export interface JoinRandomRoomAck {
 }
 
 /** Top-level client view (explicit routing, not inferred from room presence). */
-export type AppView = 'home' | 'waiting' | 'game' | 'profile' | 'tournaments' | 'leaderboard';
+export type AppView =
+  | 'home'
+  | 'waiting'
+  | 'game'
+  | 'profile'
+  | 'shop'
+  | 'tournaments'
+  | 'leaderboard';
 
 // ── Phase 3: Tournaments ─────────────────────────────────────────────────────
 
@@ -860,6 +883,101 @@ export type TrickFxId =
   | 'pluie-or'
   | 'nova-prismatique';
 
+export type PackRarity = 'common' | 'rare' | 'epic' | 'mythic' | 'legendary';
+export type PackKind = 'standard' | 'epic_plus';
+export type PackSource =
+  | 'daily_win_1'
+  | 'daily_win_3'
+  | 'daily_win_6'
+  | 'daily_quests'
+  | 'shop';
+
+export interface PendingPackView {
+  id: string;
+  kind: PackKind;
+  source: PackSource;
+  createdAt: number;
+}
+
+export interface PlayerEconomyStateView {
+  dailyUtcKey: string;
+  dailyWins: number;
+  dailyMilestonesClaimed: number[];
+  dailyBotCoinWins: number;
+  dailyShopPacksBought: number;
+  weeklyUtcKey: string;
+  weeklyPrestigePacksBought: number;
+  questPackUtcKey: string | null;
+  pityMythic: number;
+  pityLegendary: number;
+  pendingPacks: PendingPackView[];
+}
+
+export interface PackShopInfoView {
+  dailyUtcKey: string;
+  weeklyUtcKey: string;
+  standardPrice: number;
+  epicPlusPrice: number;
+  dailyShopPacksBought: number;
+  dailyShopPacksRemaining: number;
+  maxDailyShopPacks: number;
+  weeklyPrestigePacksBought: number;
+  weeklyPrestigePacksRemaining: number;
+  maxWeeklyPrestigePacks: number;
+  pendingCount: number;
+  maxPendingPacks: number;
+  dailyWins: number;
+  dailyMilestonesClaimed: number[];
+  dailyPackMilestones: readonly number[];
+  dailyBotCoinWins: number;
+  maxDailyBotCoinWins: number;
+  questPackClaimedToday: boolean;
+  pityMythic: number;
+  pityMythicThreshold: number;
+  pityLegendary: number;
+  pityLegendaryThreshold: number;
+}
+
+export interface PackUnlockedCosmeticView {
+  kind: CosmeticKind;
+  id: string;
+  label: string;
+  tier?: 1 | 2 | 3;
+}
+
+export interface PackRewardDropView {
+  coinsGained: number;
+  xpGained: number;
+  shardsGained: number;
+  unlockedCosmetic: PackUnlockedCosmeticView | null;
+  duplicateConverted: boolean;
+  duplicateCoins: number;
+  duplicateShards: number;
+}
+
+export interface PackOpenOutcomeView {
+  packId: string;
+  packKind: PackKind;
+  rarity: PackRarity;
+  steps: PackRarity[];
+  pityTriggered: 'mythic' | 'legendary' | null;
+  reward: PackRewardDropView;
+  nextEconomy: PlayerEconomyStateView;
+}
+
+export interface WeeklyDealInfo {
+  weekKey: string;
+  skinId: SkinId;
+  discountPercent: number;
+}
+
+export interface MysteryPacksEarnedEvent {
+  userId: string;
+  newlyEarned: PendingPackView[];
+  totalPending: number;
+  economy: PlayerEconomyStateView;
+}
+
 /** Une entrée de catalogue enrichie de l'état du joueur courant. */
 export interface CosmeticEntryView {
   id: string;
@@ -867,6 +985,13 @@ export interface CosmeticEntryView {
   label: string;
   hint: string;
   requiredLevel: number;
+  tier?: 1 | 2 | 3;
+  priceCoins?: number;
+  priceShards?: number;
+  basePriceCoins?: number;
+  basePriceShards?: number;
+  weeklyDiscountPercent?: number;
+  purchased?: boolean;
   achievementId?: AchievementId;
   altUnlock?: CosmeticAltUnlockView;
   unlockLabel?: string;
@@ -874,13 +999,22 @@ export interface CosmeticEntryView {
   selected: boolean;
 }
 
-/** Ack de `get_cosmetics` / `select_cosmetic`. */
+/** Ack de `get_cosmetics` / `select_cosmetic` / `purchase_cosmetic` / paquets. */
 export interface CosmeticCatalogueAck {
   ok: boolean;
   error?: string;
   level?: number;
+  coins?: number;
+  shards?: number;
+  economy?: PlayerEconomyStateView;
+  weeklyDeal?: WeeklyDealInfo | null;
+  packShop?: PackShopInfoView | null;
+  outcome?: PackOpenOutcomeView;
+  pack?: PendingPackView | null;
   progression?: XpProgress;
   achievements?: AchievementId[];
+  purchasedCosmetics?: string[];
+  newlyPurchased?: boolean | string | null;
   selectedCardBack?: string;
   preferredTableTheme?: string | null;
   selectedSkin?: string;

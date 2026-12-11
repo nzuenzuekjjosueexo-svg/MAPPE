@@ -5,6 +5,8 @@ import { FxLayer } from './fx/FxLayer';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { FriendsModal } from './components/FriendsModal';
 import { PublicProfileModal } from './components/PublicProfileModal';
+import { MysteryPackModal } from './components/MysteryPackModal';
+import type { PackKind } from './types';
 import { useGame } from './hooks/useGame';
 import { applyPwaGlobalStatus, derivePwaStatus } from './utils/pwaStatusSync';
 import { forceSyncPwaAssets } from './pwa';
@@ -40,8 +42,11 @@ const TournamentBracket = lazy(() =>
 const TutorialMatch = lazy(() =>
   import('./components/TutorialMatch').then((m) => ({ default: m.TutorialMatch })),
 );
+const CosmeticShop = lazy(() =>
+  import('./components/CosmeticShop').then((m) => ({ default: m.CosmeticShop })),
+);
 
-const SUB_VIEWS = new Set(['tables', 'tournaments', 'leaderboard', 'profile']);
+const SUB_VIEWS = new Set(['tables', 'tournaments', 'leaderboard', 'profile', 'shop']);
 
 export function App() {
   const game = useGame();
@@ -100,6 +105,10 @@ export function App() {
     closeTableBrowser,
     exitTournamentView,
     selectCosmetic,
+    purchaseCosmetic,
+    purchaseMysteryPack,
+    openMysteryPack,
+    openShop,
   } = game;
 
   /**
@@ -109,6 +118,7 @@ export function App() {
    */
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
+  const [mysteryPackModalOpen, setMysteryPackModalOpen] = useState(false);
   const tutorialOpenRef = useRef(tutorialOpen);
   tutorialOpenRef.current = tutorialOpen;
 
@@ -203,6 +213,22 @@ export function App() {
     (id: string) => selectCosmetic('skin', id),
     [selectCosmetic],
   );
+
+  const handlePurchaseSkin = useCallback(
+    (id: string, currency: 'coins' | 'shards' = 'coins') =>
+      purchaseCosmetic('skin', id, currency),
+    [purchaseCosmetic],
+  );
+
+  const handlePurchaseMysteryPack = useCallback(
+    (kind: PackKind) => purchaseMysteryPack(kind),
+    [purchaseMysteryPack],
+  );
+
+  const openMysteryPacks = useCallback(() => {
+    clearError();
+    setMysteryPackModalOpen(true);
+  }, [clearError]);
 
   const handleSelectCardBack = useCallback(
     (id: string) => selectCosmetic('card_back', id),
@@ -370,6 +396,26 @@ export function App() {
       );
     }
 
+    if (game.appView === 'shop') {
+      return (
+        <CosmeticShop
+          connected={game.connected}
+          coins={game.stats?.coins ?? game.cosmetics?.coins ?? 0}
+          shards={game.stats?.shards ?? game.cosmetics?.shards ?? 0}
+          level={game.progression?.level ?? game.stats?.level ?? 1}
+          cosmetics={game.cosmetics}
+          error={game.error}
+          onLoadCosmetics={game.getCosmetics}
+          onPurchaseSkin={handlePurchaseSkin}
+          onPurchaseMysteryPack={handlePurchaseMysteryPack}
+          onOpenMysteryPacks={openMysteryPacks}
+          onSelectSkin={handleSelectSkin}
+          onClearError={clearError}
+          onBack={backHomeAndClear}
+        />
+      );
+    }
+
     if (game.appView === 'profile') {
       return (
         <Profile
@@ -387,6 +433,7 @@ export function App() {
           onSelectCardBack={handleSelectCardBack}
           onSelectTableTheme={handleSelectTableTheme}
           onSelectSkin={handleSelectSkin}
+          onOpenShop={openShop}
           onSelectNameStyle={handleSelectNameStyle}
           onSelectPlayerTitle={handleSelectPlayerTitle}
           onSelectAvatarFrame={handleSelectAvatarFrame}
@@ -476,6 +523,8 @@ export function App() {
           reconnectingPlayers={game.reconnectingPlayers}
           trophyAward={game.trophyAward}
           xpAward={game.xpAward}
+          coinAward={game.coinAward}
+          mysteryPackAward={game.mysteryPackAward}
           seatEmotes={game.seatEmotes}
           onSendEmote={game.sendEmote}
           connected={game.connected}
@@ -506,6 +555,8 @@ export function App() {
         onJoinRoom={game.joinRoom}
         onClearError={clearError}
         onOpenProfile={openProfile}
+        onOpenShop={openShop}
+        onOpenMysteryPacks={openMysteryPacks}
         onOpenTables={game.openTableBrowser}
         onOpenTournaments={game.openTournaments}
         onOpenLeaderboard={game.openLeaderboard}
@@ -564,6 +615,24 @@ export function App() {
         onAddFriend={game.sendFriendRequest}
         onRespondFriend={game.respondFriendRequest}
         onReportPlayer={game.reportPlayer}
+      />
+
+      <MysteryPackModal
+        open={mysteryPackModalOpen}
+        connected={game.connected}
+        pendingPacks={
+          game.stats?.economy?.pendingPacks ?? game.cosmetics?.economy?.pendingPacks ?? []
+        }
+        pityMythic={
+          game.stats?.economy?.pityMythic ?? game.cosmetics?.economy?.pityMythic ?? 0
+        }
+        pityLegendary={
+          game.stats?.economy?.pityLegendary ?? game.cosmetics?.economy?.pityLegendary ?? 0
+        }
+        onOpenPack={openMysteryPack}
+        onEquipSkin={handleSelectSkin}
+        onOpenShop={openShop}
+        onClose={() => setMysteryPackModalOpen(false)}
       />
 
       {game.roomInvite &&

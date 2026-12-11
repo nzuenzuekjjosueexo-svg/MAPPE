@@ -14,9 +14,11 @@ test('sanitizeCloudProfileInput normalise bornes, slugs et achievements', () => 
     elo: 40,
     xp: 999,
     level: 200,
+    coins: -25,
     cardBack: 'or-imperial',
     skin: 'not valid!!',
     achievements: ['triple_7_win', 'unknown_ach', 'triple_7_win'],
+    purchasedCosmetics: ['skin:royal', 'invalid_key', 'SKIN:Royal', 'bad:slug!'],
   });
 
   assert.equal(clean.ownerId, 'uid-1');
@@ -25,9 +27,11 @@ test('sanitizeCloudProfileInput normalise bornes, slugs et achievements', () => 
   assert.equal(clean.wins, 12);
   assert.equal(clean.elo, 100);
   assert.equal(clean.level, 60);
+  assert.equal(clean.coins, 0);
   assert.equal(clean.cardBack, 'or-imperial');
   assert.equal(clean.skin, 'aucun');
   assert.deepEqual(clean.achievements, ['triple_7_win']);
+  assert.deepEqual(clean.purchasedCosmetics, ['skin:royal']);
 });
 
 test('shouldRestoreCloudToServer restaure stats, pseudo personnalisé, cosmétiques et avatar sur serveur vierge', () => {
@@ -38,6 +42,7 @@ test('shouldRestoreCloudToServer restaure stats, pseudo personnalisé, cosmétiq
     xp: 0,
     level: 1,
     trophies: 0,
+    coins: 0,
   });
 
   const richCloud = sanitizeCloudProfileInput('uid-1', {
@@ -49,9 +54,24 @@ test('shouldRestoreCloudToServer restaure stats, pseudo personnalisé, cosmétiq
     xp: 420,
     level: 4,
     trophies: 75,
+    coins: 120,
+    purchasedCosmetics: ['skin:royal'],
   });
 
   assert.equal(shouldRestoreCloudToServer(emptyServer, richCloud, null, null), true);
+
+  // Cas pièces ou cosmétique acheté côté cloud mais absent du serveur
+  const coinsCloud = sanitizeCloudProfileInput('uid-1', {
+    displayName: 'alice.dupont',
+    coins: 40,
+  });
+  assert.equal(shouldRestoreCloudToServer(emptyServer, coinsCloud, null, null), true);
+
+  const boughtCloud = sanitizeCloudProfileInput('uid-1', {
+    displayName: 'alice.dupont',
+    purchasedCosmetics: ['skin:royal'],
+  });
+  assert.equal(shouldRestoreCloudToServer(emptyServer, boughtCloud, null, null), true);
 
   // Cas critique : aucune partie encore terminée mais pseudo modifié manuellement
   const renamedCloud = sanitizeCloudProfileInput('uid-1', {
@@ -79,4 +99,6 @@ test('shouldRestoreCloudToServer restaure stats, pseudo personnalisé, cosmétiq
   const built = buildCloudSnapshotFromState('uid-1', null, null, null, 'InviteTest');
   assert.equal(built.displayName, 'InviteTest');
   assert.equal(built.elo, 1000);
+  assert.equal(built.coins, 0);
+  assert.deepEqual(built.purchasedCosmetics, []);
 });

@@ -22,8 +22,14 @@ import type {
   TrickFxId,
   WinReason,
 } from '../types/game.js';
-import type { CosmeticDefinition, XpProgress } from '../game/xp.js';
+import type { CosmeticDefinition, CosmeticKind, XpProgress } from '../game/xp.js';
 import type { RankInfo } from '../game/trophies.js';
+import type {
+  PackKind,
+  PackOpenOutcome,
+  PendingPack,
+  PlayerEconomyState,
+} from '../game/economy.js';
 
 /** Compte persisté (invité ou enregistré). Miroir de la table `users`. */
 export interface StoredUser {
@@ -62,6 +68,8 @@ export interface StoredUser {
   trickFx?: TrickFxId;
   /** Exploits débloqués par le joueur. */
   achievements?: AchievementId[];
+  /** Cosmétiques achetés en boutique (`"<kind>:<id>"`). */
+  purchasedCosmetics?: string[];
 }
 
 /** Statistiques cumulées d'un joueur. Miroir de la table `stats`. */
@@ -88,6 +96,12 @@ export interface StoredStats {
   koraWins?: number;
   /** Progression des quêtes du jour (UTC). */
   dailyQuests?: DailyQuestState;
+  /** Solde de pièces d'or pour la boutique de cosmétiques. */
+  coins?: number;
+  /** Solde d'Éclats universels pour la forge de skins. */
+  shards?: number;
+  /** État économique quotidien / hebdomadaire et file de paquets mystères. */
+  economy?: PlayerEconomyState;
 }
 
 /** Variation de trophées sur UNE partie (événement `trophies_awarded`). */
@@ -163,11 +177,66 @@ export interface DailyQuestAward {
   bonusTrophies: number;
 }
 
+/** Pièces d'or gagnées suite à une victoire (événement `coins_awarded`). */
+export interface CoinAward {
+  userId: string;
+  coinsGained: number;
+  previousCoins: number;
+  coins: number;
+  source: 'win' | 'bot_win';
+}
+
+export interface PurchaseCosmeticResult {
+  ok: boolean;
+  error?: string;
+  coins: number;
+  shards?: number;
+  purchasedCosmetics: string[];
+  newlyPurchased?: string;
+}
+
+export interface MysteryPackAward {
+  userId: string;
+  newlyEarned: PendingPack[];
+  totalPending: number;
+  economy: PlayerEconomyState;
+}
+
+export interface BotWinRewardResult {
+  coinAward: CoinAward | null;
+  coins: number;
+  economy: PlayerEconomyState;
+  capReached: boolean;
+}
+
+export interface PurchaseMysteryPackResult {
+  ok: boolean;
+  error?: string;
+  coins: number;
+  shards: number;
+  pack?: PendingPack;
+  economy?: PlayerEconomyState;
+}
+
+export interface OpenMysteryPackResult {
+  ok: boolean;
+  error?: string;
+  outcome?: PackOpenOutcome;
+  coins: number;
+  shards: number;
+  xp: number;
+  level: number;
+  purchasedCosmetics: string[];
+  economy?: PlayerEconomyState;
+}
+
 /** Récompenses renvoyées par `recordGameResult`. */
 export interface GameRewards {
   xp: XpAward[];
   trophies: TrophyAward[];
   dailyQuests?: DailyQuestAward[];
+  coins?: CoinAward[];
+  mysteryPacks?: MysteryPackAward[];
 }
 
 export interface MatchHistoryParticipant {
@@ -318,6 +387,10 @@ export interface ProfileRestoreInput {
   battleStat?: string;
   trickFx?: string;
   achievements?: string[];
+  coins?: number;
+  shards?: number;
+  purchasedCosmetics?: string[];
+  packMeta?: Partial<PlayerEconomyState>;
 }
 
 // [MODIF] Toutes les méthodes passent en Promise<...> pour unifier SQLite local et PostgreSQL (pg.Pool) sans bloquer la boucle événementielle.
@@ -360,6 +433,25 @@ export interface PersistenceStore {
   setBattleBanner(userId: string, battleBanner: BattleBannerId): Promise<void>;
   setBattleStat(userId: string, battleStat: BattleStatId): Promise<void>;
   setTrickFx(userId: string, trickFx: TrickFxId): Promise<void>;
+  awardCoins(userId: string, amount: number, source?: 'win' | 'bot_win'): Promise<CoinAward | null>;
+  recordBotWin(userId: string, nowMs?: number): Promise<BotWinRewardResult | null>;
+  purchaseCosmetic(
+    userId: string,
+    kind: CosmeticKind,
+    id: string,
+    currency?: 'coins' | 'shards',
+    nowMs?: number,
+  ): Promise<PurchaseCosmeticResult>;
+  purchaseMysteryPack(
+    userId: string,
+    kind: PackKind,
+    nowMs?: number,
+  ): Promise<PurchaseMysteryPackResult>;
+  openMysteryPack(
+    userId: string,
+    packId?: string,
+    nowMs?: number,
+  ): Promise<OpenMysteryPackResult>;
 
   incrementStats(userId: string, delta: Partial<Omit<StoredStats, 'userId'>>): Promise<void>;
   getLeaderboard(limit: number): Promise<LeaderboardEntry[]>;

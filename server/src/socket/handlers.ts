@@ -47,11 +47,13 @@ import {
   AVATAR_FRAME_CATALOGUE,
   BATTLE_BANNER_CATALOGUE,
   BATTLE_STAT_CATALOGUE,
+  BOT_WIN_COINS,
   buildCosmeticEntries,
   CARD_BACK_CATALOGUE,
   findCosmetic,
   findUncataloguedIds,
   formatBattleStatLabel,
+  getWeeklyDeal,
   isCosmeticUnlocked,
   NAME_STYLE_CATALOGUE,
   PLAYER_TITLE_CATALOGUE,
@@ -61,6 +63,11 @@ import {
   TRICK_FX_CATALOGUE,
   type CosmeticKind,
 } from '../game/xp.js';
+import {
+  computePackShopInfo,
+  createEmptyEconomyState,
+  type PackKind,
+} from '../game/economy.js';
 import { currentSeasonSummary } from '../game/quests.js';
 import { rankForTrophies, RANK_LADDER } from '../game/trophies.js';
 import {
@@ -170,6 +177,20 @@ interface CreateRoomPayload {
 interface SelectCosmeticPayload {
   kind?: string;
   id?: string | null;
+}
+
+interface PurchaseCosmeticPayload {
+  kind?: string;
+  id?: string;
+  currency?: 'coins' | 'shards';
+}
+
+interface PurchaseMysteryPackPayload {
+  kind?: string;
+}
+
+interface OpenMysteryPackPayload {
+  packId?: string;
 }
 
 interface SendEmotePayload {
@@ -386,10 +407,17 @@ function invalidateCosmeticCache(userId: string): void {
 
 // [MODIF] Construction asynchrone du catalogue cosmétique (SQLite / PostgreSQL).
 async function buildCosmeticCatalogue(userId: string) {
+  const nowMs = Date.now();
   const [stats, user] = await Promise.all([getStats(userId), getStore().getUserById(userId)]);
   const level = stats.level;
   warmCosmeticCache(user, stats);
   const achievements: AchievementId[] = user?.achievements ?? [];
+  const purchasedCosmetics: string[] = user?.purchasedCosmetics ?? [];
+  const coins = Math.max(0, stats.coins ?? 0);
+  const shards = Math.max(0, stats.shards ?? 0);
+  const economy = stats.economy ?? createEmptyEconomyState(nowMs);
+  const weeklyDeal = getWeeklyDeal(nowMs);
+  const packShop = computePackShopInfo(economy, nowMs);
   const selectedCardBack: CardBackId = user?.cardBack ?? DEFAULT_CARD_BACK;
   const preferredTableTheme: TableTheme | null = user?.preferredTableTheme ?? null;
   const selectedSkin: SkinId = user?.skin ?? DEFAULT_SKIN;
@@ -402,8 +430,14 @@ async function buildCosmeticCatalogue(userId: string) {
 
   return {
     level,
+    coins,
+    shards,
+    economy,
+    weeklyDeal,
+    packShop,
     progression: progressForXp(stats.xp),
     achievements,
+    purchasedCosmetics,
     selectedCardBack,
     preferredTableTheme,
     selectedSkin,
@@ -413,15 +447,87 @@ async function buildCosmeticCatalogue(userId: string) {
     selectedBattleBanner,
     selectedBattleStat,
     selectedTrickFx,
-    cardBacks: buildCosmeticEntries(CARD_BACK_CATALOGUE, level, selectedCardBack, achievements, stats),
-    tableThemes: buildCosmeticEntries(TABLE_THEME_CATALOGUE, level, preferredTableTheme, achievements, stats),
-    skins: buildCosmeticEntries(SKIN_CATALOGUE, level, selectedSkin, achievements, stats),
-    nameStyles: buildCosmeticEntries(NAME_STYLE_CATALOGUE, level, selectedNameStyle, achievements, stats),
-    playerTitles: buildCosmeticEntries(PLAYER_TITLE_CATALOGUE, level, selectedPlayerTitle, achievements, stats),
-    avatarFrames: buildCosmeticEntries(AVATAR_FRAME_CATALOGUE, level, selectedAvatarFrame, achievements, stats),
-    battleBanners: buildCosmeticEntries(BATTLE_BANNER_CATALOGUE, level, selectedBattleBanner, achievements, stats),
-    battleStats: buildCosmeticEntries(BATTLE_STAT_CATALOGUE, level, selectedBattleStat, achievements, stats),
-    trickFx: buildCosmeticEntries(TRICK_FX_CATALOGUE, level, selectedTrickFx, achievements, stats),
+    cardBacks: buildCosmeticEntries(
+      CARD_BACK_CATALOGUE,
+      level,
+      selectedCardBack,
+      achievements,
+      stats,
+      purchasedCosmetics,
+      nowMs,
+    ),
+    tableThemes: buildCosmeticEntries(
+      TABLE_THEME_CATALOGUE,
+      level,
+      preferredTableTheme,
+      achievements,
+      stats,
+      purchasedCosmetics,
+      nowMs,
+    ),
+    skins: buildCosmeticEntries(
+      SKIN_CATALOGUE,
+      level,
+      selectedSkin,
+      achievements,
+      stats,
+      purchasedCosmetics,
+      nowMs,
+    ),
+    nameStyles: buildCosmeticEntries(
+      NAME_STYLE_CATALOGUE,
+      level,
+      selectedNameStyle,
+      achievements,
+      stats,
+      purchasedCosmetics,
+      nowMs,
+    ),
+    playerTitles: buildCosmeticEntries(
+      PLAYER_TITLE_CATALOGUE,
+      level,
+      selectedPlayerTitle,
+      achievements,
+      stats,
+      purchasedCosmetics,
+      nowMs,
+    ),
+    avatarFrames: buildCosmeticEntries(
+      AVATAR_FRAME_CATALOGUE,
+      level,
+      selectedAvatarFrame,
+      achievements,
+      stats,
+      purchasedCosmetics,
+      nowMs,
+    ),
+    battleBanners: buildCosmeticEntries(
+      BATTLE_BANNER_CATALOGUE,
+      level,
+      selectedBattleBanner,
+      achievements,
+      stats,
+      purchasedCosmetics,
+      nowMs,
+    ),
+    battleStats: buildCosmeticEntries(
+      BATTLE_STAT_CATALOGUE,
+      level,
+      selectedBattleStat,
+      achievements,
+      stats,
+      purchasedCosmetics,
+      nowMs,
+    ),
+    trickFx: buildCosmeticEntries(
+      TRICK_FX_CATALOGUE,
+      level,
+      selectedTrickFx,
+      achievements,
+      stats,
+      purchasedCosmetics,
+      nowMs,
+    ),
   };
 }
 
@@ -430,14 +536,21 @@ async function resolveHostTableTheme(userId: string, requested?: unknown): Promi
   const [stats, user] = await Promise.all([getStats(userId), getStore().getUserById(userId)]);
   const level = stats.level;
   const achievements = user?.achievements ?? [];
+  const purchasedCosmetics = user?.purchasedCosmetics ?? [];
   warmCosmeticCache(user, stats);
 
-  if (isTableTheme(requested) && isCosmeticUnlocked('table_theme', requested, level, achievements, stats)) {
+  if (
+    isTableTheme(requested) &&
+    isCosmeticUnlocked('table_theme', requested, level, achievements, stats, purchasedCosmetics)
+  ) {
     return requested;
   }
 
   const preferred = user?.preferredTableTheme ?? null;
-  if (preferred && isCosmeticUnlocked('table_theme', preferred, level, achievements, stats)) {
+  if (
+    preferred &&
+    isCosmeticUnlocked('table_theme', preferred, level, achievements, stats, purchasedCosmetics)
+  ) {
     return preferred;
   }
   return null;
@@ -794,6 +907,16 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
     void (async () => {
       const room = rooms[result.roomCode];
       if (room && shouldSkipStatsForRoom(room)) {
+        if (result.winnerUserId && !isBotId(result.winnerUserId)) {
+          const botResult = await getStore().recordBotWin(result.winnerUserId, BOT_WIN_COINS);
+          if (botResult) {
+            await emitStatsToUser(io, botResult.userId);
+            if (botResult.coinAward) {
+              const socketId = getSocketIdByUser(botResult.userId);
+              if (socketId) io.to(socketId).emit('coins_awarded', botResult.coinAward);
+            }
+          }
+        }
         return;
       }
       const rewards = await getStore().recordGameResult(result);
@@ -817,6 +940,17 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         if (isBotId(award.userId)) continue;
         const socketId = getSocketIdByUser(award.userId);
         if (socketId) io.to(socketId).emit('trophies_awarded', award);
+      }
+      for (const coinAward of rewards.coins ?? []) {
+        if (isBotId(coinAward.userId)) continue;
+        const socketId = getSocketIdByUser(coinAward.userId);
+        if (socketId) io.to(socketId).emit('coins_awarded', coinAward);
+      }
+      for (const packAward of rewards.mysteryPacks ?? []) {
+        if (isBotId(packAward.userId)) continue;
+        if (packAward.newlyEarned.length === 0) continue;
+        const socketId = getSocketIdByUser(packAward.userId);
+        if (socketId) io.to(socketId).emit('mystery_packs_earned', packAward);
       }
       for (const qAward of rewards.dailyQuests ?? []) {
         if (isBotId(qAward.userId)) continue;
@@ -971,6 +1105,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         const [stats, user] = await Promise.all([getStats(currentUserId), store.getUserById(currentUserId)]);
         const level = stats.level;
         const achievements = user?.achievements ?? [];
+        const purchasedCosmetics = user?.purchasedCosmetics ?? [];
         const id = payload?.id ?? null;
 
         if (id === null) {
@@ -1004,7 +1139,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           ack?.({ ok: false, error: 'Cosmétique introuvable.' });
           return;
         }
-        if (!isCosmeticUnlocked(kind, id, level, achievements, stats)) {
+        if (!isCosmeticUnlocked(kind, id, level, achievements, stats, purchasedCosmetics)) {
           ack?.({ ok: false, error: 'Cosmétique pas encore débloqué.' });
           return;
         }
@@ -1041,6 +1176,123 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       } catch (err) {
         console.error('[cosmétiques] échec select_cosmetic :', err);
         ack?.({ ok: false, error: 'Erreur interne.' });
+      }
+    });
+
+    socket.on('purchase_cosmetic', async (payload: PurchaseCosmeticPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'purchase_cosmetic', 20, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
+      const currentUserId = uid();
+      const kind = payload?.kind as CosmeticKind | undefined;
+      const id = typeof payload?.id === 'string' ? payload.id.trim() : '';
+      const currency: 'coins' | 'shards' = payload?.currency === 'shards' ? 'shards' : 'coins';
+      if (
+        (kind !== 'card_back' &&
+          kind !== 'table_theme' &&
+          kind !== 'skin' &&
+          kind !== 'name_style' &&
+          kind !== 'player_title' &&
+          kind !== 'avatar_frame' &&
+          kind !== 'battle_banner' &&
+          kind !== 'battle_stat' &&
+          kind !== 'trick_fx') ||
+        !id
+      ) {
+        ack?.({ ok: false, error: 'Cosmétique invalide.' });
+        return;
+      }
+
+      try {
+        const result = await getStore().purchaseCosmetic(currentUserId, kind, id, currency);
+        if (!result.ok) {
+          ack?.({
+            ok: false,
+            error: result.error ?? 'Achat impossible.',
+            coins: result.coins,
+            shards: result.shards,
+            purchasedCosmetics: result.purchasedCosmetics,
+          });
+          return;
+        }
+        invalidateCosmeticCache(currentUserId);
+        const catalogue = await buildCosmeticCatalogue(currentUserId);
+        ack?.({ ok: true, newlyPurchased: result.newlyPurchased, ...catalogue });
+        await emitStatsToUser(io, currentUserId);
+      } catch (err) {
+        console.error('[boutique] échec purchase_cosmetic :', err);
+        ack?.({ ok: false, error: 'Erreur interne lors de l’achat.' });
+      }
+    });
+
+    socket.on('purchase_mystery_pack', async (payload: PurchaseMysteryPackPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'purchase_mystery_pack', 20, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
+      const currentUserId = uid();
+      const rawKind = payload?.kind;
+      if (rawKind !== 'standard' && rawKind !== 'epic_plus') {
+        ack?.({ ok: false, error: 'Type de paquet invalide.' });
+        return;
+      }
+      const packKind: PackKind = rawKind;
+
+      try {
+        const result = await getStore().purchaseMysteryPack(currentUserId, packKind);
+        if (!result.ok) {
+          ack?.({
+            ok: false,
+            error: result.error ?? 'Achat du paquet impossible.',
+            coins: result.coins,
+            shards: result.shards,
+            economy: result.economy,
+          });
+          return;
+        }
+        const catalogue = await buildCosmeticCatalogue(currentUserId);
+        ack?.({ ok: true, pack: result.pack ?? null, ...catalogue });
+        await emitStatsToUser(io, currentUserId);
+      } catch (err) {
+        console.error('[boutique] échec purchase_mystery_pack :', err);
+        ack?.({ ok: false, error: 'Erreur interne lors de l’achat du paquet.' });
+      }
+    });
+
+    socket.on('open_mystery_pack', async (payload: OpenMysteryPackPayload | undefined, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'open_mystery_pack', 25, 60_000)) {
+        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        return;
+      }
+      const currentUserId = uid();
+      const packId = typeof payload?.packId === 'string' && payload.packId.trim()
+        ? payload.packId.trim()
+        : undefined;
+
+      try {
+        const result = await getStore().openMysteryPack(currentUserId, packId);
+        if (!result.ok || !result.outcome) {
+          ack?.({
+            ok: false,
+            error: result.error ?? 'Aucun paquet à ouvrir.',
+            coins: result.coins,
+            shards: result.shards,
+            economy: result.economy,
+          });
+          return;
+        }
+        invalidateCosmeticCache(currentUserId);
+        const catalogue = await buildCosmeticCatalogue(currentUserId);
+        ack?.({
+          ok: true,
+          outcome: result.outcome,
+          ...catalogue,
+        });
+        await emitStatsToUser(io, currentUserId);
+      } catch (err) {
+        console.error('[paquets] échec open_mystery_pack :', err);
+        ack?.({ ok: false, error: 'Erreur interne lors de l’ouverture du paquet.' });
       }
     });
 

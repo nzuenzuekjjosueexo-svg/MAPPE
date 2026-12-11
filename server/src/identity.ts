@@ -157,6 +157,7 @@ export interface AccountStatus {
   battleStat: BattleStatId;
   trickFx: TrickFxId;
   achievements: AchievementId[];
+  purchasedCosmetics: string[];
 }
 
 /** [MODIF] Résumé léger du compte pour l'écran de profil (async). */
@@ -181,6 +182,7 @@ export async function getAccountStatus(userId: string): Promise<AccountStatus | 
     battleStat: stored.battleStat ?? DEFAULT_BATTLE_STAT,
     trickFx: stored.trickFx ?? DEFAULT_TRICK_FX,
     achievements: stored.achievements ?? [],
+    purchasedCosmetics: stored.purchasedCosmetics ?? [],
   };
 }
 

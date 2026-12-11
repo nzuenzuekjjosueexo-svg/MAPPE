@@ -6,7 +6,14 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import type { Card as CardType, RoomView, TrophyAward, XpAward } from '../types';
+import type {
+  Card as CardType,
+  CoinAward,
+  MysteryPacksEarnedEvent,
+  RoomView,
+  TrophyAward,
+  XpAward,
+} from '../types';
 import type { TableDisplayView, TrickRecord } from '../hooks/useGame';
 import { useTurnTimer } from '../hooks/useTurnTimer';
 import {
@@ -47,9 +54,11 @@ import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import {
   IconBolt,
   IconCards,
+  IconCoin,
   IconCrown,
   IconHelp,
   IconLog,
+  IconPack,
   IconSliders,
   IconTrophy,
   SuitIcon,
@@ -87,6 +96,10 @@ export interface GameTableProps {
   trophyAward?: TrophyAward | null;
   /** Gain d'XP et déblocages de la partie qui vient de finir, ou null. */
   xpAward?: XpAward | null;
+  /** Gain de pièces d'or de la victoire qui vient de finir, ou null. */
+  coinAward?: CoinAward | null;
+  /** Paquets mystères gagnés lors de cette partie, ou null. */
+  mysteryPackAward?: MysteryPacksEarnedEvent | null;
   /** Emotes actives affichées sur les sièges. */
   seatEmotes?: Record<string, SeatEmote>;
   /** Envoi d'une emote via la roue radiale. */
@@ -155,6 +168,8 @@ export function GameTable({
   reconnectingPlayers = {},
   trophyAward = null,
   xpAward = null,
+  coinAward = null,
+  mysteryPackAward = null,
   seatEmotes = {},
   onSendEmote,
   connected = true,
@@ -1318,6 +1333,39 @@ export function GameTable({
                         </div>
                       </div>
                     )}
+                  </div>
+                )}
+
+                {coinAward && coinAward.coinsGained > 0 && (
+                  <div className="mt-3 studio-subcard rounded-xl border-amber-400/30 px-4 py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <IconCoin className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span className="text-xs font-semibold text-amber-100 truncate">
+                        Pièces d’or gagnées
+                      </span>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="font-display text-base font-extrabold text-amber-300 tabular-nums">
+                        +{coinAward.coinsGained}
+                      </span>
+                      <span className="ml-2 text-[0.7rem] text-[#8D98A8] tabular-nums">
+                        ({coinAward.coins} au total)
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {mysteryPackAward && mysteryPackAward.newlyEarned.length > 0 && (
+                  <div className="mt-3 studio-subcard rounded-xl border-[#00D4FF]/40 bg-[#0F1B28] px-4 py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <IconPack className="w-4 h-4 text-[#00D4FF] shrink-0" />
+                      <span className="text-xs font-semibold text-[#7CEBFF] truncate">
+                        +{mysteryPackAward.newlyEarned.length} Paquet{mysteryPackAward.newlyEarned.length > 1 ? 's' : ''} Mystère{mysteryPackAward.newlyEarned.length > 1 ? 's' : ''} gagné{mysteryPackAward.newlyEarned.length > 1 ? 's' : ''}
+                      </span>
+                    </div>
+                    <span className="text-[0.7rem] text-[#B4BECB] shrink-0 tabular-nums">
+                      ({mysteryPackAward.totalPending} prêt{mysteryPackAward.totalPending > 1 ? 's' : ''})
+                    </span>
                   </div>
                 )}
 

@@ -56,6 +56,58 @@ service cloud.firestore {
         ));
     }
 
+    function isValidPurchasedCosmeticsList(listVal) {
+      return listVal is list
+        && listVal.size() <= 100
+        && (listVal.size() == 0 || (
+          listVal[0] is string
+          && listVal[0].size() >= 3
+          && listVal[0].size() <= 64
+          && listVal[0].matches('^[a-z_]+:[a-z0-9\\-]+$')
+        ));
+    }
+
+    function isValidPackMeta(meta) {
+      return meta is map
+        && meta.keys().hasAll([
+          'dailyUtcKey',
+          'dailyWins',
+          'dailyMilestonesClaimed',
+          'dailyBotCoinWins',
+          'dailyShopPacksBought',
+          'weeklyUtcKey',
+          'weeklyPrestigePacksBought',
+          'questPackUtcKey',
+          'pityMythic',
+          'pityLegendary',
+          'pendingPacks'
+        ])
+        && meta.keys().hasOnly([
+          'dailyUtcKey',
+          'dailyWins',
+          'dailyMilestonesClaimed',
+          'dailyBotCoinWins',
+          'dailyShopPacksBought',
+          'weeklyUtcKey',
+          'weeklyPrestigePacksBought',
+          'questPackUtcKey',
+          'pityMythic',
+          'pityLegendary',
+          'pendingPacks'
+        ])
+        && meta.dailyUtcKey is string && meta.dailyUtcKey.size() <= 16
+        && meta.dailyWins is int && meta.dailyWins >= 0 && meta.dailyWins <= 500
+        && meta.dailyMilestonesClaimed is list && meta.dailyMilestonesClaimed.size() <= 3
+        && meta.dailyBotCoinWins is int && meta.dailyBotCoinWins >= 0 && meta.dailyBotCoinWins <= 5
+        && meta.dailyShopPacksBought is int && meta.dailyShopPacksBought >= 0 && meta.dailyShopPacksBought <= 2
+        && meta.weeklyUtcKey is string && meta.weeklyUtcKey.size() <= 16
+        && meta.weeklyPrestigePacksBought is int && meta.weeklyPrestigePacksBought >= 0 && meta.weeklyPrestigePacksBought <= 1
+        && (meta.questPackUtcKey == null || (meta.questPackUtcKey is string && meta.questPackUtcKey.size() <= 16))
+        && meta.pityMythic is int && meta.pityMythic >= 0 && meta.pityMythic <= 15
+        && meta.pityLegendary is int && meta.pityLegendary >= 0 && meta.pityLegendary <= 40
+        && meta.pendingPacks is list && meta.pendingPacks.size() <= 20;
+    }
+
     // ── Validation Blueprints (Anti-Update-Gap) ───────────────────────────────
     function isValidUserProfile(data) {
       return data.keys().hasAll([
@@ -70,6 +122,9 @@ service cloud.firestore {
           'xp',
           'level',
           'trophies',
+          'coins',
+          'shards',
+          'packMeta',
           'cardBack',
           'preferredTableTheme',
           'skin',
@@ -80,6 +135,7 @@ service cloud.firestore {
           'battleStat',
           'trickFx',
           'achievements',
+          'purchasedCosmetics',
           'createdAt',
           'updatedAt'
         ])
@@ -95,6 +151,9 @@ service cloud.firestore {
           'xp',
           'level',
           'trophies',
+          'coins',
+          'shards',
+          'packMeta',
           'cardBack',
           'preferredTableTheme',
           'skin',
@@ -105,6 +164,7 @@ service cloud.firestore {
           'battleStat',
           'trickFx',
           'achievements',
+          'purchasedCosmetics',
           'createdAt',
           'updatedAt'
         ])
@@ -121,6 +181,9 @@ service cloud.firestore {
         && data.xp is int && data.xp >= 0 && data.xp <= 100000000
         && data.level is int && data.level >= 1 && data.level <= 60
         && data.trophies is int && data.trophies >= 0 && data.trophies <= 1000000
+        && data.coins is int && data.coins >= 0 && data.coins <= 100000000
+        && data.shards is int && data.shards >= 0 && data.shards <= 10000000
+        && isValidPackMeta(data.packMeta)
         && isShortSlug(data.cardBack, 40)
         && isOptionalSlug(data.preferredTableTheme, 40)
         && isShortSlug(data.skin, 40)
@@ -131,6 +194,7 @@ service cloud.firestore {
         && isStatSlug(data.battleStat, 40)
         && isShortSlug(data.trickFx, 40)
         && isValidAchievementList(data.achievements)
+        && isValidPurchasedCosmeticsList(data.purchasedCosmetics)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -176,6 +240,9 @@ service cloud.firestore {
           'xp',
           'level',
           'trophies',
+          'coins',
+          'shards',
+          'packMeta',
           'cardBack',
           'preferredTableTheme',
           'skin',
@@ -186,6 +253,7 @@ service cloud.firestore {
           'battleStat',
           'trickFx',
           'achievements',
+          'purchasedCosmetics',
           'updatedAt'
         ]);
 

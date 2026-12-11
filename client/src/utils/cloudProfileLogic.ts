@@ -1,4 +1,10 @@
-import type { AccountStatus, CosmeticCatalogueAck, UserStats } from '../types';
+import type {
+  AccountStatus,
+  CosmeticCatalogueAck,
+  PendingPackView,
+  PlayerEconomyStateView,
+  UserStats,
+} from '../types';
 
 export const ALLOWED_ACHIEVEMENTS = [
   'triple_7_win',
@@ -20,6 +26,9 @@ export interface CloudProfileSnapshot {
   xp: number;
   level: number;
   trophies: number;
+  coins: number;
+  shards: number;
+  packMeta: PlayerEconomyStateView;
   cardBack: string;
   preferredTableTheme: string;
   skin: string;
@@ -30,6 +39,7 @@ export interface CloudProfileSnapshot {
   battleStat: string;
   trickFx: string;
   achievements: string[];
+  purchasedCosmetics: string[];
 }
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
@@ -51,6 +61,105 @@ export function cleanDisplayName(value: unknown): string {
   return value.replace(/\s+/g, ' ').trim().slice(0, 20);
 }
 
+function utcDayKey(nowMs: number = Date.now()): string {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+function utcWeekKey(nowMs: number = Date.now()): string {
+  const d = new Date(nowMs);
+  const utcDay = d.getUTCDay();
+  const diffToMonday = utcDay === 0 ? -6 : 1 - utcDay;
+  const mondayMs =
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + diffToMonday * 86_400_000;
+  return new Date(mondayMs).toISOString().slice(0, 10);
+}
+
+export function sanitizePackMeta(raw: unknown): PlayerEconomyStateView {
+  const today = utcDayKey();
+  const thisWeek = utcWeekKey();
+  if (!raw || typeof raw !== 'object') {
+    return {
+      dailyUtcKey: today,
+      dailyWins: 0,
+      dailyMilestonesClaimed: [],
+      dailyBotCoinWins: 0,
+      dailyShopPacksBought: 0,
+      weeklyUtcKey: thisWeek,
+      weeklyPrestigePacksBought: 0,
+      questPackUtcKey: null,
+      pityMythic: 0,
+      pityLegendary: 0,
+      pendingPacks: [],
+    };
+  }
+  const obj = raw as Record<string, unknown>;
+  const dailyUtcKey =
+    typeof obj.dailyUtcKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.dailyUtcKey)
+      ? obj.dailyUtcKey.slice(0, 16)
+      : today;
+  const weeklyUtcKey =
+    typeof obj.weeklyUtcKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.weeklyUtcKey)
+      ? obj.weeklyUtcKey.slice(0, 16)
+      : thisWeek;
+
+  const sameDay = dailyUtcKey === today;
+  const sameWeek = weeklyUtcKey === thisWeek;
+
+  const dailyMilestonesClaimed =
+    sameDay && Array.isArray(obj.dailyMilestonesClaimed)
+      ? Array.from(
+          new Set(
+            obj.dailyMilestonesClaimed
+              .map((m) => Number(m))
+              .filter((m): m is 1 | 3 | 6 => m === 1 || m === 3 || m === 6),
+          ),
+        ).sort((a, b) => a - b)
+      : [];
+
+  const pendingPacks: PendingPackView[] = [];
+  if (Array.isArray(obj.pendingPacks)) {
+    for (const item of obj.pendingPacks) {
+      if (pendingPacks.length >= 20) break;
+      if (!item || typeof item !== 'object') continue;
+      const p = item as Record<string, unknown>;
+      if (typeof p.id !== 'string' || !p.id.trim()) continue;
+      const kind = p.kind === 'epic_plus' ? 'epic_plus' : p.kind === 'standard' ? 'standard' : null;
+      const source =
+        p.source === 'daily_win_1' ||
+        p.source === 'daily_win_3' ||
+        p.source === 'daily_win_6' ||
+        p.source === 'daily_quests' ||
+        p.source === 'shop'
+          ? p.source
+          : null;
+      if (!kind || !source) continue;
+      pendingPacks.push({
+        id: p.id.slice(0, 64),
+        kind,
+        source,
+        createdAt: clampInt(p.createdAt, 0, 9_999_999_999_999, Date.now()),
+      });
+    }
+  }
+
+  return {
+    dailyUtcKey: today,
+    dailyWins: sameDay ? clampInt(obj.dailyWins, 0, 500, 0) : 0,
+    dailyMilestonesClaimed,
+    dailyBotCoinWins: sameDay ? clampInt(obj.dailyBotCoinWins, 0, 5, 0) : 0,
+    dailyShopPacksBought: sameDay ? clampInt(obj.dailyShopPacksBought, 0, 2, 0) : 0,
+    weeklyUtcKey: thisWeek,
+    weeklyPrestigePacksBought: sameWeek ? clampInt(obj.weeklyPrestigePacksBought, 0, 1, 0) : 0,
+    questPackUtcKey:
+      typeof obj.questPackUtcKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.questPackUtcKey)
+        ? obj.questPackUtcKey.slice(0, 16)
+        : null,
+    pityMythic: clampInt(obj.pityMythic, 0, 15, 0),
+    pityLegendary: clampInt(obj.pityLegendary, 0, 40, 0),
+    pendingPacks,
+  };
+}
+
 export function sanitizeCloudProfileInput(
   uid: string,
   raw: Partial<Record<keyof CloudProfileSnapshot, unknown>>,
@@ -65,6 +174,16 @@ export function sanitizeCloudProfileInput(
     ),
   ).slice(0, 20);
 
+  const rawPurchased = Array.isArray(raw.purchasedCosmetics) ? raw.purchasedCosmetics : [];
+  const purchasedCosmetics = Array.from(
+    new Set(
+      rawPurchased
+        .filter((k): k is string => typeof k === 'string')
+        .map((k) => k.trim().toLowerCase())
+        .filter((k) => /^[a-z_]+:[a-z0-9\-]+$/.test(k) && k.length <= 64),
+    ),
+  ).slice(0, 100);
+
   return {
     ownerId: uid,
     displayName: cleanDisplayName(raw.displayName),
@@ -77,6 +196,9 @@ export function sanitizeCloudProfileInput(
     xp: clampInt(raw.xp, 0, 100_000_000, 0),
     level: clampInt(raw.level, 1, 60, 1),
     trophies: clampInt(raw.trophies, 0, 1_000_000, 0),
+    coins: clampInt(raw.coins, 0, 100_000_000, 0),
+    shards: clampInt(raw.shards, 0, 10_000_000, 0),
+    packMeta: sanitizePackMeta(raw.packMeta),
     cardBack: cleanSlug(raw.cardBack, 'classique').toLowerCase(),
     preferredTableTheme: cleanSlug(raw.preferredTableTheme, '', true).toLowerCase(),
     skin: cleanSlug(raw.skin, 'aucun').toLowerCase(),
@@ -87,6 +209,7 @@ export function sanitizeCloudProfileInput(
     battleStat: cleanSlug(raw.battleStat, 'trophies'),
     trickFx: cleanSlug(raw.trickFx, 'classique').toLowerCase(),
     achievements,
+    purchasedCosmetics,
   };
 }
 
@@ -108,6 +231,9 @@ export function buildCloudSnapshotFromState(
     xp: stats?.xp ?? 0,
     level: stats?.level ?? cosmetics?.level ?? 1,
     trophies: stats?.trophies ?? 0,
+    coins: stats?.coins ?? cosmetics?.coins ?? 0,
+    shards: stats?.shards ?? cosmetics?.shards ?? 0,
+    packMeta: stats?.economy ?? cosmetics?.economy,
     cardBack: cosmetics?.selectedCardBack ?? account?.cardBack ?? 'classique',
     preferredTableTheme:
       cosmetics?.preferredTableTheme ?? account?.preferredTableTheme ?? '',
@@ -119,6 +245,8 @@ export function buildCloudSnapshotFromState(
     battleStat: cosmetics?.selectedBattleStat ?? account?.battleStat ?? 'trophies',
     trickFx: cosmetics?.selectedTrickFx ?? account?.trickFx ?? 'classique',
     achievements: cosmetics?.achievements ?? account?.achievements ?? [],
+    purchasedCosmetics:
+      cosmetics?.purchasedCosmetics ?? account?.purchasedCosmetics ?? [],
   });
 }
 
@@ -137,7 +265,8 @@ export function hasCustomCosmetics(snapshot: CloudProfileSnapshot): boolean {
     snapshot.battleBanner !== 'classique' ||
     snapshot.battleStat !== 'trophies' ||
     snapshot.trickFx !== 'classique' ||
-    snapshot.achievements.length > 0
+    snapshot.achievements.length > 0 ||
+    snapshot.purchasedCosmetics.length > 0
   );
 }
 
@@ -155,8 +284,18 @@ export function shouldRestoreCloudToServer(
   if (cloud.xp > server.xp) return true;
   if (cloud.level > server.level) return true;
   if (cloud.trophies > server.trophies) return true;
+  if (cloud.coins > server.coins) return true;
+  if (cloud.shards > server.shards) return true;
   if (cloud.elo !== server.elo && server.gamesPlayed === 0 && server.elo === 1000) return true;
   if (cloud.achievements.length > server.achievements.length) return true;
+  if (cloud.purchasedCosmetics.length > server.purchasedCosmetics.length) return true;
+  if (
+    server.gamesPlayed === 0 &&
+    (cloud.packMeta.pendingPacks.length > server.packMeta.pendingPacks.length ||
+      cloud.packMeta.pityLegendary > server.packMeta.pityLegendary)
+  ) {
+    return true;
+  }
 
   if (cloud.displayName) {
     if (!server.displayName) return true;

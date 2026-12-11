@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import pg, { type PoolClient, type PoolConfig } from 'pg';
 import type {
+  BotWinRewardResult,
+  CoinAward,
   CreateReportInput,
   CreateTournamentInput,
   DailyQuestAward,
@@ -13,9 +15,13 @@ import type {
   MatchHistoryEntry,
   MatchHistoryParticipant,
   MatchStatus,
+  MysteryPackAward,
+  OpenMysteryPackResult,
   PersistenceStore,
   ProfileRestoreInput,
   PublicProfileView,
+  PurchaseCosmeticResult,
+  PurchaseMysteryPackResult,
   StoredMatch,
   StoredStats,
   StoredTournament,
@@ -34,12 +40,34 @@ import {
   normalizeDailyQuests,
 } from '../game/quests.js';
 import {
+  canPurchaseShopPack,
+  createEmptyEconomyState,
+  evaluateBotWinEconomy,
+  evaluateMultiplayerWinEconomy,
+  evaluateQuestCompletionBonusPack,
+  MAX_PENDING_PACKS,
+  normalizeEconomyState,
+  rollMysteryPackOutcome,
+  unlockedCosmeticPurchaseKey,
+  type PackKind,
+  type PendingPack,
+  type PlayerEconomyState,
+} from '../game/economy.js';
+import {
+  computeGameCoins,
   computeGameXp,
+  cosmeticPurchaseKey,
   cosmeticsUnlockedBetween,
   cosmeticsUnlockedByProgress,
+  effectiveCosmeticPrice,
+  ensureEquippedSkinInPurchased,
+  type CosmeticKind,
   type CosmeticUnlockStats,
   evaluateUnlockedAchievements,
+  findCosmetic,
   isCosmeticUnlocked,
+  isDefinitionUnlocked,
+  isValidPurchaseKey,
   levelFromXp,
   progressForXp,
 } from '../game/xp.js';
@@ -86,9 +114,9 @@ const { Pool } = pg;
 
 // [MODIF] Colonnes explicites uniquement (aucun SELECT *) pour sécurité et performance réseau.
 const USER_COLS =
-  'user_id, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin, avatar_url, name_style, player_title, avatar_frame, battle_banner, battle_stat, trick_fx, achievements_json';
+  'user_id, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin, avatar_url, name_style, player_title, avatar_frame, battle_banner, battle_stat, trick_fx, achievements_json, purchased_cosmetics_json';
 const STATS_COLS =
-  'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies, win_streak, best_win_streak, kora_wins, daily_quests_json';
+  'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies, win_streak, best_win_streak, kora_wins, daily_quests_json, coins, shards, economy_json';
 const TOURNAMENT_COLS =
   'id, name, format, status, created_by, max_players, players_per_match, champion_user_id, created_at, updated_at';
 const TOURNAMENT_PLAYER_COLS = 'tournament_id, user_id, display_name, seed, eliminated, points';
@@ -111,6 +139,9 @@ function defaultStats(userId: string): StoredStats {
     bestWinStreak: 0,
     koraWins: 0,
     dailyQuests: buildDefaultDailyQuests(),
+    coins: 0,
+    shards: 0,
+    economy: createEmptyEconomyState(),
   };
 }
 
@@ -135,6 +166,7 @@ interface UserRow {
   battle_stat: string | null;
   trick_fx: string | null;
   achievements_json: string | null;
+  purchased_cosmetics_json: string | null;
 }
 
 interface StatsRow {
@@ -152,6 +184,9 @@ interface StatsRow {
   best_win_streak?: string | number;
   kora_wins?: string | number;
   daily_quests_json?: string | null;
+  coins?: string | number;
+  shards?: string | number;
+  economy_json?: string | null;
 }
 
 interface TournamentRow {
@@ -204,7 +239,24 @@ function parseAchievements(raw: string | null | undefined): AchievementId[] {
   }
 }
 
+function parsePurchasedCosmetics(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (isValidPurchaseKey(item)) seen.add(item);
+    }
+    return [...seen];
+  } catch {
+    return [];
+  }
+}
+
 function mapUser(row: UserRow): StoredUser {
+  const skin = isSkinId(row.skin) ? row.skin : DEFAULT_SKIN;
+  const parsedPurchased = parsePurchasedCosmetics(row.purchased_cosmetics_json);
   return {
     userId: row.user_id,
     displayName: row.display_name,
@@ -217,7 +269,7 @@ function mapUser(row: UserRow): StoredUser {
     lastSeen: Number(row.last_seen),
     cardBack: isCardBackId(row.card_back) ? row.card_back : DEFAULT_CARD_BACK,
     preferredTableTheme: isTableTheme(row.preferred_table_theme) ? row.preferred_table_theme : null,
-    skin: isSkinId(row.skin) ? row.skin : DEFAULT_SKIN,
+    skin,
     avatarUrl: row.avatar_url ?? null,
     nameStyle: isNameStyleId(row.name_style) ? row.name_style : DEFAULT_NAME_STYLE,
     playerTitle: isPlayerTitleId(row.player_title) ? row.player_title : DEFAULT_PLAYER_TITLE,
@@ -226,6 +278,7 @@ function mapUser(row: UserRow): StoredUser {
     battleStat: isBattleStatId(row.battle_stat) ? row.battle_stat : DEFAULT_BATTLE_STAT,
     trickFx: isTrickFxId(row.trick_fx) ? row.trick_fx : DEFAULT_TRICK_FX,
     achievements: parseAchievements(row.achievements_json),
+    purchasedCosmetics: ensureEquippedSkinInPurchased(skin, parsedPurchased),
   };
 }
 
@@ -235,6 +288,15 @@ function parseDailyQuests(raw: string | null | undefined) {
     return normalizeDailyQuests(JSON.parse(raw));
   } catch {
     return buildDefaultDailyQuests();
+  }
+}
+
+function parseEconomyJson(raw: string | null | undefined): PlayerEconomyState {
+  if (!raw) return createEmptyEconomyState();
+  try {
+    return normalizeEconomyState(JSON.parse(raw));
+  } catch {
+    return createEmptyEconomyState();
   }
 }
 
@@ -254,6 +316,9 @@ function mapStats(row: StatsRow): StoredStats {
     bestWinStreak: Number(row.best_win_streak ?? 0),
     koraWins: Number(row.kora_wins ?? 0),
     dailyQuests: parseDailyQuests(row.daily_quests_json),
+    coins: Math.max(0, Number(row.coins ?? 0)),
+    shards: Math.max(0, Number(row.shards ?? 0)),
+    economy: parseEconomyJson(row.economy_json),
   };
 }
 
@@ -374,7 +439,8 @@ export class PostgresStore implements PersistenceStore {
         battle_banner TEXT NOT NULL DEFAULT 'classique',
         battle_stat TEXT NOT NULL DEFAULT 'trophies',
         trick_fx TEXT NOT NULL DEFAULT 'classique',
-        achievements_json TEXT NOT NULL DEFAULT '[]'
+        achievements_json TEXT NOT NULL DEFAULT '[]',
+        purchased_cosmetics_json TEXT NOT NULL DEFAULT '[]'
       );
 
       ALTER TABLE users ADD COLUMN IF NOT EXISTS firebase_uid TEXT;
@@ -387,6 +453,7 @@ export class PostgresStore implements PersistenceStore {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS battle_stat TEXT NOT NULL DEFAULT 'trophies';
       ALTER TABLE users ADD COLUMN IF NOT EXISTS trick_fx TEXT NOT NULL DEFAULT 'classique';
       ALTER TABLE users ADD COLUMN IF NOT EXISTS achievements_json TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS purchased_cosmetics_json TEXT NOT NULL DEFAULT '[]';
 
       CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower
         ON users (LOWER(username))
@@ -417,13 +484,19 @@ export class PostgresStore implements PersistenceStore {
         win_streak INTEGER NOT NULL DEFAULT 0,
         best_win_streak INTEGER NOT NULL DEFAULT 0,
         kora_wins INTEGER NOT NULL DEFAULT 0,
-        daily_quests_json TEXT
+        daily_quests_json TEXT,
+        coins INTEGER NOT NULL DEFAULT 0,
+        shards INTEGER NOT NULL DEFAULT 0,
+        economy_json TEXT NOT NULL DEFAULT '{}'
       );
 
       ALTER TABLE stats ADD COLUMN IF NOT EXISTS win_streak INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE stats ADD COLUMN IF NOT EXISTS best_win_streak INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE stats ADD COLUMN IF NOT EXISTS kora_wins INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE stats ADD COLUMN IF NOT EXISTS daily_quests_json TEXT;
+      ALTER TABLE stats ADD COLUMN IF NOT EXISTS coins INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE stats ADD COLUMN IF NOT EXISTS shards INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE stats ADD COLUMN IF NOT EXISTS economy_json TEXT NOT NULL DEFAULT '{}';
 
       CREATE INDEX IF NOT EXISTS idx_stats_leaderboard
         ON stats (trophies DESC, elo DESC, wins DESC, games_played DESC);
@@ -630,8 +703,8 @@ export class PostgresStore implements PersistenceStore {
           user_id, display_name, device_token, username, password_hash,
           firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin,
           avatar_url, name_style, player_title, avatar_frame,
-          battle_banner, battle_stat, trick_fx, achievements_json
-        ) VALUES ($1, $2, $3, NULL, NULL, NULL, NULL, $4, $5, $6, NULL, $7, NULL, $8, $9, $10, $11, $12, $13, '[]')`,
+          battle_banner, battle_stat, trick_fx, achievements_json, purchased_cosmetics_json
+        ) VALUES ($1, $2, $3, NULL, NULL, NULL, NULL, $4, $5, $6, NULL, $7, NULL, $8, $9, $10, $11, $12, $13, '[]', '[]')`,
         [
           input.userId,
           displayName,
@@ -679,6 +752,7 @@ export class PostgresStore implements PersistenceStore {
         battleStat: DEFAULT_BATTLE_STAT,
         trickFx: DEFAULT_TRICK_FX,
         achievements: [],
+        purchasedCosmetics: [],
       };
     });
   }
@@ -744,14 +818,17 @@ export class PostgresStore implements PersistenceStore {
       const achievements = existing
         ? (existing.achievements ?? [])
         : (user.achievements ?? []).filter(isAchievementId);
+      const purchasedCosmetics = existing
+        ? (existing.purchasedCosmetics ?? [])
+        : (user.purchasedCosmetics ?? []).filter(isValidPurchaseKey);
 
       await client.query(
         `INSERT INTO users (
           user_id, display_name, device_token, username, password_hash,
           firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin,
           avatar_url, name_style, player_title, avatar_frame,
-          battle_banner, battle_stat, trick_fx, achievements_json
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+          battle_banner, battle_stat, trick_fx, achievements_json, purchased_cosmetics_json
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
         ON CONFLICT (user_id) DO UPDATE SET
           display_name = EXCLUDED.display_name,
           device_token = EXCLUDED.device_token,
@@ -781,6 +858,7 @@ export class PostgresStore implements PersistenceStore {
           battleStat,
           trickFx,
           JSON.stringify(achievements),
+          JSON.stringify(purchasedCosmetics),
         ],
       );
 
@@ -943,6 +1021,358 @@ export class PostgresStore implements PersistenceStore {
     ]);
   }
 
+  async awardCoins(
+    userId: string,
+    amount: number,
+    source: 'win' | 'bot_win' = 'bot_win',
+  ): Promise<CoinAward | null> {
+    const clean = Math.min(10_000, Math.max(0, Math.floor(amount)));
+    if (clean <= 0) return null;
+    return this.runInTransaction(async (client) => {
+      if (!(await this.getUserByIdWithClient(client, userId))) return null;
+      await this.ensureStatsRowWithClient(client, userId);
+      const lockedStatsRes = await client.query<{ coins: string | number }>(
+        'SELECT coins FROM stats WHERE user_id = $1 FOR UPDATE',
+        [userId],
+      );
+      const previousCoins = Math.max(0, Number(lockedStatsRes.rows[0]?.coins ?? 0));
+      const nextCoins = previousCoins + clean;
+      await client.query('UPDATE stats SET coins = $1 WHERE user_id = $2', [nextCoins, userId]);
+      return {
+        userId,
+        coinsGained: clean,
+        previousCoins,
+        coins: nextCoins,
+        source,
+      };
+    });
+  }
+
+  async recordBotWin(userId: string, nowMs: number = Date.now()): Promise<BotWinRewardResult | null> {
+    return this.runInTransaction(async (client) => {
+      if (!(await this.getUserByIdWithClient(client, userId))) return null;
+      await this.ensureStatsRowWithClient(client, userId);
+      const lockedStatsRes = await client.query<StatsRow>(
+        `SELECT ${STATS_COLS} FROM stats WHERE user_id = $1 FOR UPDATE`,
+        [userId],
+      );
+      const stats = lockedStatsRes.rows[0] ? mapStats(lockedStatsRes.rows[0]) : defaultStats(userId);
+      const previousCoins = Math.max(0, stats.coins ?? 0);
+      const evalRes = evaluateBotWinEconomy(stats.economy ?? createEmptyEconomyState(nowMs), nowMs);
+      const nextCoins = previousCoins + evalRes.coinsGained;
+      await client.query(
+        'UPDATE stats SET coins = $1, economy_json = $2 WHERE user_id = $3',
+        [nextCoins, JSON.stringify(evalRes.nextState), userId],
+      );
+      const coinAward: CoinAward | null =
+        evalRes.coinsGained > 0
+          ? {
+              userId,
+              coinsGained: evalRes.coinsGained,
+              previousCoins,
+              coins: nextCoins,
+              source: 'bot_win',
+            }
+          : null;
+      return {
+        coinAward,
+        coins: nextCoins,
+        economy: evalRes.nextState,
+        capReached: evalRes.capReached,
+      };
+    });
+  }
+
+  async purchaseCosmetic(
+    userId: string,
+    kind: CosmeticKind,
+    id: string,
+    currency: 'coins' | 'shards' = 'coins',
+    nowMs: number = Date.now(),
+  ): Promise<PurchaseCosmeticResult> {
+    return this.runInTransaction(async (client) => {
+      const userRes = await client.query<UserRow>(
+        `SELECT ${USER_COLS} FROM users WHERE user_id = $1 FOR UPDATE`,
+        [userId],
+      );
+      const user = userRes.rows[0] ? mapUser(userRes.rows[0]) : null;
+      if (!user) {
+        return {
+          ok: false,
+          error: 'Compte introuvable.',
+          coins: 0,
+          shards: 0,
+          purchasedCosmetics: [],
+        };
+      }
+
+      await this.ensureStatsRowWithClient(client, userId);
+      const statsRes = await client.query<StatsRow>(
+        `SELECT ${STATS_COLS} FROM stats WHERE user_id = $1 FOR UPDATE`,
+        [userId],
+      );
+      const stats = statsRes.rows[0] ? mapStats(statsRes.rows[0]) : defaultStats(userId);
+      const currentCoins = Math.max(0, stats.coins ?? 0);
+      const currentShards = Math.max(0, stats.shards ?? 0);
+      const purchasedCosmetics = [...(user.purchasedCosmetics ?? [])];
+
+      const def = findCosmetic(kind, id);
+      const price = def ? effectiveCosmeticPrice(def, currency, nowMs) : null;
+      if (!def || price === null || price <= 0) {
+        return {
+          ok: false,
+          error:
+            currency === 'shards'
+              ? 'Cet élément ne peut pas être forgé avec des Éclats.'
+              : 'Cet élément n’est pas disponible à l’achat.',
+          coins: currentCoins,
+          shards: currentShards,
+          purchasedCosmetics,
+        };
+      }
+
+      if (
+        isDefinitionUnlocked(
+          def,
+          stats.level,
+          user.achievements ?? [],
+          stats,
+          purchasedCosmetics,
+        )
+      ) {
+        return {
+          ok: false,
+          error: 'Vous possédez déjà ce cosmétique.',
+          coins: currentCoins,
+          shards: currentShards,
+          purchasedCosmetics,
+        };
+      }
+
+      if (currency === 'shards') {
+        if (currentShards < price) {
+          return {
+            ok: false,
+            error: 'Solde d’Éclats insuffisant.',
+            coins: currentCoins,
+            shards: currentShards,
+            purchasedCosmetics,
+          };
+        }
+      } else if (currentCoins < price) {
+        return {
+          ok: false,
+          error: 'Solde de pièces d’or insuffisant.',
+          coins: currentCoins,
+          shards: currentShards,
+          purchasedCosmetics,
+        };
+      }
+
+      const key = cosmeticPurchaseKey(kind, id);
+      const nextCoins = currency === 'coins' ? currentCoins - price : currentCoins;
+      const nextShards = currency === 'shards' ? currentShards - price : currentShards;
+      const nextPurchased = [...new Set([...purchasedCosmetics, key])];
+
+      await client.query('UPDATE stats SET coins = $1, shards = $2 WHERE user_id = $3', [
+        nextCoins,
+        nextShards,
+        userId,
+      ]);
+      await client.query(
+        'UPDATE users SET purchased_cosmetics_json = $1, last_seen = $2 WHERE user_id = $3',
+        [JSON.stringify(nextPurchased), nowMs, userId],
+      );
+
+      return {
+        ok: true,
+        coins: nextCoins,
+        shards: nextShards,
+        purchasedCosmetics: nextPurchased,
+        newlyPurchased: key,
+      };
+    });
+  }
+
+  async purchaseMysteryPack(
+    userId: string,
+    kind: PackKind,
+    nowMs: number = Date.now(),
+  ): Promise<PurchaseMysteryPackResult> {
+    return this.runInTransaction(async (client) => {
+      const userRes = await client.query<UserRow>(
+        `SELECT ${USER_COLS} FROM users WHERE user_id = $1 FOR UPDATE`,
+        [userId],
+      );
+      const user = userRes.rows[0] ? mapUser(userRes.rows[0]) : null;
+      if (!user) {
+        return { ok: false, error: 'Compte introuvable.', coins: 0, shards: 0 };
+      }
+
+      await this.ensureStatsRowWithClient(client, userId);
+      const statsRes = await client.query<StatsRow>(
+        `SELECT ${STATS_COLS} FROM stats WHERE user_id = $1 FOR UPDATE`,
+        [userId],
+      );
+      const stats = statsRes.rows[0] ? mapStats(statsRes.rows[0]) : defaultStats(userId);
+      const currentCoins = Math.max(0, stats.coins ?? 0);
+      const currentShards = Math.max(0, stats.shards ?? 0);
+      const economy = normalizeEconomyState(stats.economy, nowMs);
+
+      const check = canPurchaseShopPack(economy, kind, currentCoins, nowMs);
+      if (!check.ok) {
+        return {
+          ok: false,
+          error: check.error,
+          coins: currentCoins,
+          shards: currentShards,
+          economy,
+        };
+      }
+
+      const pack: PendingPack = {
+        id: randomUUID(),
+        kind,
+        source: 'shop',
+        createdAt: nowMs,
+      };
+      const nextEconomy: PlayerEconomyState = {
+        ...economy,
+        dailyShopPacksBought:
+          kind === 'standard' ? economy.dailyShopPacksBought + 1 : economy.dailyShopPacksBought,
+        weeklyPrestigePacksBought:
+          kind === 'epic_plus'
+            ? economy.weeklyPrestigePacksBought + 1
+            : economy.weeklyPrestigePacksBought,
+        pendingPacks: [...economy.pendingPacks, pack].slice(0, MAX_PENDING_PACKS),
+      };
+      const nextCoins = currentCoins - check.cost;
+
+      await client.query(
+        'UPDATE stats SET coins = $1, economy_json = $2 WHERE user_id = $3',
+        [nextCoins, JSON.stringify(nextEconomy), userId],
+      );
+
+      return {
+        ok: true,
+        coins: nextCoins,
+        shards: currentShards,
+        pack,
+        economy: nextEconomy,
+      };
+    });
+  }
+
+  async openMysteryPack(
+    userId: string,
+    packId?: string,
+    nowMs: number = Date.now(),
+  ): Promise<OpenMysteryPackResult> {
+    return this.runInTransaction(async (client) => {
+      const userRes = await client.query<UserRow>(
+        `SELECT ${USER_COLS} FROM users WHERE user_id = $1 FOR UPDATE`,
+        [userId],
+      );
+      const user = userRes.rows[0] ? mapUser(userRes.rows[0]) : null;
+      if (!user) {
+        return {
+          ok: false,
+          error: 'Compte introuvable.',
+          coins: 0,
+          shards: 0,
+          xp: 0,
+          level: 1,
+          purchasedCosmetics: [],
+        };
+      }
+
+      await this.ensureStatsRowWithClient(client, userId);
+      const statsRes = await client.query<StatsRow>(
+        `SELECT ${STATS_COLS} FROM stats WHERE user_id = $1 FOR UPDATE`,
+        [userId],
+      );
+      const stats = statsRes.rows[0] ? mapStats(statsRes.rows[0]) : defaultStats(userId);
+      const currentCoins = Math.max(0, stats.coins ?? 0);
+      const currentShards = Math.max(0, stats.shards ?? 0);
+      const economy = normalizeEconomyState(stats.economy, nowMs);
+      const purchasedCosmetics = [...(user.purchasedCosmetics ?? [])];
+
+      const pack = packId
+        ? economy.pendingPacks.find((p) => p.id === packId)
+        : economy.pendingPacks[0];
+      if (!pack) {
+        return {
+          ok: false,
+          error: 'Aucun paquet mystère à ouvrir.',
+          coins: currentCoins,
+          shards: currentShards,
+          xp: stats.xp,
+          level: stats.level,
+          purchasedCosmetics,
+          economy,
+        };
+      }
+
+      const outcome = rollMysteryPackOutcome({
+        pack,
+        economy,
+        ownedPurchasedIds: purchasedCosmetics,
+        unlockedLevel: stats.level,
+        achievements: user.achievements ?? [],
+        stats: {
+          trophies: stats.trophies,
+          wins: stats.wins,
+          gamesPlayed: stats.gamesPlayed,
+          triple7Wins: stats.triple7Wins,
+          dumpAllWins: stats.dumpAllWins,
+          bestWinStreak: stats.bestWinStreak,
+          koraWins: stats.koraWins,
+        },
+        nowMs,
+      });
+
+      const nextCoins = currentCoins + outcome.reward.coinsGained;
+      const nextShards = currentShards + outcome.reward.shardsGained;
+      const nextXp = stats.xp + outcome.reward.xpGained;
+      const nextLevel = levelFromXp(nextXp);
+      const unlockedKey = unlockedCosmeticPurchaseKey(outcome.reward.unlockedCosmetic);
+      const nextPurchased =
+        unlockedKey && !purchasedCosmetics.includes(unlockedKey)
+          ? [...purchasedCosmetics, unlockedKey]
+          : purchasedCosmetics;
+
+      await client.query(
+        'UPDATE stats SET coins = $1, shards = $2, xp = $3, level = $4, economy_json = $5 WHERE user_id = $6',
+        [
+          nextCoins,
+          nextShards,
+          nextXp,
+          nextLevel,
+          JSON.stringify(outcome.nextEconomy),
+          userId,
+        ],
+      );
+
+      if (unlockedKey) {
+        await client.query(
+          'UPDATE users SET purchased_cosmetics_json = $1, last_seen = $2 WHERE user_id = $3',
+          [JSON.stringify(nextPurchased), nowMs, userId],
+        );
+      }
+
+      return {
+        ok: true,
+        outcome,
+        coins: nextCoins,
+        shards: nextShards,
+        xp: nextXp,
+        level: nextLevel,
+        purchasedCosmetics: nextPurchased,
+        economy: outcome.nextEconomy,
+      };
+    });
+  }
+
   async restoreProfileSnapshot(
     userId: string,
     input: ProfileRestoreInput,
@@ -1000,6 +1430,24 @@ export class PostgresStore implements PersistenceStore {
         gamesPlayed,
         Math.max(curStats.koraWins ?? 0, clamp(input.koraWins, 0, 100_000, 0)),
       );
+      const curCoins = Math.max(0, curStats.coins ?? 0);
+      const maxPlausibleCoins = Math.max(curCoins, wins * 120 + gamesPlayed * 15 + 1_000);
+      const coins = isFreshServerProfile
+        ? Math.min(maxPlausibleCoins, Math.max(curCoins, clamp(input.coins, 0, 100_000_000, curCoins)))
+        : Math.min(maxPlausibleCoins, Math.max(curCoins, clamp(input.coins, 0, 100_000_000, 0)));
+
+      const curShards = Math.max(0, curStats.shards ?? 0);
+      const maxPlausibleShards = Math.max(curShards, wins * 50 + gamesPlayed * 10 + 400);
+      const shards = isFreshServerProfile
+        ? Math.min(maxPlausibleShards, Math.max(curShards, clamp(input.shards, 0, 10_000_000, curShards)))
+        : Math.min(maxPlausibleShards, Math.max(curShards, clamp(input.shards, 0, 10_000_000, 0)));
+
+      const now = Date.now();
+      const serverEcon = normalizeEconomyState(curStats.economy, now);
+      const economy =
+        isFreshServerProfile && input.packMeta
+          ? normalizeEconomyState(input.packMeta, now)
+          : serverEcon;
 
       const mergedAch = new Set<AchievementId>(existing.achievements ?? []);
       if (Array.isArray(input.achievements)) {
@@ -1015,6 +1463,13 @@ export class PostgresStore implements PersistenceStore {
       if (wins >= 25) mergedAch.add('wins_25');
       if (gamesPlayed >= 50) mergedAch.add('games_50');
       const achievements = Array.from(mergedAch);
+
+      const mergedPurchased = new Set<string>(existing.purchasedCosmetics ?? []);
+      if (Array.isArray(input.purchasedCosmetics)) {
+        for (const key of input.purchasedCosmetics) {
+          if (isValidPurchaseKey(key)) mergedPurchased.add(key);
+        }
+      }
 
       const cleanName = input.displayName ? sanitizeDisplayText(input.displayName).slice(0, 20) : '';
       const displayName =
@@ -1032,31 +1487,44 @@ export class PostgresStore implements PersistenceStore {
         koraWins,
       };
 
+      const skinCandidate = isSkinId(input.skin) ? input.skin : existing.skin;
+      const purchasedCosmetics = ensureEquippedSkinInPurchased(
+        skinCandidate,
+        Array.from(mergedPurchased),
+      );
+
       const cardBack: CardBackId =
         isCardBackId(input.cardBack) &&
         (isFreshServerProfile || existing.cardBack === DEFAULT_CARD_BACK) &&
-        isCosmeticUnlocked('card_back', input.cardBack, level, achievements, unlockStats)
+        isCosmeticUnlocked('card_back', input.cardBack, level, achievements, unlockStats, purchasedCosmetics)
           ? input.cardBack
           : existing.cardBack;
 
       const preferredTableTheme: TableTheme | null =
         isTableTheme(input.preferredTableTheme) &&
         (isFreshServerProfile || existing.preferredTableTheme === null) &&
-        isCosmeticUnlocked('table_theme', input.preferredTableTheme, level, achievements, unlockStats)
+        isCosmeticUnlocked(
+          'table_theme',
+          input.preferredTableTheme,
+          level,
+          achievements,
+          unlockStats,
+          purchasedCosmetics,
+        )
           ? input.preferredTableTheme
           : existing.preferredTableTheme;
 
       const skin: SkinId =
         isSkinId(input.skin) &&
         (isFreshServerProfile || existing.skin === DEFAULT_SKIN) &&
-        isCosmeticUnlocked('skin', input.skin, level, achievements, unlockStats)
+        isCosmeticUnlocked('skin', input.skin, level, achievements, unlockStats, purchasedCosmetics)
           ? input.skin
           : existing.skin;
 
       const nameStyle: NameStyleId =
         isNameStyleId(input.nameStyle) &&
         (isFreshServerProfile || (existing.nameStyle ?? DEFAULT_NAME_STYLE) === DEFAULT_NAME_STYLE) &&
-        isCosmeticUnlocked('name_style', input.nameStyle, level, achievements, unlockStats)
+        isCosmeticUnlocked('name_style', input.nameStyle, level, achievements, unlockStats, purchasedCosmetics)
           ? input.nameStyle
           : (existing.nameStyle ?? DEFAULT_NAME_STYLE);
 
@@ -1064,7 +1532,7 @@ export class PostgresStore implements PersistenceStore {
         isPlayerTitleId(input.playerTitle) &&
         (isFreshServerProfile ||
           (existing.playerTitle ?? DEFAULT_PLAYER_TITLE) === DEFAULT_PLAYER_TITLE) &&
-        isCosmeticUnlocked('player_title', input.playerTitle, level, achievements, unlockStats)
+        isCosmeticUnlocked('player_title', input.playerTitle, level, achievements, unlockStats, purchasedCosmetics)
           ? input.playerTitle
           : (existing.playerTitle ?? DEFAULT_PLAYER_TITLE);
 
@@ -1072,7 +1540,7 @@ export class PostgresStore implements PersistenceStore {
         isAvatarFrameId(input.avatarFrame) &&
         (isFreshServerProfile ||
           (existing.avatarFrame ?? DEFAULT_AVATAR_FRAME) === DEFAULT_AVATAR_FRAME) &&
-        isCosmeticUnlocked('avatar_frame', input.avatarFrame, level, achievements, unlockStats)
+        isCosmeticUnlocked('avatar_frame', input.avatarFrame, level, achievements, unlockStats, purchasedCosmetics)
           ? input.avatarFrame
           : (existing.avatarFrame ?? DEFAULT_AVATAR_FRAME);
 
@@ -1080,7 +1548,7 @@ export class PostgresStore implements PersistenceStore {
         isBattleBannerId(input.battleBanner) &&
         (isFreshServerProfile ||
           (existing.battleBanner ?? DEFAULT_BATTLE_BANNER) === DEFAULT_BATTLE_BANNER) &&
-        isCosmeticUnlocked('battle_banner', input.battleBanner, level, achievements, unlockStats)
+        isCosmeticUnlocked('battle_banner', input.battleBanner, level, achievements, unlockStats, purchasedCosmetics)
           ? input.battleBanner
           : (existing.battleBanner ?? DEFAULT_BATTLE_BANNER);
 
@@ -1088,14 +1556,14 @@ export class PostgresStore implements PersistenceStore {
         isBattleStatId(input.battleStat) &&
         (isFreshServerProfile ||
           (existing.battleStat ?? DEFAULT_BATTLE_STAT) === DEFAULT_BATTLE_STAT) &&
-        isCosmeticUnlocked('battle_stat', input.battleStat, level, achievements, unlockStats)
+        isCosmeticUnlocked('battle_stat', input.battleStat, level, achievements, unlockStats, purchasedCosmetics)
           ? input.battleStat
           : (existing.battleStat ?? DEFAULT_BATTLE_STAT);
 
       const trickFx: TrickFxId =
         isTrickFxId(input.trickFx) &&
         (isFreshServerProfile || (existing.trickFx ?? DEFAULT_TRICK_FX) === DEFAULT_TRICK_FX) &&
-        isCosmeticUnlocked('trick_fx', input.trickFx, level, achievements, unlockStats)
+        isCosmeticUnlocked('trick_fx', input.trickFx, level, achievements, unlockStats, purchasedCosmetics)
           ? input.trickFx
           : (existing.trickFx ?? DEFAULT_TRICK_FX);
 
@@ -1119,8 +1587,9 @@ export class PostgresStore implements PersistenceStore {
           battle_stat = $10,
           trick_fx = $11,
           achievements_json = $12,
-          last_seen = $13
-        WHERE user_id = $14`,
+          purchased_cosmetics_json = $13,
+          last_seen = $14
+        WHERE user_id = $15`,
         [
           displayName,
           cardBack,
@@ -1134,6 +1603,7 @@ export class PostgresStore implements PersistenceStore {
           battleStat,
           trickFx,
           JSON.stringify(achievements),
+          JSON.stringify(purchasedCosmetics),
           Date.now(),
           userId,
         ],
@@ -1152,8 +1622,11 @@ export class PostgresStore implements PersistenceStore {
           trophies = $9,
           win_streak = $10,
           best_win_streak = $11,
-          kora_wins = $12
-        WHERE user_id = $13`,
+          kora_wins = $12,
+          coins = $13,
+          shards = $14,
+          economy_json = $15
+        WHERE user_id = $16`,
         [
           gamesPlayed,
           wins,
@@ -1167,6 +1640,9 @@ export class PostgresStore implements PersistenceStore {
           winStreak,
           bestWinStreak,
           koraWins,
+          coins,
+          shards,
+          JSON.stringify(economy),
           userId,
         ],
       );
@@ -1188,7 +1664,12 @@ export class PostgresStore implements PersistenceStore {
       const validParticipants: { userId: string; eliminated: boolean }[] = [];
       const beforeCosmeticState = new Map<
         string,
-        { level: number; achievements: string[]; stats: CosmeticUnlockStats }
+        {
+          level: number;
+          achievements: string[];
+          stats: CosmeticUnlockStats;
+          purchasedIds: string[];
+        }
       >();
 
       for (const p of input.participants) {
@@ -1198,6 +1679,7 @@ export class PostgresStore implements PersistenceStore {
         beforeCosmeticState.set(p.userId, {
           level: cur.level,
           achievements: [...(storedBefore.achievements ?? [])],
+          purchasedIds: [...(storedBefore.purchasedCosmetics ?? [])],
           stats: {
             trophies: cur.trophies,
             wins: cur.wins,
@@ -1334,7 +1816,34 @@ export class PostgresStore implements PersistenceStore {
         }
       }
 
+      const coins: CoinAward[] = [];
+      if (validParticipantIds.length >= 2 && winnerUserId) {
+        const winnerStats = await this.ensureStatsRowWithClient(client, winnerUserId);
+        const previousCoins = Math.max(0, winnerStats.coins ?? 0);
+        const coinsGained = computeGameCoins({
+          isWinner: true,
+          winReason: input.winReason,
+          didSpecialMove: input.specialMove?.authorUserId === winnerUserId,
+          tableSize: validParticipantIds.length,
+        });
+        if (coinsGained > 0) {
+          const nextCoins = previousCoins + coinsGained;
+          await client.query('UPDATE stats SET coins = $1 WHERE user_id = $2', [
+            nextCoins,
+            winnerUserId,
+          ]);
+          coins.push({
+            userId: winnerUserId,
+            coinsGained,
+            previousCoins,
+            coins: nextCoins,
+            source: 'win',
+          });
+        }
+      }
+
       const dailyQuests: DailyQuestAward[] = [];
+      const mysteryPacks: MysteryPackAward[] = [];
       const playedAt = input.endedAt || Date.now();
 
       for (const userId of validParticipantIds) {
@@ -1371,8 +1880,12 @@ export class PostgresStore implements PersistenceStore {
           xpAward.leveledUp = finalLevel > xpAward.previousLevel;
           xpAward.progression = progressForXp(finalXp);
           if (finalLevel > prevLevel) {
+            const beforePurchased = new Set(beforeCosmeticState.get(userId)?.purchasedIds ?? []);
             for (const c of cosmeticsUnlockedBetween(prevLevel, finalLevel)) {
-              if (!xpAward.unlocked.some((u) => u.kind === c.kind && u.id === c.id)) {
+              if (
+                !beforePurchased.has(cosmeticPurchaseKey(c.kind, c.id)) &&
+                !xpAward.unlocked.some((u) => u.kind === c.kind && u.id === c.id)
+              ) {
                 xpAward.unlocked.push(c);
               }
             }
@@ -1417,6 +1930,7 @@ export class PostgresStore implements PersistenceStore {
           const unlockedByStats = cosmeticsUnlockedByProgress(beforeState, {
             level: finalLevel,
             achievements: evalResult.all,
+            purchasedIds: beforeState.purchasedIds,
             stats: {
               trophies: finalTrophies,
               wins: updatedStats.wins,
@@ -1427,11 +1941,45 @@ export class PostgresStore implements PersistenceStore {
               koraWins: updatedStats.koraWins,
             },
           });
+          const beforePurchased = new Set(beforeState.purchasedIds);
+          xpAward.unlocked = xpAward.unlocked.filter(
+            (u) => !beforePurchased.has(cosmeticPurchaseKey(u.kind, u.id)),
+          );
           for (const c of [...evalResult.newlyUnlockedCosmetics, ...unlockedByStats]) {
-            if (!xpAward.unlocked.some((u) => u.kind === c.kind && u.id === c.id)) {
+            if (
+              !beforePurchased.has(cosmeticPurchaseKey(c.kind, c.id)) &&
+              !xpAward.unlocked.some((u) => u.kind === c.kind && u.id === c.id)
+            ) {
               xpAward.unlocked.push(c);
             }
           }
+        }
+
+        let nextEcon = normalizeEconomyState(updatedStats.economy, playedAt);
+        const earnedForPlayer: PendingPack[] = [];
+        if (validParticipantIds.length >= 2 && isWinner) {
+          const winEcon = evaluateMultiplayerWinEconomy(nextEcon, playedAt);
+          nextEcon = winEcon.nextState;
+          earnedForPlayer.push(...winEcon.awardedPacks);
+        }
+        const allQuestsCompleted =
+          qEval.nextState.quests.length > 0 && qEval.nextState.quests.every((q) => q.completed);
+        const questPackEval = evaluateQuestCompletionBonusPack(nextEcon, allQuestsCompleted, playedAt);
+        nextEcon = questPackEval.nextState;
+        if (questPackEval.awardedPack) {
+          earnedForPlayer.push(questPackEval.awardedPack);
+        }
+        await client.query('UPDATE stats SET economy_json = $1 WHERE user_id = $2', [
+          JSON.stringify(nextEcon),
+          userId,
+        ]);
+        if (earnedForPlayer.length > 0) {
+          mysteryPacks.push({
+            userId,
+            newlyEarned: earnedForPlayer,
+            totalPending: nextEcon.pendingPacks.length,
+            economy: nextEcon,
+          });
         }
       }
 
@@ -1473,7 +2021,7 @@ export class PostgresStore implements PersistenceStore {
         }
       }
 
-      return { xp, trophies, dailyQuests };
+      return { xp, trophies, dailyQuests, coins, mysteryPacks };
     });
   }
 

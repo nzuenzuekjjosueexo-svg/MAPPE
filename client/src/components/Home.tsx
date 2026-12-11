@@ -24,12 +24,16 @@ import {
   IconBolt,
   IconBot,
   IconCards,
+  IconCoin,
   IconGlobe,
   IconGoogle,
   IconGrid,
   IconHelp,
   IconLock,
   IconMedal,
+  IconPack,
+  IconShard,
+  IconShop,
   IconSliders,
   IconTrophy,
   IconUser,
@@ -62,6 +66,8 @@ interface HomeProps {
   ) => Promise<boolean>;
   onJoinRoom: (roomCode: string, playerName: string) => Promise<boolean>;
   onOpenProfile: () => void;
+  onOpenShop: () => void;
+  onOpenMysteryPacks?: () => void;
   onOpenTables: () => void;
   onOpenTournaments: () => void;
   onOpenLeaderboard: () => void;
@@ -97,6 +103,8 @@ export function Home({
   onCreateRoom,
   onJoinRoom,
   onOpenProfile,
+  onOpenShop,
+  onOpenMysteryPacks,
   onOpenTables,
   onOpenTournaments,
   onOpenLeaderboard,
@@ -110,6 +118,15 @@ export function Home({
   onClearError,
 }: HomeProps) {
   const trophies = stats?.trophies ?? 0;
+  const coins = stats?.coins ?? 0;
+  const shards = stats?.shards ?? 0;
+  const economy = stats?.economy;
+  const pendingPacks = economy?.pendingPacks ?? [];
+  const dailyWins = economy?.dailyWins ?? 0;
+  const dailyMilestonesClaimed = economy?.dailyMilestonesClaimed ?? [];
+  const questPackClaimed = Boolean(
+    economy?.questPackUtcKey && economy.questPackUtcKey === economy.dailyUtcKey,
+  );
   const shownLevel = level ?? stats?.level ?? 1;
   const badge = rankStyle(rank);
   const [panel, setPanel] = useState<Panel>(() => (initialRoomCode ? 'join' : 'none'));
@@ -628,24 +645,38 @@ export function Home({
                 </div>
               </div>
 
-              <div className="mt-5 grid grid-cols-3 gap-3 pt-4 border-t border-white/10">
+              <div className="mt-5 grid grid-cols-3 sm:grid-cols-5 gap-2 pt-4 border-t border-white/10">
                 <div>
-                  <div className="text-xl font-display font-extrabold text-amber-300 tabular-nums">
+                  <div className="text-lg sm:text-xl font-display font-extrabold text-amber-300 tabular-nums">
                     {trophies}
                   </div>
-                  <div className="text-[0.7rem] text-[#8D98A8]">Trophées</div>
+                  <div className="text-[0.68rem] text-[#8D98A8]">Trophées</div>
                 </div>
                 <div>
-                  <div className="text-xl font-display font-extrabold text-emerald-400 tabular-nums">
+                  <div className="text-lg sm:text-xl font-display font-extrabold text-amber-200 tabular-nums flex items-center gap-1">
+                    <IconCoin className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>{coins}</span>
+                  </div>
+                  <div className="text-[0.68rem] text-[#8D98A8]">Pièces</div>
+                </div>
+                <div>
+                  <div className="text-lg sm:text-xl font-display font-extrabold text-fuchsia-300 tabular-nums flex items-center gap-1">
+                    <IconShard className="w-4 h-4 text-fuchsia-300 shrink-0" />
+                    <span>{shards}</span>
+                  </div>
+                  <div className="text-[0.68rem] text-[#8D98A8]">Éclats</div>
+                </div>
+                <div>
+                  <div className="text-lg sm:text-xl font-display font-extrabold text-emerald-400 tabular-nums">
                     {wins}
                   </div>
-                  <div className="text-[0.7rem] text-[#8D98A8]">Victoires</div>
+                  <div className="text-[0.68rem] text-[#8D98A8]">Victoires</div>
                 </div>
                 <div>
-                  <div className="text-xl font-display font-extrabold text-slate-100 tabular-nums">
+                  <div className="text-lg sm:text-xl font-display font-extrabold text-slate-100 tabular-nums">
                     {winRate}%
                   </div>
-                  <div className="text-[0.7rem] text-[#8D98A8]">Réussite</div>
+                  <div className="text-[0.68rem] text-[#8D98A8]">Réussite</div>
                 </div>
               </div>
 
@@ -720,6 +751,23 @@ export function Home({
 
               <button
                 type="button"
+                onClick={onOpenShop}
+                disabled={!connected}
+                className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-100 hover:bg-[#1E212C] transition flex items-center justify-between disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <span className="flex items-center gap-3">
+                  <IconShop className="w-4 h-4 text-amber-300" />
+                  <span>Boutique &amp; Paquets</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 tabular-nums">
+                  <IconCoin className="w-3.5 h-3.5" />
+                  <span>{coins}</span>
+                  <span className="text-[#8D98A8]">→</span>
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={onOpenTournaments}
                 disabled={!ready}
                 className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-100 hover:bg-[#1E212C] transition flex items-center justify-between disabled:opacity-40 disabled:cursor-not-allowed"
@@ -756,6 +804,64 @@ export function Home({
                 <span className="text-xs text-[#8D98A8]">→</span>
               </button>
             </nav>
+
+            <section className="studio-card p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <IconPack className="w-4 h-4 text-[#00D4FF] shrink-0" />
+                  <h3 className="text-xs font-display font-bold uppercase tracking-wider text-slate-200 truncate">
+                    Paquets Mystères du jour
+                  </h3>
+                </div>
+                <span className="text-[0.7rem] text-[#8D98A8] tabular-nums shrink-0">
+                  {dailyWins} victoire{dailyWins > 1 ? 's' : ''} aujourd’hui
+                </span>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1.5 text-center">
+                {([1, 3, 6] as const).map((m) => {
+                  const done = dailyMilestonesClaimed.includes(m);
+                  return (
+                    <div
+                      key={m}
+                      className={[
+                        'rounded-lg border px-2 py-1.5 text-[0.68rem] font-semibold tabular-nums',
+                        done
+                          ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                          : 'bg-[#11131B] border-white/10 text-[#8D98A8]',
+                      ].join(' ')}
+                    >
+                      {done ? '✓ ' : ''}
+                      {m}<sup>{m === 1 ? 're' : 'e'}</sup> vict.
+                    </div>
+                  );
+                })}
+                <div
+                  className={[
+                    'rounded-lg border px-2 py-1.5 text-[0.68rem] font-semibold tabular-nums',
+                    questPackClaimed
+                      ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                      : 'bg-[#11131B] border-white/10 text-[#8D98A8]',
+                  ].join(' ')}
+                >
+                  {questPackClaimed ? '✓ ' : ''}Défis 3/3
+                </div>
+              </div>
+
+              {pendingPacks.length > 0 && onOpenMysteryPacks && (
+                <button
+                  type="button"
+                  disabled={!connected}
+                  onClick={onOpenMysteryPacks}
+                  className="btn-primary w-full min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold"
+                >
+                  <IconPack className="w-4 h-4 shrink-0" />
+                  <span className="tabular-nums">
+                    Ouvrir {pendingPacks.length} paquet{pendingPacks.length > 1 ? 's' : ''} mystère{pendingPacks.length > 1 ? 's' : ''}
+                  </span>
+                </button>
+              )}
+            </section>
 
             <DailyQuestsCard stats={stats} compact />
 

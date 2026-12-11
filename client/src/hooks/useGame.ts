@@ -6,6 +6,7 @@ import type {
   AuthenticatedEvent,
   Card,
   CardPlayedEvent,
+  CoinAward,
   CosmeticCatalogueAck,
   CosmeticKind,
   EmoteBroadcast,
@@ -51,6 +52,9 @@ import type {
   LobbyChatBroadcast,
   LobbyChatPresetId,
   MatchHistoryEntry,
+  MysteryPacksEarnedEvent,
+  PackKind,
+  PackOpenOutcomeView,
   PublicProfileView,
   RoomInviteEvent,
   SeasonSummary,
@@ -901,6 +905,8 @@ export interface GameState {
   cosmetics: CosmeticCatalogueAck | null;
   progression: XpProgress | null;
   xpAward: XpAward | null;
+  coinAward: CoinAward | null;
+  mysteryPackAward: MysteryPacksEarnedEvent | null;
   /** Emotes actives par siège (`userId -> SeatEmote`). */
   seatEmotes: Record<string, SeatEmote>;
 
@@ -955,6 +961,8 @@ const initialState: GameState = {
   cosmetics: null,
   progression: null,
   xpAward: null,
+  coinAward: null,
+  mysteryPackAward: null,
   seatEmotes: {},
   season: null,
   matchHistory: [],
@@ -1004,6 +1012,8 @@ function resetToLobbyState(s: GameState): GameState {
     // justement au retour au menu qu'on l'anime.
     trophyAward: s.trophyAward,
     xpAward: s.xpAward,
+    coinAward: s.coinAward,
+    mysteryPackAward: s.mysteryPackAward,
   };
 }
 
@@ -1471,8 +1481,8 @@ export function useGame() {
 
       applyState((s) => {
         const nextView: ExtendedAppView =
-          s.appView === 'profile'
-            ? 'profile'
+          s.appView === 'profile' || s.appView === 'shop'
+            ? s.appView
             : room.gamePhase === 'lobby'
               ? 'waiting'
               : 'game';
@@ -1515,7 +1525,8 @@ export function useGame() {
       playerOrderRef.current = payload.room.playerOrder;
       setSnapshot(payload.room);
       applyState((s) => {
-        const nextView: ExtendedAppView = s.appView === 'profile' ? 'profile' : 'waiting';
+        const nextView: ExtendedAppView =
+          s.appView === 'profile' || s.appView === 'shop' ? s.appView : 'waiting';
         appViewRef.current = nextView;
         return {
           ...s,
@@ -1534,7 +1545,8 @@ export function useGame() {
       playerOrderRef.current = payload.room.playerOrder;
       setSnapshot(payload.room);
       applyState((s) => {
-        const nextView: ExtendedAppView = s.appView === 'profile' ? 'profile' : 'waiting';
+        const nextView: ExtendedAppView =
+          s.appView === 'profile' || s.appView === 'shop' ? s.appView : 'waiting';
         appViewRef.current = nextView;
         return {
           ...s,
@@ -1739,6 +1751,8 @@ export function useGame() {
             lastTrick: null,
             trophyAward: null,
             xpAward: null,
+            coinAward: null,
+            mysteryPackAward: null,
             seatEmotes: {},
             statusMessage: 'Nouvelle partie',
             timerRemainingMs: null,
@@ -1824,6 +1838,47 @@ export function useGame() {
             stats: s.stats ? { ...s.stats, xp: payload.xp, level: payload.level } : s.stats,
           },
           'xp_awarded',
+          payload,
+        ),
+      );
+    });
+
+    socket.on('coins_awarded', (payload: CoinAward) => {
+      applyState((s) =>
+        withEvent(
+          {
+            ...s,
+            coinAward: payload,
+            stats: s.stats ? { ...s.stats, coins: payload.coins } : s.stats,
+            cosmetics: s.cosmetics ? { ...s.cosmetics, coins: payload.coins } : s.cosmetics,
+          },
+          'coins_awarded',
+          payload,
+        ),
+      );
+    });
+
+    socket.on('mystery_packs_earned', (payload: MysteryPacksEarnedEvent) => {
+      if (payload.newlyEarned.length > 0) {
+        sfx.play('pack-upgrade');
+      }
+      applyState((s) =>
+        withEvent(
+          {
+            ...s,
+            mysteryPackAward: payload,
+            stats: s.stats ? { ...s.stats, economy: payload.economy } : s.stats,
+            cosmetics: s.cosmetics
+              ? {
+                  ...s.cosmetics,
+                  economy: payload.economy,
+                  packShop: s.cosmetics.packShop
+                    ? { ...s.cosmetics.packShop, pendingCount: payload.totalPending }
+                    : s.cosmetics.packShop,
+                }
+              : s.cosmetics,
+          },
+          'mystery_packs_earned',
           payload,
         ),
       );
@@ -1953,8 +2008,8 @@ export function useGame() {
       applyState((s) => {
         const nextView: ExtendedAppView = !room
           ? s.appView
-          : s.appView === 'profile'
-            ? 'profile'
+          : s.appView === 'profile' || s.appView === 'shop'
+            ? s.appView
             : room.gamePhase === 'lobby'
               ? 'waiting'
               : 'game';
@@ -2066,7 +2121,8 @@ export function useGame() {
           playerOrderRef.current = room.playerOrder;
           setSnapshot(room);
           applyState((s) => {
-            const nextView: ExtendedAppView = s.appView === 'profile' ? 'profile' : 'waiting';
+            const nextView: ExtendedAppView =
+              s.appView === 'profile' || s.appView === 'shop' ? s.appView : 'waiting';
             appViewRef.current = nextView;
             return {
               ...s,
@@ -2244,6 +2300,8 @@ export function useGame() {
         lastTrick: null,
         trophyAward: null,
         xpAward: null,
+        coinAward: null,
+        mysteryPackAward: null,
         seatEmotes: {},
         lobbyChatMessages: roomCode !== s.roomCode ? [] : s.lobbyChatMessages,
       }));
@@ -2650,6 +2708,165 @@ export function useGame() {
     [applyState, emit],
   );
 
+  const purchaseCosmetic = useCallback(
+    async (
+      kind: CosmeticKind,
+      id: string,
+      currency: 'coins' | 'shards' = 'coins',
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const res = await emit<CosmeticCatalogueAck>('purchase_cosmetic', { kind, id, currency });
+      if (!res.ok) {
+        const message = res.error ?? 'Achat impossible.';
+        applyState((s) => ({
+          ...s,
+          error: message,
+          stats: s.stats
+            ? {
+                ...s.stats,
+                coins: typeof res.coins === 'number' ? res.coins : s.stats.coins,
+                shards: typeof res.shards === 'number' ? res.shards : s.stats.shards,
+              }
+            : s.stats,
+          cosmetics: s.cosmetics
+            ? {
+                ...s.cosmetics,
+                coins: typeof res.coins === 'number' ? res.coins : s.cosmetics.coins,
+                shards: typeof res.shards === 'number' ? res.shards : s.cosmetics.shards,
+              }
+            : s.cosmetics,
+        }));
+        return { ok: false, error: message };
+      }
+
+      if (kind === 'skin' && id !== 'aucun') {
+        void preloadSkinPack(id);
+      }
+      sfx.play('level-up');
+      applyState((s) => ({
+        ...s,
+        cosmetics: res,
+        progression: res.progression ?? s.progression,
+        stats: s.stats
+          ? {
+              ...s.stats,
+              coins: typeof res.coins === 'number' ? res.coins : s.stats.coins,
+              shards: typeof res.shards === 'number' ? res.shards : s.stats.shards,
+              economy: res.economy ?? s.stats.economy,
+            }
+          : s.stats,
+        account:
+          Array.isArray(res.purchasedCosmetics) && s.account
+            ? { ...s.account, purchasedCosmetics: res.purchasedCosmetics }
+            : s.account,
+        error: null,
+      }));
+      return { ok: true };
+    },
+    [applyState, emit],
+  );
+
+  const purchaseMysteryPack = useCallback(
+    async (kind: PackKind): Promise<{ ok: boolean; error?: string }> => {
+      const res = await emit<CosmeticCatalogueAck>('purchase_mystery_pack', { kind });
+      if (!res.ok) {
+        const message = res.error ?? 'Achat du paquet impossible.';
+        applyState((s) => ({
+          ...s,
+          error: message,
+          stats: s.stats
+            ? {
+                ...s.stats,
+                coins: typeof res.coins === 'number' ? res.coins : s.stats.coins,
+                shards: typeof res.shards === 'number' ? res.shards : s.stats.shards,
+                economy: res.economy ?? s.stats.economy,
+              }
+            : s.stats,
+          cosmetics: s.cosmetics
+            ? {
+                ...s.cosmetics,
+                coins: typeof res.coins === 'number' ? res.coins : s.cosmetics.coins,
+                shards: typeof res.shards === 'number' ? res.shards : s.cosmetics.shards,
+                economy: res.economy ?? s.cosmetics.economy,
+              }
+            : s.cosmetics,
+        }));
+        return { ok: false, error: message };
+      }
+      sfx.play('pack-tap');
+      applyState((s) => ({
+        ...s,
+        cosmetics: res,
+        progression: res.progression ?? s.progression,
+        stats: s.stats
+          ? {
+              ...s.stats,
+              coins: typeof res.coins === 'number' ? res.coins : s.stats.coins,
+              shards: typeof res.shards === 'number' ? res.shards : s.stats.shards,
+              economy: res.economy ?? s.stats.economy,
+            }
+          : s.stats,
+        error: null,
+      }));
+      return { ok: true };
+    },
+    [applyState, emit],
+  );
+
+  const openMysteryPack = useCallback(
+    async (packId?: string): Promise<PackOpenOutcomeView | null> => {
+      const res = await emit<CosmeticCatalogueAck>('open_mystery_pack', { packId });
+      if (!res.ok || !res.outcome) {
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? 'Impossible d’ouvrir le paquet.',
+          stats: s.stats
+            ? {
+                ...s.stats,
+                coins: typeof res.coins === 'number' ? res.coins : s.stats.coins,
+                shards: typeof res.shards === 'number' ? res.shards : s.stats.shards,
+                economy: res.economy ?? s.stats.economy,
+              }
+            : s.stats,
+        }));
+        return null;
+      }
+
+      const unlocked = res.outcome.reward.unlockedCosmetic;
+      if (unlocked?.kind === 'skin' && unlocked.id !== 'aucun') {
+        void preloadSkinPack(unlocked.id);
+      }
+
+      applyState((s) => ({
+        ...s,
+        cosmetics: res,
+        progression: res.progression ?? s.progression,
+        stats: s.stats
+          ? {
+              ...s.stats,
+              coins: typeof res.coins === 'number' ? res.coins : s.stats.coins,
+              shards: typeof res.shards === 'number' ? res.shards : s.stats.shards,
+              xp: res.progression?.xp ?? s.stats.xp,
+              level: res.level ?? res.progression?.level ?? s.stats.level,
+              economy: res.economy ?? res.outcome?.nextEconomy ?? s.stats.economy,
+            }
+          : s.stats,
+        account:
+          Array.isArray(res.purchasedCosmetics) && s.account
+            ? { ...s.account, purchasedCosmetics: res.purchasedCosmetics }
+            : s.account,
+        error: null,
+      }));
+      return res.outcome;
+    },
+    [applyState, emit],
+  );
+
+  const openShop = useCallback(() => {
+    appViewRef.current = 'shop';
+    applyState((s) => ({ ...s, appView: 'shop', error: null }));
+    void getCosmetics();
+  }, [applyState, getCosmetics]);
+
   const setAvatar = useCallback(
     async (avatarUrl: string | null): Promise<boolean> => {
       const res = await emit<{
@@ -2710,6 +2927,14 @@ export function useGame() {
 
   const clearTrophyAward = useCallback(() => {
     applyState((s) => (s.trophyAward === null ? s : { ...s, trophyAward: null }));
+  }, [applyState]);
+
+  const clearCoinAward = useCallback(() => {
+    applyState((s) => (s.coinAward === null ? s : { ...s, coinAward: null }));
+  }, [applyState]);
+
+  const clearMysteryPackAward = useCallback(() => {
+    applyState((s) => (s.mysteryPackAward === null ? s : { ...s, mysteryPackAward: null }));
   }, [applyState]);
 
   const setDisplayName = useCallback(
@@ -3474,6 +3699,8 @@ export function useGame() {
         gameOver: null,
         lastTrick: null,
         xpAward: null,
+        coinAward: null,
+        mysteryPackAward: null,
         seatEmotes: {},
         lobbyChatMessages: [],
         appView: 'waiting',
@@ -3497,6 +3724,8 @@ export function useGame() {
       gameOver: null,
       lastTrick: null,
       xpAward: null,
+      coinAward: null,
+      mysteryPackAward: null,
       seatEmotes: {},
       lobbyChatMessages: [],
       appView: 'tournaments',
@@ -3536,6 +3765,7 @@ export function useGame() {
         lastTrick: null,
         trophyAward: null,
         xpAward: null,
+        coinAward: null,
         seatEmotes: {},
         lobbyChatMessages: [],
         error: null,
@@ -3878,6 +4108,8 @@ export function useGame() {
     clearError,
     clearXpAward,
     clearTrophyAward,
+    clearCoinAward,
+    clearMysteryPackAward,
     leaveRoom,
     replayGame,
     refreshProfile,
@@ -3901,9 +4133,13 @@ export function useGame() {
     returnToTournament,
     // ── Reconnexion à chaud ─────────────────────────────────────────────────
     rejoinGame,
-    // ── Cosmétiques ─────────────────────────────────────────────────────────
+    // ── Cosmétiques & boutique ──────────────────────────────────────────────
     getCosmetics,
     selectCosmetic,
+    purchaseCosmetic,
+    purchaseMysteryPack,
+    openMysteryPack,
+    openShop,
     setAvatar,
     // ── Navigateur de tables publiques ──────────────────────────────────────
     listPublicRooms,

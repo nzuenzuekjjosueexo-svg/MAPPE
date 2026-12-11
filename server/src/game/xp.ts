@@ -103,6 +103,50 @@ export function computeGameXp(input: GameXpInput): number {
   return Math.max(0, Math.round(xp));
 }
 
+// ── Pièces d'or (boutique de cosmétiques) ────────────────────────────────────
+
+/** Pièces gagnées par un joueur humain lorsqu'il bat des robots en solo (plafonné par jour). */
+export const BOT_WIN_COINS = 5;
+
+/** Base de pièces gagnées pour une victoire en partie multijoueur. */
+export const COINS_WIN_BASE = 20;
+
+/** Bonus de pièces selon le motif de victoire (victoire uniquement). */
+export const COINS_WIN_REASON_BONUS: Record<WinReason, number> = {
+  last_trick: 0,
+  dump_all: 5,
+  triple_7: 10,
+};
+
+/** Bonus de pièces lorsque le vainqueur conclut par Kora / Rafale / Carnage. */
+export const COINS_SPECIAL_MOVE_BONUS = 10;
+
+/** Bonus de pièces par adversaire supplémentaire au-delà du duel (+5 à 3, +10 à 4). */
+export const COINS_PER_EXTRA_OPPONENT = 5;
+
+export interface GameCoinsInput {
+  isWinner: boolean;
+  winReason: WinReason | null;
+  didSpecialMove?: boolean;
+  tableSize: number;
+}
+
+/**
+ * Pièces d'or gagnées à l'issue d'une partie multijoueur. Strictement 0 en cas de défaite.
+ */
+export function computeGameCoins(input: GameCoinsInput): number {
+  if (!input.isWinner) return 0;
+  const opponents = Math.max(0, Math.floor(input.tableSize) - 2);
+  let coins = COINS_WIN_BASE + opponents * COINS_PER_EXTRA_OPPONENT;
+  if (input.winReason) {
+    coins += COINS_WIN_REASON_BONUS[input.winReason] ?? 0;
+  }
+  if (input.didSpecialMove) {
+    coins += COINS_SPECIAL_MOVE_BONUS;
+  }
+  return Math.max(0, Math.round(coins));
+}
+
 // ── Courbe de niveau ─────────────────────────────────────────────────────────
 
 /** Niveau plafond. Au-delà, l'XP continue de s'accumuler mais le niveau gèle. */
@@ -226,20 +270,32 @@ export interface CosmeticDefinition {
   label: string;
   /** Courte accroche affichée sous le libellé. */
   hint: string;
-  /** Niveau requis (1 = disponible d'emblée). */
+  /** Niveau requis (1 = disponible d'emblée, 99 = réservé boutique / paquets / forge). */
   requiredLevel: number;
+  /** Palier de rareté pour les skins déblocables (1 = Classique, 2 = Rare, 3 = Prestige). */
+  tier?: 1 | 2 | 3;
   /** Exploit requis à la place du niveau (pour les titres d'exploits). */
   achievementId?: AchievementId;
   /** Voie alternative au niveau XP (OU logique : niveau OU défi). */
   altUnlock?: CosmeticAltUnlock;
   /** Condition affichée si l'élément est verrouillé (exploit ou double voie). */
   unlockLabel?: string;
+  /** Prix en pièces d'or dans la boutique (optionnel). */
+  priceCoins?: number;
+  /** Prix en Éclats universels dans la forge (optionnel). */
+  priceShards?: number;
 }
 
 /** Même entrée, enrichie de l'état pour l'utilisateur courant. */
 export interface CosmeticEntry extends CosmeticDefinition {
   unlocked: boolean;
   selected: boolean;
+  purchased: boolean;
+  /** Prix catalogue avant remise hebdomadaire éventuelle. */
+  basePriceCoins?: number;
+  basePriceShards?: number;
+  /** Remise active cette semaine en pourcentage (ex. 20 pour -20 %). */
+  weeklyDiscountPercent?: number;
 }
 
 /**
@@ -394,135 +450,167 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     kind: 'skin',
     label: 'Royal',
     hint: 'Ivoire ancien, dorures et enluminures classiques.',
-    requiredLevel: 2,
-    altUnlock: { kind: 'wins', min: 3, badge: '3 victoires' },
-    unlockLabel: '3 victoires · ou Niv. 2',
+    requiredLevel: 99,
+    tier: 1,
+    priceCoins: 250,
+    priceShards: 40,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'bauhaus',
     kind: 'skin',
     label: 'Bauhaus',
     hint: 'Crème chaud, aplats géométriques et couleurs primaires.',
-    requiredLevel: 2,
-    altUnlock: { kind: 'games_played', min: 5, badge: '5 parties' },
-    unlockLabel: '5 parties jouées · ou Niv. 2',
+    requiredLevel: 99,
+    tier: 1,
+    priceCoins: 250,
+    priceShards: 40,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'pop-comics',
     kind: 'skin',
     label: 'Pop Comics',
     hint: 'Trame BD halftone, contours encrés et jaune éclatant.',
-    requiredLevel: 3,
-    altUnlock: { kind: 'dump_all_wins', min: 1, badge: 'Tout déposer ×1' },
-    unlockLabel: '1 victoire Tout déposer · ou Niv. 3',
+    requiredLevel: 99,
+    tier: 1,
+    priceCoins: 250,
+    priceShards: 40,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'ukiyo-e',
     kind: 'skin',
     label: 'Estampe Ukiyo-e',
     hint: 'Papier de riz, vagues japonaises et rouge vermillon.',
-    requiredLevel: 4,
-    altUnlock: { kind: 'wins', min: 10, badge: '10 victoires' },
-    unlockLabel: '10 victoires · ou Niv. 4',
+    requiredLevel: 99,
+    tier: 1,
+    priceCoins: 250,
+    priceShards: 40,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'art-deco',
     kind: 'skin',
     label: 'Art Déco',
     hint: 'Obsidienne sombre, chevrons dorés et symétrie 1925.',
-    requiredLevel: 4,
-    altUnlock: { kind: 'triple7_wins', min: 1, badge: 'Triple 7' },
-    unlockLabel: 'Gagner avec un Triple 7 · ou Niv. 4',
+    requiredLevel: 99,
+    tier: 1,
+    priceCoins: 250,
+    priceShards: 40,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'vitrail',
     kind: 'skin',
     label: 'Vitrail',
     hint: 'Mosaïque cathédrale rubis, saphir et plomb doré.',
-    requiredLevel: 5,
-    altUnlock: { kind: 'trophies', min: 50, badge: '50 trophées' },
-    unlockLabel: 'Atteindre 50 trophées · ou Niv. 5',
+    requiredLevel: 99,
+    tier: 2,
+    priceCoins: 600,
+    priceShards: 90,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'steampunk',
     kind: 'skin',
     label: 'Steampunk',
     hint: 'Parchemin vieilli, engrenages et laiton ciselé.',
-    requiredLevel: 6,
-    altUnlock: { kind: 'wins', min: 15, badge: '15 victoires' },
-    unlockLabel: '15 victoires · ou Niv. 6',
+    requiredLevel: 99,
+    tier: 2,
+    priceCoins: 600,
+    priceShards: 90,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'constellations',
     kind: 'skin',
     label: 'Constellations',
     hint: 'Voûte indigo nocturne, astres d’argent et tracés célestes.',
-    requiredLevel: 7,
-    altUnlock: { kind: 'win_streak', min: 3, badge: 'Série ×3' },
-    unlockLabel: 'Série de 3 victoires · ou Niv. 7',
+    requiredLevel: 99,
+    tier: 2,
+    priceCoins: 600,
+    priceShards: 90,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'abysses',
     kind: 'skin',
     label: 'Abysses',
     hint: 'Bleu abyssal et filaments bioluminescents cyan-magenta.',
-    requiredLevel: 8,
-    altUnlock: { kind: 'games_played', min: 20, badge: '20 parties' },
-    unlockLabel: '20 parties jouées · ou Niv. 8',
+    requiredLevel: 99,
+    tier: 2,
+    priceCoins: 600,
+    priceShards: 90,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'emeraude-royale',
     kind: 'skin',
     label: 'Émeraude Royale',
     hint: 'Vert impérial profond, filigrane argent et rubis.',
-    requiredLevel: 9,
-    altUnlock: { kind: 'trophies', min: 120, badge: '120 trophées (Or)' },
-    unlockLabel: 'Atteindre 120 trophées · ou Niv. 9',
+    requiredLevel: 99,
+    tier: 2,
+    priceCoins: 600,
+    priceShards: 90,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'magma',
     kind: 'skin',
     label: 'Magma',
     hint: 'Basalte volcanique riveté et fissures de lave en fusion.',
-    requiredLevel: 10,
-    altUnlock: { kind: 'kora_wins', min: 1, badge: 'Kora / Rafale / Carnage' },
-    unlockLabel: 'Réussir Kora, Rafale ou Carnage · ou Niv. 10',
+    requiredLevel: 99,
+    tier: 3,
+    priceCoins: 1100,
+    priceShards: 160,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'neon-arcade',
     kind: 'skin',
     label: 'Néon Arcade',
     hint: 'Borne synthwave noire, double cadre rose néon et cyan.',
-    requiredLevel: 11,
-    altUnlock: { kind: 'achievement', id: 'wins_25', badge: '25 victoires' },
-    unlockLabel: 'Exploit 25 victoires · ou Niv. 11',
+    requiredLevel: 99,
+    tier: 3,
+    priceCoins: 1100,
+    priceShards: 160,
+    altUnlock: { kind: 'wins', min: 100, badge: '100 victoires' },
+    unlockLabel: '100 victoires · ou Boutique / Paquets / Forge',
   },
   {
     id: 'neon-cyberpunk',
     kind: 'skin',
     label: 'Néon Cyberpunk',
     hint: 'Circuits nocturnes, néon cyan et magenta.',
-    requiredLevel: 12,
-    altUnlock: { kind: 'achievement', id: 'games_50', badge: '50 parties' },
-    unlockLabel: 'Exploit 50 parties · ou Niv. 12',
+    requiredLevel: 99,
+    tier: 3,
+    priceCoins: 1100,
+    priceShards: 160,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'noir-victorien',
     kind: 'skin',
     label: 'Noir Victorien',
     hint: 'Velours sépia, arabesques d’or ancien et damas carmin.',
-    requiredLevel: 13,
-    altUnlock: { kind: 'achievement', id: 'dump_all_5', badge: 'Tout déposer ×5' },
-    unlockLabel: '5 victoires Tout déposer · ou Niv. 13',
+    requiredLevel: 99,
+    tier: 3,
+    priceCoins: 1100,
+    priceShards: 160,
+    unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
     id: 'pharaon',
     kind: 'skin',
     label: 'Pharaon',
     hint: 'Grès pourpre du désert, hiéroglyphes et or solaire.',
-    requiredLevel: 15,
-    altUnlock: { kind: 'trophies', min: 250, badge: '250 trophées (Prestige)' },
-    unlockLabel: 'Atteindre 250 trophées · ou Niv. 15',
+    requiredLevel: 99,
+    tier: 3,
+    priceCoins: 1100,
+    priceShards: 160,
+    altUnlock: { kind: 'trophies', min: 500, badge: '500 trophées (Prestige)' },
+    unlockLabel: '500 trophées · ou Boutique / Paquets / Forge',
   },
 ];
 
@@ -907,29 +995,160 @@ export function isAltUnlockMet(
   }
 }
 
+/** Clé canonique persistée pour un achat en boutique (`"<kind>:<id>"`). */
+export function cosmeticPurchaseKey(kind: CosmeticKind, id: string): string {
+  return `${kind}:${id}`;
+}
+
+/** Découpe une clé `"<kind>:<id>"` si son format est valide. */
+export function parseCosmeticPurchaseKey(
+  raw: string,
+): { kind: CosmeticKind; id: string } | null {
+  if (typeof raw !== 'string') return null;
+  const idx = raw.indexOf(':');
+  if (idx <= 0 || idx === raw.length - 1) return null;
+  const kind = raw.slice(0, idx) as CosmeticKind;
+  const id = raw.slice(idx + 1);
+  return { kind, id };
+}
+
+/** Skins gratuits disponibles dès le départ. */
+export const STARTER_SKIN_IDS: ReadonlySet<string> = new Set([
+  'aucun',
+  'minimaliste',
+  'carnet-kraft',
+]);
+
+/** Remise hebdomadaire de la boutique en pourcentage. */
+export const WEEKLY_DEAL_DISCOUNT_PERCENT = 20;
+
+export interface WeeklyDealInfo {
+  weekKey: string;
+  skinId: string;
+  label: string;
+  tier: 1 | 2 | 3;
+  discountPercent: number;
+  baseCoins: number;
+  discountedCoins: number;
+  baseShards: number;
+  discountedShards: number;
+}
+
+/** Clé de semaine ISO UTC (`YYYY-Www`). */
+export function utcWeekKey(nowMs: number = Date.now()): string {
+  const d = new Date(nowMs);
+  const utcDate = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dayNum = utcDate.getUTCDay() || 7;
+  utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((utcDate.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+  return `${utcDate.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+/** Sélectionne de façon déterministe 1 skin en promotion à -20 % pour la semaine UTC courante. */
+export function getWeeklyDeal(nowMs: number = Date.now()): WeeklyDealInfo {
+  const pool = SKIN_CATALOGUE.filter(
+    (s) => typeof s.priceCoins === 'number' && s.priceCoins > 0 && typeof s.priceShards === 'number' && s.priceShards > 0,
+  );
+  const weekKey = utcWeekKey(nowMs);
+  let hash = 2166136261;
+  for (let i = 0; i < weekKey.length; i += 1) {
+    hash ^= weekKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const chosen = pool[Math.abs(hash) % pool.length]!;
+  const baseCoins = chosen.priceCoins!;
+  const baseShards = chosen.priceShards!;
+  const factor = (100 - WEEKLY_DEAL_DISCOUNT_PERCENT) / 100;
+  return {
+    weekKey,
+    skinId: chosen.id,
+    label: chosen.label,
+    tier: chosen.tier ?? 1,
+    discountPercent: WEEKLY_DEAL_DISCOUNT_PERCENT,
+    baseCoins,
+    discountedCoins: Math.max(1, Math.round(baseCoins * factor)),
+    baseShards,
+    discountedShards: Math.max(1, Math.round(baseShards * factor)),
+  };
+}
+
+/** Prix effectif d'un cosmétique (pièces ou Éclats) en tenant compte de la promo hebdomadaire. */
+export function effectiveCosmeticPrice(
+  def: CosmeticDefinition,
+  currency: 'coins' | 'shards' = 'coins',
+  nowMs: number = Date.now(),
+): number | null {
+  const base = currency === 'shards' ? def.priceShards : def.priceCoins;
+  if (typeof base !== 'number' || base <= 0) return null;
+  if (def.kind === 'skin') {
+    const deal = getWeeklyDeal(nowMs);
+    if (deal.skinId === def.id) {
+      return currency === 'shards' ? deal.discountedShards : deal.discountedCoins;
+    }
+  }
+  return base;
+}
+
+/**
+ * Protège rétroactivement un joueur qui équipait déjà un skin non-starter
+ * avant la refonte économique : on préserve son skin dans `purchasedCosmetics`.
+ */
+export function ensureEquippedSkinInPurchased(
+  skin: string | undefined | null,
+  purchasedIds: readonly string[] = [],
+): string[] {
+  if (!skin || STARTER_SKIN_IDS.has(skin)) return [...purchasedIds];
+  const def = findCosmetic('skin', skin);
+  if (!def) return [...purchasedIds];
+  const key = cosmeticPurchaseKey('skin', skin);
+  if (purchasedIds.includes(key)) return [...purchasedIds];
+  return [...purchasedIds, key];
+}
+
+/** Vérifie qu'une clé d'achat ou de drop de paquet correspond à un cosmétique déblocable du catalogue. */
+export function isValidPurchaseKey(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const parsed = parseCosmeticPurchaseKey(raw);
+  if (!parsed) return false;
+  const def = findCosmetic(parsed.kind, parsed.id);
+  if (!def) return false;
+  return Boolean(
+    def.requiredLevel > 1 ||
+      (typeof def.priceCoins === 'number' && def.priceCoins > 0) ||
+      (typeof def.priceShards === 'number' && def.priceShards > 0) ||
+      Boolean(def.achievementId),
+  );
+}
+
 export function isDefinitionUnlocked(
   def: CosmeticDefinition,
   level: number,
   achievements: readonly string[] = [],
   stats?: CosmeticUnlockStats,
+  purchasedIds: readonly string[] = [],
 ): boolean {
+  if (purchasedIds.includes(cosmeticPurchaseKey(def.kind, def.id))) {
+    return true;
+  }
   if (def.achievementId) return achievements.includes(def.achievementId);
   if (level >= def.requiredLevel) return true;
   if (def.altUnlock && isAltUnlockMet(def.altUnlock, achievements, stats)) return true;
   return false;
 }
 
-/** Le niveau `level`, les exploits ou les stats donnent-ils accès à ce cosmétique ? */
+/** Le niveau `level`, les exploits, les stats ou la boutique donnent-ils accès à ce cosmétique ? */
 export function isCosmeticUnlocked(
   kind: CosmeticKind,
   id: string,
   level: number,
   achievements: readonly string[] = [],
   stats?: CosmeticUnlockStats,
+  purchasedIds: readonly string[] = [],
 ): boolean {
   const def = findCosmetic(kind, id);
   if (!def) return false;
-  return isDefinitionUnlocked(def, level, achievements, stats);
+  return isDefinitionUnlocked(def, level, achievements, stats, purchasedIds);
 }
 
 /**
@@ -1027,29 +1246,73 @@ export function cosmeticsUnlockedBetween(
  * victoires, séries, exploits).
  */
 export function cosmeticsUnlockedByProgress(
-  before: { level: number; achievements?: readonly string[]; stats?: CosmeticUnlockStats },
-  after: { level: number; achievements?: readonly string[]; stats?: CosmeticUnlockStats },
+  before: {
+    level: number;
+    achievements?: readonly string[];
+    stats?: CosmeticUnlockStats;
+    purchasedIds?: readonly string[];
+  },
+  after: {
+    level: number;
+    achievements?: readonly string[];
+    stats?: CosmeticUnlockStats;
+    purchasedIds?: readonly string[];
+  },
 ): CosmeticDefinition[] {
+  const afterPurchased = after.purchasedIds ?? before.purchasedIds ?? [];
   return COSMETIC_CATALOGUE.filter(
     (def) =>
-      !isDefinitionUnlocked(def, before.level, before.achievements ?? [], before.stats) &&
-      isDefinitionUnlocked(def, after.level, after.achievements ?? [], after.stats),
+      !isDefinitionUnlocked(
+        def,
+        before.level,
+        before.achievements ?? [],
+        before.stats,
+        before.purchasedIds ?? [],
+      ) &&
+      isDefinitionUnlocked(
+        def,
+        after.level,
+        after.achievements ?? [],
+        after.stats,
+        afterPurchased,
+      ),
   );
 }
 
-/** Catalogue enrichi pour un joueur (niveau + exploits + stats + sélections courantes). */
+/** Catalogue enrichi pour un joueur (niveau + exploits + stats + achats/drops + promo hebdo + sélections courantes). */
 export function buildCosmeticEntries(
   definitions: readonly CosmeticDefinition[],
   level: number,
   selectedId: string | null,
   achievements: readonly string[] = [],
   stats?: CosmeticUnlockStats,
+  purchasedIds: readonly string[] = [],
+  nowMs: number = Date.now(),
 ): CosmeticEntry[] {
-  return definitions.map((def) => ({
-    ...def,
-    unlocked: isDefinitionUnlocked(def, level, achievements, stats),
-    selected: def.id === selectedId,
-  }));
+  const purchasedSet = new Set(purchasedIds);
+  const deal = getWeeklyDeal(nowMs);
+  return definitions.map((def) => {
+    const isDeal =
+      def.kind === 'skin' &&
+      def.id === deal.skinId &&
+      typeof def.priceCoins === 'number' &&
+      typeof def.priceShards === 'number';
+    return {
+      ...def,
+      ...(isDeal
+        ? {
+            basePriceCoins: def.priceCoins,
+            basePriceShards: def.priceShards,
+            priceCoins: deal.discountedCoins,
+            priceShards: deal.discountedShards,
+            weeklyDiscountPercent: deal.discountPercent,
+          }
+        : {}),
+      unlocked: isDefinitionUnlocked(def, level, achievements, stats, purchasedIds),
+      selected: def.id === selectedId,
+      purchased: purchasedSet.has(cosmeticPurchaseKey(def.kind, def.id)),
+    };
+  });
 }
 
 // ── Garde-fous d'intégrité (le catalogue doit couvrir les ids déclarés) ───────
