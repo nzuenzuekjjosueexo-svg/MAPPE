@@ -1394,7 +1394,7 @@ export function GameTable({
                     <>
                       {(() => {
                         const humanIds = room.playerOrder.filter(
-                          (id) => !room.players[id]?.isBot && !room.players[id]?.left,
+                          (id) => !room.players[id]?.isBot && room.players[id]?.connected,
                         );
                         const readyIds = room.rematchReadyIds ?? [];
                         const iAmReady = readyIds.includes(playerId);

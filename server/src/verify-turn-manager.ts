@@ -831,7 +831,7 @@ async function playScriptedGame(
 // Bout en bout : une partie enregistrée avec Kora déplace bien les trophées.
 {
   const before = (await store.getStats('u-alice')).trophies;
-  await store.recordGameResult({
+  const koraRewards = await store.recordGameResult({
     roomCode: 'KORA1',
     startedAt: Date.now() - 1000,
     endedAt: Date.now(),
@@ -853,9 +853,17 @@ async function playScriptedGame(
       turns: [5],
     },
   });
+  const aliceQuestBonus = koraRewards.dailyQuests?.find((q) => q.userId === 'u-alice')?.bonusTrophies ?? 0;
+  const bobQuestBonus = koraRewards.dailyQuests?.find((q) => q.userId === 'u-bob')?.bonusTrophies ?? 0;
   const after = (await store.getStats('u-alice')).trophies;
-  console.assert(after === before + 15, `Kora persistée : +15 (obtenu ${after - before})`);
-  console.assert((await store.getStats('u-bob')).trophies === 0, 'cible en Bois : plancher respecté');
+  console.assert(
+    after === before + 15 + aliceQuestBonus,
+    `Kora persistée : +15 + quête (${aliceQuestBonus}) (obtenu ${after - before})`,
+  );
+  console.assert(
+    (await store.getStats('u-bob')).trophies === bobQuestBonus,
+    'cible en Bois : plancher respecté avant bonus quête',
+  );
 }
 
 // C2: handlePlayerLeave during an active 2-player game folds and ends the match cleanly.

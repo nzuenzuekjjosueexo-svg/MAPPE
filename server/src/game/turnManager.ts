@@ -1252,7 +1252,7 @@ export function replayGame(roomCode: string): { ok: boolean; error?: string; roo
 export function toggleRematchReady(
   roomCode: string,
   userId: string,
-): { ok: boolean; error?: string; readyIds?: string[] } {
+): { ok: boolean; error?: string; readyIds?: string[]; room?: RoomState; allHumansReady?: boolean } {
   const room = getRoom(roomCode);
   if (!room) return { ok: false, error: 'Salle introuvable.' };
   if (room.gamePhase !== 'finished') {
@@ -1268,120 +1268,27 @@ export function toggleRematchReady(
   } else {
     room.rematchReadyIds = [...room.rematchReadyIds, userId];
   }
-  return { ok: true, readyIds: room.rematchReadyIds };
+
+  const humanIds = room.playerOrder.filter(
+    (id) => !id.startsWith('bot_') && room.players[id]?.connected && !room.players[id]?.left,
+  );
+  const allHumansReady =
+    humanIds.length > 0 && humanIds.every((id) => room.rematchReadyIds.includes(id));
+
+  return { ok: true, readyIds: room.rematchReadyIds, room, allHumansReady };
 }
 
 /** Updates series format (1 = single match, 2 = Bo3 first to 2) in lobby. */
 export function setRoomSeriesTarget(
-  roomCode: string,
-  seriesTarget: 1 | 2,
-): { ok: boolean; error?: string } {
-  const room = getRoom(roomCode);
-  if (!room) return { ok: false, error: 'Salle introuvable.' };
-  if (room.gamePhase !== 'lobby') {
-    return { ok: false, error: 'Modification possible uniquement avant le début.' };
-  }
-  if (room.tournamentMatchId) {
-    return { ok: false, error: 'Le format est fixé par le tournoi.' };
-  }
-  room.seriesTarget = seriesTarget;
-  room.seriesScores = {};
-  return { ok: true };
-}
-
-/** Host kick or lobby majority vote kick. */
-export function kickLobbyPlayer(
   roomCode: string,
   requesterId: string,
-  targetUserId: string,
-): { ok: boolean; kicked: boolean; votesCount: number; requiredVotes: number; error?: string } {
-  const room = getRoom(roomCode);
-  if (!room) {
-    return { ok: false, kicked: false, votesCount: 0, requiredVotes: 0, error: 'Salle introuvable.' };
-  }
-  if (room.gamePhase !== 'lobby') {
-    return {
-      ok: false,
-      kicked: false,
-      votesCount: 0,
-      requiredVotes: 0,
-      error: 'Expulsion possible uniquement dans le salon d’attente.',
-    };
-  }
-  if (room.tournamentMatchId) {
-    return {
-      ok: false,
-      kicked: false,
-      votesCount: 0,
-      requiredVotes: 0,
-      error: 'Impossible d’expulser dans un match de tournoi.',
-    };
-  }
-  if (!room.players[requesterId]) {
-    return { ok: false, kicked: false, votesCount: 0, requiredVotes: 0, error: 'Action refusée.' };
-  }
-  if (!room.players[targetUserId] || targetUserId === requesterId) {
-    return { ok: false, kicked: false, votesCount: 0, requiredVotes: 0, error: 'Joueur ciblé introuvable.' };
-  }
-  if (targetUserId === room.hostId) {
-    return { ok: false, kicked: false, votesCount: 0, requiredVotes: 0, error: 'Impossible d’expulser l’hôte.' };
-  }
-
-  // Host or robot target -> instant kick.
-  if (requesterId === room.hostId || targetUserId.startsWith('bot_')) {
-    removePlayerFromRoom(room, targetUserId);
-    evaluateAutoStart(roomCode);
-    return { ok: true, kicked: true, votesCount: 1, requiredVotes: 1 };
-  }
-
-  const votes = new Set(room.kickVotes[targetUserId] ?? []);
-  votes.add(requesterId);
-  room.kickVotes[targetUserId] = [...votes];
-
-  const humanVoters = room.playerOrder.filter(
-    (id) => !id.startsWith('bot_') && id !== targetUserId,
-  ).length;
-  const requiredVotes = Math.max(2, Math.ceil(humanVoters / 2));
-
-  if (votes.size >= requiredVotes) {
-    removePlayerFromRoom(room, targetUserId);
-    evaluateAutoStart(roomCode);
-    return { ok: true, kicked: true, votesCount: votes.size, requiredVotes };
-  }
-
-  return { ok: true, kicked: false, votesCount: votes.size, requiredVotes };
-}
-
-/** Toggle rematch readiness for a player on a finished room. */
-export function toggleRematchReady(
-  roomCode: string,
-  userId: string,
-): { ok: boolean; error?: string; readyIds?: string[] } {
-  const room = getRoom(roomCode);
-  if (!room) return { ok: false, error: 'Salle introuvable.' };
-  if (room.gamePhase !== 'finished') {
-    return { ok: false, error: 'La manche n’est pas terminée.' };
-  }
-  const player = room.players[userId];
-  if (!player || player.left) {
-    return { ok: false, error: 'Vous ne participez pas à cette table.' };
-  }
-
-  if (room.rematchReadyIds.includes(userId)) {
-    room.rematchReadyIds = room.rematchReadyIds.filter((id) => id !== userId);
-  } else {
-    room.rematchReadyIds = [...room.rematchReadyIds, userId];
-  }
-  return { ok: true, readyIds: room.rematchReadyIds };
-}
-
-/** Updates series format (1 = single match, 2 = Bo3 first to 2) in lobby. */
-export function setRoomSeriesTarget(
-  roomCode: string,
   seriesTarget: 1 | 2,
 ): { ok: boolean; error?: string } {
   const room = getRoom(roomCode);
   if (!room) return { ok: false, error: 'Salle introuvable.' };
+  if (room.hostId !== requesterId) {
+    return { ok: false, error: 'Seul l’hôte peut modifier le format.' };
+  }
   if (room.gamePhase !== 'lobby') {
     return { ok: false, error: 'Modification possible uniquement avant le début.' };
   }

@@ -188,9 +188,66 @@ test('SqliteStore persiste historique, séries, profils publics, amis, signaleme
       achievements: ['dump_all_5', 'special_move'],
     });
     assert.ok(restored);
-    assert.equal(restored.user.achievements?.includes('dump_all_5'), false);
+    assert.ok(restored.user.achievements?.includes('dump_all_5') === false);
     assert.ok(restored.stats.xp <= 12 * 5000 + 500);
     assert.ok(restored.stats.trophies <= 10 * 35 + 250);
+  } finally {
+    store.close();
+  }
+});
+
+test('Skins déblocables autrement que par niveau (trophées, victoires, série, Kora)', async () => {
+  const { isCosmeticUnlocked, cosmeticsUnlockedByProgress } = await import('./game/xp.js');
+
+  // Un joueur niveau 1 sans stats n'a pas accès à 'royal' (Niv. 2 / 3 victoires) ni 'magma' (Niv. 10 / Kora).
+  assert.equal(isCosmeticUnlocked('skin', 'royal', 1, [], { wins: 0 }), false);
+  assert.equal(isCosmeticUnlocked('skin', 'magma', 1, [], { koraWins: 0 }), false);
+
+  // Niveau 1 avec 3 victoires débloque 'royal' ; avec 50 trophées débloque 'vitrail' ; avec 1 Kora débloque 'magma'.
+  assert.equal(isCosmeticUnlocked('skin', 'royal', 1, [], { wins: 3 }), true);
+  assert.equal(isCosmeticUnlocked('skin', 'vitrail', 1, [], { trophies: 50 }), true);
+  assert.equal(isCosmeticUnlocked('skin', 'constellations', 1, [], { bestWinStreak: 3 }), true);
+  assert.equal(isCosmeticUnlocked('skin', 'magma', 1, [], { koraWins: 1 }), true);
+
+  // Progression post-match détecte le déblocage même sans montée de niveau.
+  const newlyUnlocked = cosmeticsUnlockedByProgress(
+    { level: 1, achievements: [], stats: { koraWins: 0, wins: 0 } },
+    { level: 1, achievements: ['special_move'], stats: { koraWins: 1, wins: 1 } },
+  );
+  assert.ok(newlyUnlocked.some((c) => c.kind === 'skin' && c.id === 'magma'));
+  assert.ok(newlyUnlocked.some((c) => c.kind === 'player_title' && c.id === 'dompteur-kora'));
+
+  // SqliteStore : un joueur niveau 1 qui gagne avec Kora reçoit 'magma' dans rewards.xp[].unlocked.
+  const store = new SqliteStore({ filename: ':memory:' });
+  try {
+    await store.createGuestUser({ userId: 's1', deviceToken: 'tok_s1', displayName: 'KoraKid' });
+    await store.createGuestUser({ userId: 's2', deviceToken: 'tok_s2', displayName: 'Cible' });
+    const rewards = await store.recordGameResult({
+      roomCode: 'SKN1',
+      startedAt: Date.now() - 10_000,
+      endedAt: Date.now(),
+      winReason: 'dump_all',
+      winnerUserId: 's1',
+      participants: [
+        { userId: 's1', placement: 1, eliminated: false },
+        { userId: 's2', placement: 2, eliminated: false },
+      ],
+      specialMove: {
+        kind: 'kora',
+        label: 'Kora',
+        penalties: 1,
+        authorBonus: 6,
+        targetPenalty: 3,
+        hint: '3 au dernier pli',
+        authorUserId: 's1',
+        targetUserIds: ['s2'],
+        turns: [5],
+      },
+    });
+    const award = rewards.xp.find((x) => x.userId === 's1');
+    assert.ok(award);
+    assert.ok(award.unlocked.some((u) => u.kind === 'skin' && u.id === 'pop-comics'));
+    assert.ok(award.unlocked.some((u) => u.kind === 'skin' && u.id === 'magma'));
   } finally {
     store.close();
   }

@@ -558,6 +558,21 @@ export type CosmeticKind =
   | 'battle_stat'
   | 'trick_fx';
 
+export interface CosmeticAltUnlockView {
+  kind:
+    | 'wins'
+    | 'games_played'
+    | 'trophies'
+    | 'win_streak'
+    | 'dump_all_wins'
+    | 'triple7_wins'
+    | 'kora_wins'
+    | 'achievement';
+  min?: number;
+  id?: AchievementId;
+  badge: string;
+}
+
 export interface UnlockedCosmetic {
   id: string;
   kind: CosmeticKind;
@@ -565,6 +580,7 @@ export interface UnlockedCosmetic {
   hint: string;
   requiredLevel: number;
   achievementId?: AchievementId;
+  altUnlock?: CosmeticAltUnlockView;
   unlockLabel?: string;
 }
 
@@ -852,6 +868,7 @@ export interface CosmeticEntryView {
   hint: string;
   requiredLevel: number;
   achievementId?: AchievementId;
+  altUnlock?: CosmeticAltUnlockView;
   unlockLabel?: string;
   unlocked: boolean;
   selected: boolean;

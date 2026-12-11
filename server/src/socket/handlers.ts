@@ -413,30 +413,31 @@ async function buildCosmeticCatalogue(userId: string) {
     selectedBattleBanner,
     selectedBattleStat,
     selectedTrickFx,
-    cardBacks: buildCosmeticEntries(CARD_BACK_CATALOGUE, level, selectedCardBack, achievements),
-    tableThemes: buildCosmeticEntries(TABLE_THEME_CATALOGUE, level, preferredTableTheme, achievements),
-    skins: buildCosmeticEntries(SKIN_CATALOGUE, level, selectedSkin, achievements),
-    nameStyles: buildCosmeticEntries(NAME_STYLE_CATALOGUE, level, selectedNameStyle, achievements),
-    playerTitles: buildCosmeticEntries(PLAYER_TITLE_CATALOGUE, level, selectedPlayerTitle, achievements),
-    avatarFrames: buildCosmeticEntries(AVATAR_FRAME_CATALOGUE, level, selectedAvatarFrame, achievements),
-    battleBanners: buildCosmeticEntries(BATTLE_BANNER_CATALOGUE, level, selectedBattleBanner, achievements),
-    battleStats: buildCosmeticEntries(BATTLE_STAT_CATALOGUE, level, selectedBattleStat, achievements),
-    trickFx: buildCosmeticEntries(TRICK_FX_CATALOGUE, level, selectedTrickFx, achievements),
+    cardBacks: buildCosmeticEntries(CARD_BACK_CATALOGUE, level, selectedCardBack, achievements, stats),
+    tableThemes: buildCosmeticEntries(TABLE_THEME_CATALOGUE, level, preferredTableTheme, achievements, stats),
+    skins: buildCosmeticEntries(SKIN_CATALOGUE, level, selectedSkin, achievements, stats),
+    nameStyles: buildCosmeticEntries(NAME_STYLE_CATALOGUE, level, selectedNameStyle, achievements, stats),
+    playerTitles: buildCosmeticEntries(PLAYER_TITLE_CATALOGUE, level, selectedPlayerTitle, achievements, stats),
+    avatarFrames: buildCosmeticEntries(AVATAR_FRAME_CATALOGUE, level, selectedAvatarFrame, achievements, stats),
+    battleBanners: buildCosmeticEntries(BATTLE_BANNER_CATALOGUE, level, selectedBattleBanner, achievements, stats),
+    battleStats: buildCosmeticEntries(BATTLE_STAT_CATALOGUE, level, selectedBattleStat, achievements, stats),
+    trickFx: buildCosmeticEntries(TRICK_FX_CATALOGUE, level, selectedTrickFx, achievements, stats),
   };
 }
 
 // [MODIF] Résolution asynchrone du décor de table choisi par l'hôte.
 async function resolveHostTableTheme(userId: string, requested?: unknown): Promise<TableTheme | null> {
-  const level = (await getStats(userId)).level;
+  const [stats, user] = await Promise.all([getStats(userId), getStore().getUserById(userId)]);
+  const level = stats.level;
+  const achievements = user?.achievements ?? [];
+  warmCosmeticCache(user, stats);
 
-  if (isTableTheme(requested) && isCosmeticUnlocked('table_theme', requested, level)) {
+  if (isTableTheme(requested) && isCosmeticUnlocked('table_theme', requested, level, achievements, stats)) {
     return requested;
   }
 
-  const user = await getStore().getUserById(userId);
-  warmCosmeticCache(user);
   const preferred = user?.preferredTableTheme ?? null;
-  if (preferred && isCosmeticUnlocked('table_theme', preferred, level)) {
+  if (preferred && isCosmeticUnlocked('table_theme', preferred, level, achievements, stats)) {
     return preferred;
   }
   return null;
@@ -1003,7 +1004,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           ack?.({ ok: false, error: 'Cosmétique introuvable.' });
           return;
         }
-        if (!isCosmeticUnlocked(kind, id, level, achievements)) {
+        if (!isCosmeticUnlocked(kind, id, level, achievements, stats)) {
           ack?.({ ok: false, error: 'Cosmétique pas encore débloqué.' });
           return;
         }

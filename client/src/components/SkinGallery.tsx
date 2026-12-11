@@ -8,7 +8,7 @@ import {
   preloadSkinGalleryPreviews,
   type LocalSkinCacheStatus,
 } from '../utils/skinPreloader';
-import { IconCheck, IconLock } from './Icons';
+import { IconCheck, IconLock, IconTrophy } from './Icons';
 
 export interface SkinGalleryProps {
   entries: CosmeticEntryView[];
@@ -17,8 +17,11 @@ export interface SkinGalleryProps {
   onSelect: (id: string) => Promise<boolean>;
 }
 
+type SkinFilter = 'all' | 'unlocked' | 'locked';
+
 export function SkinGallery({ entries, selectedId, level, onSelect }: SkinGalleryProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<SkinFilter>('all');
   const [cacheStatus, setCacheStatus] = useState<LocalSkinCacheStatus | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<{
@@ -39,6 +42,14 @@ export function SkinGallery({ entries, selectedId, level, onSelect }: SkinGaller
 
   const visibleEntries = entries.filter((e) => !resolveSkin(e.id).placeholder);
   if (visibleEntries.length === 0) return null;
+
+  const unlockedCount = visibleEntries.filter((e) => e.unlocked).length;
+  const lockedCount = visibleEntries.length - unlockedCount;
+  const filteredEntries = visibleEntries.filter((entry) => {
+    if (filter === 'unlocked') return entry.unlocked;
+    if (filter === 'locked') return !entry.unlocked;
+    return true;
+  });
 
   const handleSelect = async (entry: CosmeticEntryView) => {
     if (!entry.unlocked || busyId !== null || entry.id === selectedId) return;
@@ -129,8 +140,38 @@ export function SkinGallery({ entries, selectedId, level, onSelect }: SkinGaller
         </button>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-[#8D98A8]">
+          Débloquez les skins en jouant — par{' '}
+          <strong className="text-slate-200">trophées, victoires, séries ou exploits</strong> — ou via votre niveau XP.
+        </span>
+        <div className="inline-flex rounded-lg border border-white/10 bg-[#151822] p-0.5">
+          {(
+            [
+              ['all', `Tous (${visibleEntries.length})`],
+              ['unlocked', `Débloqués (${unlockedCount})`],
+              ['locked', `À débloquer (${lockedCount})`],
+            ] as const
+          ).map(([id, text]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilter(id)}
+              className={[
+                'px-2.5 py-1 rounded-md text-[0.72rem] font-medium transition cursor-pointer',
+                filter === id
+                  ? 'bg-[#00D4FF]/15 text-[#7CEBFF]'
+                  : 'text-[#8D98A8] hover:text-slate-200',
+              ].join(' ')}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="skin-gallery">
-        {visibleEntries.map((entry) => {
+        {filteredEntries.map((entry) => {
           const def = resolveSkin(entry.id);
           const isSelected = entry.id === selectedId;
           const locked = !entry.unlocked;
@@ -150,15 +191,24 @@ export function SkinGallery({ entries, selectedId, level, onSelect }: SkinGaller
               <span className="skin-card__hint">{entry.hint}</span>
 
               {locked ? (
-                <span className="skin-card__lock inline-flex items-center gap-1">
-                  <IconLock className="w-3 h-3 shrink-0" />
-                  <span>
-                    Niv. {entry.requiredLevel} (vous : {level})
+                <span className="skin-card__lock inline-flex items-start gap-1 text-amber-200/90">
+                  {entry.altUnlock ? (
+                    <IconTrophy className="w-3 h-3 shrink-0 mt-0.5 text-amber-300" />
+                  ) : (
+                    <IconLock className="w-3 h-3 shrink-0 mt-0.5" />
+                  )}
+                  <span className="leading-tight">
+                    {entry.unlockLabel ?? `Niv. ${entry.requiredLevel} (vous : ${level})`}
                   </span>
                 </span>
               ) : (
-                <span className="skin-card__lock text-[#00D4FF]">
-                  {busyId === entry.id ? '…' : isSelected ? 'Équipé' : 'Équiper'}
+                <span className="skin-card__lock inline-flex items-center justify-between gap-2 text-[#00D4FF]">
+                  <span>{busyId === entry.id ? '…' : isSelected ? 'Équipé' : 'Équiper'}</span>
+                  {entry.altUnlock && (
+                    <span className="text-[0.65rem] text-[#8D98A8] truncate">
+                      {entry.altUnlock.badge}
+                    </span>
+                  )}
                 </span>
               )}
             </button>

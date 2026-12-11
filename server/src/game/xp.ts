@@ -193,6 +193,31 @@ export type CosmeticKind =
   | 'battle_stat'
   | 'trick_fx';
 
+/** Statistiques prises en compte pour les déblocages alternatifs (hors niveau XP). */
+export interface CosmeticUnlockStats {
+  trophies?: number;
+  wins?: number;
+  gamesPlayed?: number;
+  triple7Wins?: number;
+  dumpAllWins?: number;
+  bestWinStreak?: number;
+  koraWins?: number;
+}
+
+/**
+ * Voie de déblocage alternative au niveau XP : permet d'obtenir un skin par
+ * le mérite (victoires, trophées, série, coups spéciaux, exploits).
+ */
+export type CosmeticAltUnlock =
+  | { kind: 'wins'; min: number; badge: string }
+  | { kind: 'games_played'; min: number; badge: string }
+  | { kind: 'trophies'; min: number; badge: string }
+  | { kind: 'win_streak'; min: number; badge: string }
+  | { kind: 'dump_all_wins'; min: number; badge: string }
+  | { kind: 'triple7_wins'; min: number; badge: string }
+  | { kind: 'kora_wins'; min: number; badge: string }
+  | { kind: 'achievement'; id: AchievementId; badge: string };
+
 /** Une entrée du catalogue serveur. Le rendu (dessin) appartient au client. */
 export interface CosmeticDefinition {
   id: string;
@@ -205,7 +230,9 @@ export interface CosmeticDefinition {
   requiredLevel: number;
   /** Exploit requis à la place du niveau (pour les titres d'exploits). */
   achievementId?: AchievementId;
-  /** Condition affichée si l'élément est verrouillé par exploit. */
+  /** Voie alternative au niveau XP (OU logique : niveau OU défi). */
+  altUnlock?: CosmeticAltUnlock;
+  /** Condition affichée si l'élément est verrouillé (exploit ou double voie). */
   unlockLabel?: string;
 }
 
@@ -368,6 +395,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Royal',
     hint: 'Ivoire ancien, dorures et enluminures classiques.',
     requiredLevel: 2,
+    altUnlock: { kind: 'wins', min: 3, badge: '3 victoires' },
+    unlockLabel: '3 victoires · ou Niv. 2',
   },
   {
     id: 'bauhaus',
@@ -375,6 +404,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Bauhaus',
     hint: 'Crème chaud, aplats géométriques et couleurs primaires.',
     requiredLevel: 2,
+    altUnlock: { kind: 'games_played', min: 5, badge: '5 parties' },
+    unlockLabel: '5 parties jouées · ou Niv. 2',
   },
   {
     id: 'pop-comics',
@@ -382,6 +413,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Pop Comics',
     hint: 'Trame BD halftone, contours encrés et jaune éclatant.',
     requiredLevel: 3,
+    altUnlock: { kind: 'dump_all_wins', min: 1, badge: 'Tout déposer ×1' },
+    unlockLabel: '1 victoire Tout déposer · ou Niv. 3',
   },
   {
     id: 'ukiyo-e',
@@ -389,6 +422,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Estampe Ukiyo-e',
     hint: 'Papier de riz, vagues japonaises et rouge vermillon.',
     requiredLevel: 4,
+    altUnlock: { kind: 'wins', min: 10, badge: '10 victoires' },
+    unlockLabel: '10 victoires · ou Niv. 4',
   },
   {
     id: 'art-deco',
@@ -396,6 +431,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Art Déco',
     hint: 'Obsidienne sombre, chevrons dorés et symétrie 1925.',
     requiredLevel: 4,
+    altUnlock: { kind: 'triple7_wins', min: 1, badge: 'Triple 7' },
+    unlockLabel: 'Gagner avec un Triple 7 · ou Niv. 4',
   },
   {
     id: 'vitrail',
@@ -403,6 +440,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Vitrail',
     hint: 'Mosaïque cathédrale rubis, saphir et plomb doré.',
     requiredLevel: 5,
+    altUnlock: { kind: 'trophies', min: 50, badge: '50 trophées' },
+    unlockLabel: 'Atteindre 50 trophées · ou Niv. 5',
   },
   {
     id: 'steampunk',
@@ -410,6 +449,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Steampunk',
     hint: 'Parchemin vieilli, engrenages et laiton ciselé.',
     requiredLevel: 6,
+    altUnlock: { kind: 'wins', min: 15, badge: '15 victoires' },
+    unlockLabel: '15 victoires · ou Niv. 6',
   },
   {
     id: 'constellations',
@@ -417,6 +458,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Constellations',
     hint: 'Voûte indigo nocturne, astres d’argent et tracés célestes.',
     requiredLevel: 7,
+    altUnlock: { kind: 'win_streak', min: 3, badge: 'Série ×3' },
+    unlockLabel: 'Série de 3 victoires · ou Niv. 7',
   },
   {
     id: 'abysses',
@@ -424,6 +467,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Abysses',
     hint: 'Bleu abyssal et filaments bioluminescents cyan-magenta.',
     requiredLevel: 8,
+    altUnlock: { kind: 'games_played', min: 20, badge: '20 parties' },
+    unlockLabel: '20 parties jouées · ou Niv. 8',
   },
   {
     id: 'emeraude-royale',
@@ -431,6 +476,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Émeraude Royale',
     hint: 'Vert impérial profond, filigrane argent et rubis.',
     requiredLevel: 9,
+    altUnlock: { kind: 'trophies', min: 120, badge: '120 trophées (Or)' },
+    unlockLabel: 'Atteindre 120 trophées · ou Niv. 9',
   },
   {
     id: 'magma',
@@ -438,6 +485,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Magma',
     hint: 'Basalte volcanique riveté et fissures de lave en fusion.',
     requiredLevel: 10,
+    altUnlock: { kind: 'kora_wins', min: 1, badge: 'Kora / Rafale / Carnage' },
+    unlockLabel: 'Réussir Kora, Rafale ou Carnage · ou Niv. 10',
   },
   {
     id: 'neon-arcade',
@@ -445,6 +494,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Néon Arcade',
     hint: 'Borne synthwave noire, double cadre rose néon et cyan.',
     requiredLevel: 11,
+    altUnlock: { kind: 'achievement', id: 'wins_25', badge: '25 victoires' },
+    unlockLabel: 'Exploit 25 victoires · ou Niv. 11',
   },
   {
     id: 'neon-cyberpunk',
@@ -452,6 +503,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Néon Cyberpunk',
     hint: 'Circuits nocturnes, néon cyan et magenta.',
     requiredLevel: 12,
+    altUnlock: { kind: 'achievement', id: 'games_50', badge: '50 parties' },
+    unlockLabel: 'Exploit 50 parties · ou Niv. 12',
   },
   {
     id: 'noir-victorien',
@@ -459,6 +512,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Noir Victorien',
     hint: 'Velours sépia, arabesques d’or ancien et damas carmin.',
     requiredLevel: 13,
+    altUnlock: { kind: 'achievement', id: 'dump_all_5', badge: 'Tout déposer ×5' },
+    unlockLabel: '5 victoires Tout déposer · ou Niv. 13',
   },
   {
     id: 'pharaon',
@@ -466,6 +521,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     label: 'Pharaon',
     hint: 'Grès pourpre du désert, hiéroglyphes et or solaire.',
     requiredLevel: 15,
+    altUnlock: { kind: 'trophies', min: 250, badge: '250 trophées (Prestige)' },
+    unlockLabel: 'Atteindre 250 trophées · ou Niv. 15',
   },
 ];
 
@@ -809,17 +866,70 @@ export function findCosmetic(kind: CosmeticKind, id: string): CosmeticDefinition
   return COSMETIC_CATALOGUE.find((c) => c.kind === kind && c.id === id) ?? null;
 }
 
-/** Le niveau `level` (ou les exploits acquis) donne-t-il accès à ce cosmétique ? */
+/** Vérifie si la voie de déblocage alternative (stats / exploits) est satisfaite. */
+export function isAltUnlockMet(
+  alt: CosmeticAltUnlock,
+  achievements: readonly string[] = [],
+  stats?: CosmeticUnlockStats,
+): boolean {
+  switch (alt.kind) {
+    case 'wins':
+      return (stats?.wins ?? 0) >= alt.min || (alt.min === 25 && achievements.includes('wins_25'));
+    case 'games_played':
+      return (
+        (stats?.gamesPlayed ?? 0) >= alt.min ||
+        (alt.min === 50 && achievements.includes('games_50'))
+      );
+    case 'trophies':
+      return (stats?.trophies ?? 0) >= alt.min;
+    case 'win_streak':
+      return (stats?.bestWinStreak ?? 0) >= alt.min;
+    case 'dump_all_wins':
+      return (
+        (stats?.dumpAllWins ?? 0) >= alt.min ||
+        (alt.min === 5 && achievements.includes('dump_all_5'))
+      );
+    case 'triple7_wins':
+      return (stats?.triple7Wins ?? 0) >= alt.min || achievements.includes('triple_7_win');
+    case 'kora_wins':
+      return (stats?.koraWins ?? 0) >= alt.min || achievements.includes('special_move');
+    case 'achievement': {
+      if (achievements.includes(alt.id)) return true;
+      if (alt.id === 'wins_25') return (stats?.wins ?? 0) >= 25;
+      if (alt.id === 'games_50') return (stats?.gamesPlayed ?? 0) >= 50;
+      if (alt.id === 'dump_all_5') return (stats?.dumpAllWins ?? 0) >= 5;
+      if (alt.id === 'triple_7_win') return (stats?.triple7Wins ?? 0) >= 1;
+      if (alt.id === 'special_move') return (stats?.koraWins ?? 0) >= 1;
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+export function isDefinitionUnlocked(
+  def: CosmeticDefinition,
+  level: number,
+  achievements: readonly string[] = [],
+  stats?: CosmeticUnlockStats,
+): boolean {
+  if (def.achievementId) return achievements.includes(def.achievementId);
+  if (level >= def.requiredLevel) return true;
+  if (def.altUnlock && isAltUnlockMet(def.altUnlock, achievements, stats)) return true;
+  return false;
+}
+
+/** Le niveau `level`, les exploits ou les stats donnent-ils accès à ce cosmétique ? */
 export function isCosmeticUnlocked(
   kind: CosmeticKind,
   id: string,
   level: number,
   achievements: readonly string[] = [],
+  stats?: CosmeticUnlockStats,
 ): boolean {
   const def = findCosmetic(kind, id);
   if (!def) return false;
-  if (def.achievementId) return achievements.includes(def.achievementId);
-  return level >= def.requiredLevel;
+  return isDefinitionUnlocked(def, level, achievements, stats);
 }
 
 /**
@@ -911,18 +1021,33 @@ export function cosmeticsUnlockedBetween(
   );
 }
 
-/** Catalogue enrichi pour un joueur (niveau + exploits + sélections courantes). */
+/**
+ * Cosmétiques nouvellement débloqués entre un état avant-partie et après-partie
+ * (prend en compte les montées de niveau ET les voies alternatives : trophées,
+ * victoires, séries, exploits).
+ */
+export function cosmeticsUnlockedByProgress(
+  before: { level: number; achievements?: readonly string[]; stats?: CosmeticUnlockStats },
+  after: { level: number; achievements?: readonly string[]; stats?: CosmeticUnlockStats },
+): CosmeticDefinition[] {
+  return COSMETIC_CATALOGUE.filter(
+    (def) =>
+      !isDefinitionUnlocked(def, before.level, before.achievements ?? [], before.stats) &&
+      isDefinitionUnlocked(def, after.level, after.achievements ?? [], after.stats),
+  );
+}
+
+/** Catalogue enrichi pour un joueur (niveau + exploits + stats + sélections courantes). */
 export function buildCosmeticEntries(
   definitions: readonly CosmeticDefinition[],
   level: number,
   selectedId: string | null,
   achievements: readonly string[] = [],
+  stats?: CosmeticUnlockStats,
 ): CosmeticEntry[] {
   return definitions.map((def) => ({
     ...def,
-    unlocked: def.achievementId
-      ? achievements.includes(def.achievementId)
-      : level >= def.requiredLevel,
+    unlocked: isDefinitionUnlocked(def, level, achievements, stats),
     selected: def.id === selectedId,
   }));
 }

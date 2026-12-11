@@ -36,6 +36,8 @@ import {
 import {
   computeGameXp,
   cosmeticsUnlockedBetween,
+  cosmeticsUnlockedByProgress,
+  type CosmeticUnlockStats,
   evaluateUnlockedAchievements,
   isCosmeticUnlocked,
   levelFromXp,
@@ -1020,31 +1022,41 @@ export class PostgresStore implements PersistenceStore {
           ? cleanName
           : existing.displayName;
 
+      const unlockStats: CosmeticUnlockStats = {
+        trophies,
+        wins,
+        gamesPlayed,
+        triple7Wins,
+        dumpAllWins,
+        bestWinStreak,
+        koraWins,
+      };
+
       const cardBack: CardBackId =
         isCardBackId(input.cardBack) &&
         (isFreshServerProfile || existing.cardBack === DEFAULT_CARD_BACK) &&
-        isCosmeticUnlocked('card_back', input.cardBack, level, achievements)
+        isCosmeticUnlocked('card_back', input.cardBack, level, achievements, unlockStats)
           ? input.cardBack
           : existing.cardBack;
 
       const preferredTableTheme: TableTheme | null =
         isTableTheme(input.preferredTableTheme) &&
         (isFreshServerProfile || existing.preferredTableTheme === null) &&
-        isCosmeticUnlocked('table_theme', input.preferredTableTheme, level, achievements)
+        isCosmeticUnlocked('table_theme', input.preferredTableTheme, level, achievements, unlockStats)
           ? input.preferredTableTheme
           : existing.preferredTableTheme;
 
       const skin: SkinId =
         isSkinId(input.skin) &&
         (isFreshServerProfile || existing.skin === DEFAULT_SKIN) &&
-        isCosmeticUnlocked('skin', input.skin, level, achievements)
+        isCosmeticUnlocked('skin', input.skin, level, achievements, unlockStats)
           ? input.skin
           : existing.skin;
 
       const nameStyle: NameStyleId =
         isNameStyleId(input.nameStyle) &&
         (isFreshServerProfile || (existing.nameStyle ?? DEFAULT_NAME_STYLE) === DEFAULT_NAME_STYLE) &&
-        isCosmeticUnlocked('name_style', input.nameStyle, level, achievements)
+        isCosmeticUnlocked('name_style', input.nameStyle, level, achievements, unlockStats)
           ? input.nameStyle
           : (existing.nameStyle ?? DEFAULT_NAME_STYLE);
 
@@ -1052,7 +1064,7 @@ export class PostgresStore implements PersistenceStore {
         isPlayerTitleId(input.playerTitle) &&
         (isFreshServerProfile ||
           (existing.playerTitle ?? DEFAULT_PLAYER_TITLE) === DEFAULT_PLAYER_TITLE) &&
-        isCosmeticUnlocked('player_title', input.playerTitle, level, achievements)
+        isCosmeticUnlocked('player_title', input.playerTitle, level, achievements, unlockStats)
           ? input.playerTitle
           : (existing.playerTitle ?? DEFAULT_PLAYER_TITLE);
 
@@ -1060,7 +1072,7 @@ export class PostgresStore implements PersistenceStore {
         isAvatarFrameId(input.avatarFrame) &&
         (isFreshServerProfile ||
           (existing.avatarFrame ?? DEFAULT_AVATAR_FRAME) === DEFAULT_AVATAR_FRAME) &&
-        isCosmeticUnlocked('avatar_frame', input.avatarFrame, level, achievements)
+        isCosmeticUnlocked('avatar_frame', input.avatarFrame, level, achievements, unlockStats)
           ? input.avatarFrame
           : (existing.avatarFrame ?? DEFAULT_AVATAR_FRAME);
 
@@ -1068,7 +1080,7 @@ export class PostgresStore implements PersistenceStore {
         isBattleBannerId(input.battleBanner) &&
         (isFreshServerProfile ||
           (existing.battleBanner ?? DEFAULT_BATTLE_BANNER) === DEFAULT_BATTLE_BANNER) &&
-        isCosmeticUnlocked('battle_banner', input.battleBanner, level, achievements)
+        isCosmeticUnlocked('battle_banner', input.battleBanner, level, achievements, unlockStats)
           ? input.battleBanner
           : (existing.battleBanner ?? DEFAULT_BATTLE_BANNER);
 
@@ -1076,14 +1088,14 @@ export class PostgresStore implements PersistenceStore {
         isBattleStatId(input.battleStat) &&
         (isFreshServerProfile ||
           (existing.battleStat ?? DEFAULT_BATTLE_STAT) === DEFAULT_BATTLE_STAT) &&
-        isCosmeticUnlocked('battle_stat', input.battleStat, level, achievements)
+        isCosmeticUnlocked('battle_stat', input.battleStat, level, achievements, unlockStats)
           ? input.battleStat
           : (existing.battleStat ?? DEFAULT_BATTLE_STAT);
 
       const trickFx: TrickFxId =
         isTrickFxId(input.trickFx) &&
         (isFreshServerProfile || (existing.trickFx ?? DEFAULT_TRICK_FX) === DEFAULT_TRICK_FX) &&
-        isCosmeticUnlocked('trick_fx', input.trickFx, level, achievements)
+        isCosmeticUnlocked('trick_fx', input.trickFx, level, achievements, unlockStats)
           ? input.trickFx
           : (existing.trickFx ?? DEFAULT_TRICK_FX);
 
@@ -1174,13 +1186,31 @@ export class PostgresStore implements PersistenceStore {
 
       const validParticipantIds: string[] = [];
       const validParticipants: { userId: string; eliminated: boolean }[] = [];
+      const beforeCosmeticState = new Map<
+        string,
+        { level: number; achievements: string[]; stats: CosmeticUnlockStats }
+      >();
 
       for (const p of input.participants) {
-        if (!p.userId || !(await this.getUserByIdWithClient(client, p.userId))) continue;
+        const storedBefore = p.userId ? await this.getUserByIdWithClient(client, p.userId) : null;
+        if (!p.userId || !storedBefore) continue;
+        const cur = await this.ensureStatsRowWithClient(client, p.userId);
+        beforeCosmeticState.set(p.userId, {
+          level: cur.level,
+          achievements: [...(storedBefore.achievements ?? [])],
+          stats: {
+            trophies: cur.trophies,
+            wins: cur.wins,
+            gamesPlayed: cur.gamesPlayed,
+            triple7Wins: cur.triple7Wins,
+            dumpAllWins: cur.dumpAllWins,
+            bestWinStreak: cur.bestWinStreak,
+            koraWins: cur.koraWins,
+          },
+        });
         validParticipantIds.push(p.userId);
         validParticipants.push({ userId: p.userId, eliminated: !!p.eliminated });
 
-        const cur = await this.ensureStatsRowWithClient(client, p.userId);
         const isWinner = p.userId === winnerUserId;
         const nextStreak = isWinner ? (cur.winStreak ?? 0) + 1 : 0;
         const bestStreak = Math.max(cur.bestWinStreak ?? 0, nextStreak);
@@ -1381,11 +1411,25 @@ export class PostgresStore implements PersistenceStore {
             JSON.stringify(evalResult.all),
             userId,
           ]);
-          if (xpAward) {
-            for (const c of evalResult.newlyUnlockedCosmetics) {
-              if (!xpAward.unlocked.some((u) => u.kind === c.kind && u.id === c.id)) {
-                xpAward.unlocked.push(c);
-              }
+        }
+        const beforeState = beforeCosmeticState.get(userId);
+        if (xpAward && beforeState) {
+          const unlockedByStats = cosmeticsUnlockedByProgress(beforeState, {
+            level: finalLevel,
+            achievements: evalResult.all,
+            stats: {
+              trophies: finalTrophies,
+              wins: updatedStats.wins,
+              gamesPlayed: updatedStats.gamesPlayed,
+              triple7Wins: updatedStats.triple7Wins,
+              dumpAllWins: updatedStats.dumpAllWins,
+              bestWinStreak: updatedStats.bestWinStreak,
+              koraWins: updatedStats.koraWins,
+            },
+          });
+          for (const c of [...evalResult.newlyUnlockedCosmetics, ...unlockedByStats]) {
+            if (!xpAward.unlocked.some((u) => u.kind === c.kind && u.id === c.id)) {
+              xpAward.unlocked.push(c);
             }
           }
         }
