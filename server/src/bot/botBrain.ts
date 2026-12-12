@@ -1,11 +1,17 @@
 import type { BotDifficulty, Card, RoomState, Suit } from '../types/game.js';
 import { RANKS } from '../types/game.js';
-import { compareRanks, handSum } from '../game/cards.js';
+import { compareRanks, countSevens, handSum } from '../game/cards.js';
 import { getValidPlays, findLowestValidCard } from '../game/rules.js';
 
 export type BotAction =
+  | { type: 'triple_7' }
   | { type: 'dump_all' }
   | { type: 'play_card'; card: Card };
+
+/** True when holding three 7s in hand. */
+export function shouldDeclareTriple7(hand: Card[]): boolean {
+  return countSevens(hand) >= 3;
+}
 
 /** True when dumping all 5 cards is a reasonable opening (sum ≤ 21). */
 export function shouldTryDumpAll(hand: Card[]): boolean {
@@ -206,7 +212,7 @@ export function pickFollowerCard(
   return findLowestValidCard(hand, demandedSuit) ?? valid[0];
 }
 
-/** Chooses dump_all or a card play for the bot in the current room state. */
+/** Chooses triple_7, dump_all or a card play for the bot in the current room state. */
 export function decideBotAction(room: RoomState, botId: string): BotAction | null {
   const player = room.players[botId];
   if (!player || player.eliminated) return null;
@@ -216,6 +222,12 @@ export function decideBotAction(room: RoomState, botId: string): BotAction | nul
 
   const turn = room.turn;
   const atGameStart = room.gamePhase === 'playing' && turn === null;
+
+  if (atGameStart && shouldDeclareTriple7(player.hand)) {
+    if (difficulty !== 'easy' || Math.random() >= 0.45) {
+      return { type: 'triple_7' };
+    }
+  }
 
   if (atGameStart && shouldTryDumpAll(player.hand)) {
     if (difficulty !== 'easy' || Math.random() >= 0.35) {
@@ -227,6 +239,9 @@ export function decideBotAction(room: RoomState, botId: string): BotAction | nul
   if (turn.plays[botId]) return null;
 
   if (botId === turn.leaderId && turn.phase === 'waiting_leader') {
+    if (shouldDeclareTriple7(player.hand) && (difficulty !== 'easy' || Math.random() >= 0.45)) {
+      return { type: 'triple_7' };
+    }
     if (shouldTryDumpAll(player.hand)) {
       if (difficulty !== 'easy' || Math.random() >= 0.35) {
         return { type: 'dump_all' };
@@ -239,6 +254,9 @@ export function decideBotAction(room: RoomState, botId: string): BotAction | nul
   }
 
   if (turn.phase === 'others_responding' && turn.demandedSuit && botId !== turn.leaderId) {
+    if (shouldDeclareTriple7(player.hand) && (difficulty !== 'easy' || Math.random() >= 0.45)) {
+      return { type: 'triple_7' };
+    }
     const activePlayers = room.playerOrder.filter((id) => !room.players[id]?.eliminated);
     const remainingResponders = activePlayers.filter(
       (id) => id !== turn.leaderId && !turn.plays[id],

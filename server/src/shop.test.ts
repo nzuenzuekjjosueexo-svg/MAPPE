@@ -7,6 +7,8 @@ import {
   buildCosmeticEntries,
   computeGameCoins,
   cosmeticPurchaseKey,
+  effectiveCosmeticPrice,
+  findCosmetic,
   isCosmeticUnlocked,
   isValidPurchaseKey,
   parseCosmeticPurchaseKey,
@@ -19,15 +21,15 @@ test('computeGameCoins attribue 0 en défaite et additionne les bonus en victoir
   );
   assert.equal(
     computeGameCoins({ isWinner: true, winReason: 'last_trick', didSpecialMove: false, tableSize: 2 }),
-    30,
+    20,
   );
   assert.equal(
     computeGameCoins({ isWinner: true, winReason: 'dump_all', didSpecialMove: false, tableSize: 3 }),
-    45,
+    30,
   );
   assert.equal(
     computeGameCoins({ isWinner: true, winReason: 'triple_7', didSpecialMove: true, tableSize: 4 }),
-    70,
+    50,
   );
 });
 
@@ -36,9 +38,11 @@ test('SKIN_CATALOGUE tarife les 15 skins déblocables et valide les clés d’ac
   for (const skin of SKIN_CATALOGUE) {
     if (freeIds.has(skin.id)) {
       assert.equal(skin.priceCoins, undefined);
+      assert.equal(skin.priceShards, undefined);
       assert.equal(isValidPurchaseKey(cosmeticPurchaseKey('skin', skin.id)), false);
     } else {
-      assert.ok(typeof skin.priceCoins === 'number' && skin.priceCoins >= 60 && skin.priceCoins <= 450);
+      assert.ok(typeof skin.priceCoins === 'number' && skin.priceCoins >= 300 && skin.priceCoins <= 1300);
+      assert.ok(typeof skin.priceShards === 'number' && skin.priceShards >= 45 && skin.priceShards <= 180);
       assert.equal(isValidPurchaseKey(cosmeticPurchaseKey('skin', skin.id)), true);
     }
   }
@@ -104,31 +108,33 @@ test('SqliteStore gère gains de pièces, achats atomiques et restauration cloud
 
     assert.equal(rewards.coins?.length, 1);
     assert.equal(rewards.coins?.[0]?.userId, 'u-winner');
-    assert.equal(rewards.coins?.[0]?.coinsGained, 50); // 30 base + 10 dump_all + 10 Kora
-    assert.equal(rewards.coins?.[0]?.coins, 50);
+    assert.equal(rewards.coins?.[0]?.coinsGained, 35); // 20 base + 5 dump_all + 10 Kora
+    assert.equal(rewards.coins?.[0]?.coins, 35);
 
     const loserStats = await store.getStats('u-loser');
     assert.equal(loserStats.coins ?? 0, 0);
 
-    // Gain solo contre les robots (+10)
+    // Gain solo contre les robots (+5)
     const botAward = await store.awardCoins('u-winner', BOT_WIN_COINS, 'bot_win');
     assert.ok(botAward);
-    assert.equal(botAward.coinsGained, 10);
-    assert.equal(botAward.coins, 60);
+    assert.equal(botAward.coinsGained, 5);
+    assert.equal(botAward.coins, 40);
     assert.equal(await store.awardCoins('u-winner', 0, 'bot_win'), null);
     assert.equal(await store.awardCoins('u-winner', -5, 'bot_win'), null);
 
-    // Échec : solde insuffisant pour Pharaon (450 pièces)
+    // Échec : solde insuffisant pour Pharaon (1300 pièces)
     const tooExpensive = await store.purchaseCosmetic('u-winner', 'skin', 'pharaon');
     assert.equal(tooExpensive.ok, false);
-    assert.equal(tooExpensive.coins, 60);
+    assert.equal(tooExpensive.coins, 40);
 
     // Échec : élément gratuit / inconnu non achetable
     const invalidBuy = await store.purchaseCosmetic('u-winner', 'skin', 'minimaliste');
     assert.equal(invalidBuy.ok, false);
 
-    // Achat valide : Estampe Ukiyo-e (110 pièces, verrouillé au niv. 2 avec 1 victoire)
-    await store.awardCoins('u-winner', 50, 'bot_win');
+    // Achat valide : Estampe Ukiyo-e (prix effectif 300 ou 240 si offre hebdo)
+    const ukiyoDef = findCosmetic('skin', 'ukiyo-e')!;
+    const ukiyoPrice = effectiveCosmeticPrice(ukiyoDef, 'coins')!;
+    await store.awardCoins('u-winner', ukiyoPrice - 40, 'bot_win');
     const bought = await store.purchaseCosmetic('u-winner', 'skin', 'ukiyo-e');
     assert.equal(bought.ok, true);
     assert.equal(bought.coins, 0);
@@ -136,10 +142,10 @@ test('SqliteStore gère gains de pièces, achats atomiques et restauration cloud
     assert.deepEqual(bought.purchasedCosmetics, ['skin:ukiyo-e']);
 
     // Double achat refusé
-    await store.awardCoins('u-winner', 120, 'bot_win');
+    await store.awardCoins('u-winner', ukiyoPrice, 'bot_win');
     const duplicate = await store.purchaseCosmetic('u-winner', 'skin', 'ukiyo-e');
     assert.equal(duplicate.ok, false);
-    assert.equal(duplicate.coins, 120);
+    assert.equal(duplicate.coins, ukiyoPrice);
 
     // Restauration cloud : fusionne les achats valides, rejette les invalides, borne les pièces
     await store.createGuestUser({

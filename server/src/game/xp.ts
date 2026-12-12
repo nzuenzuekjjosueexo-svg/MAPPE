@@ -155,26 +155,26 @@ export const MAX_LEVEL = 60;
 /**
  * XP CUMULÉ nécessaire pour atteindre le niveau `n` (niveau 1 = 0 XP).
  *
- * Courbe quadratique douce : `50·k + 25·k²` avec `k = n − 1`.
- * Le coût d'un niveau vaut donc `75 + 50·(k−1)` — 75 XP pour passer 1→2, 125
- * pour 2→3, 175 pour 3→4… La progression est immédiate au début (une ou deux
- * parties par niveau) puis s'allonge linéairement, sans jamais devenir un mur
- * exponentiel injouable.
+ * Courbe quadratique relevée : `150·k + 75·k²` avec `k = n − 1`.
+ * Le coût d'un niveau vaut `225 + 150·(k−1)` — 225 XP pour passer 1→2 (~6
+ * parties), 375 pour 2→3, 525 pour 3→4, 1 800 XP cumulés pour le niveau 5…
+ * On évite de franchir 4 niveaux en une seule journée tout en gardant une
+ * progression régulière vers le niveau 60.
  */
 export function xpForLevel(n: number): number {
   const level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(n)));
   const k = level - 1;
-  return 50 * k + 25 * k * k;
+  return 150 * k + 75 * k * k;
 }
 
 /**
  * Niveau atteint avec `xp` points cumulés. Inverse de {@link xpForLevel} :
- * on résout 25k² + 50k − xp = 0 puis on corrige d'un cran au cas où l'arrondi
+ * on résout 75k² + 150k − xp = 0 puis on corrige d'un cran au cas où l'arrondi
  * flottant tomberait juste à côté d'un palier.
  */
 export function levelFromXp(xp: number): number {
   const total = Number.isFinite(xp) && xp > 0 ? Math.floor(xp) : 0;
-  const k = (-50 + Math.sqrt(2500 + 100 * total)) / 50;
+  const k = (-150 + Math.sqrt(22500 + 300 * total)) / 150;
   let level = Math.min(MAX_LEVEL, Math.max(1, Math.floor(k) + 1));
 
   // Corrections de sécurité (flottants) : jamais plus d'un cran d'écart.
@@ -315,35 +315,35 @@ export const CARD_BACK_CATALOGUE: readonly CosmeticDefinition[] = [
     kind: 'card_back',
     label: 'Quadrillé',
     hint: 'Fines lignes croisées, façon carte de bistrot.',
-    requiredLevel: 3,
+    requiredLevel: 5,
   },
   {
     id: 'vagues',
     kind: 'card_back',
     label: 'Vagues',
     hint: 'Ondes cyan qui roulent sous le vernis.',
-    requiredLevel: 6,
+    requiredLevel: 10,
   },
   {
     id: 'braise',
     kind: 'card_back',
     label: 'Braise',
     hint: 'Rouge profond piqué d’étincelles.',
-    requiredLevel: 10,
+    requiredLevel: 16,
   },
   {
     id: 'astral',
     kind: 'card_back',
     label: 'Astral',
     hint: 'Ciel violet constellé de points d’or.',
-    requiredLevel: 15,
+    requiredLevel: 24,
   },
   {
     id: 'or-royal',
     kind: 'card_back',
     label: 'Or royal',
     hint: 'Filigrane doré. Réservé aux habitués.',
-    requiredLevel: 22,
+    requiredLevel: 34,
   },
 ];
 
@@ -386,28 +386,28 @@ export const TABLE_THEME_CATALOGUE: readonly CosmeticDefinition[] = [
     kind: 'table_theme',
     label: 'Sable royal',
     hint: 'Feutre beige et liseré doré.',
-    requiredLevel: 5,
+    requiredLevel: 8,
   },
   {
     id: 'emeraude',
     kind: 'table_theme',
     label: 'Émeraude',
     hint: 'Vert profond, reflets de pierre.',
-    requiredLevel: 8,
+    requiredLevel: 14,
   },
   {
     id: 'ardoise',
     kind: 'table_theme',
     label: 'Ardoise',
     hint: 'Gris minéral, très sobre.',
-    requiredLevel: 12,
+    requiredLevel: 22,
   },
   {
     id: 'velours-nuit',
     kind: 'table_theme',
     label: 'Velours de nuit',
     hint: 'Violet sombre et grain de velours.',
-    requiredLevel: 18,
+    requiredLevel: 32,
   },
 ];
 
@@ -452,8 +452,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Ivoire ancien, dorures et enluminures classiques.',
     requiredLevel: 99,
     tier: 1,
-    priceCoins: 250,
-    priceShards: 40,
+    priceCoins: 300,
+    priceShards: 45,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -463,8 +463,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Crème chaud, aplats géométriques et couleurs primaires.',
     requiredLevel: 99,
     tier: 1,
-    priceCoins: 250,
-    priceShards: 40,
+    priceCoins: 300,
+    priceShards: 45,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -474,8 +474,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Trame BD halftone, contours encrés et jaune éclatant.',
     requiredLevel: 99,
     tier: 1,
-    priceCoins: 250,
-    priceShards: 40,
+    priceCoins: 300,
+    priceShards: 45,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -485,8 +485,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Papier de riz, vagues japonaises et rouge vermillon.',
     requiredLevel: 99,
     tier: 1,
-    priceCoins: 250,
-    priceShards: 40,
+    priceCoins: 300,
+    priceShards: 45,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -496,8 +496,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Obsidienne sombre, chevrons dorés et symétrie 1925.',
     requiredLevel: 99,
     tier: 1,
-    priceCoins: 250,
-    priceShards: 40,
+    priceCoins: 300,
+    priceShards: 45,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -507,8 +507,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Mosaïque cathédrale rubis, saphir et plomb doré.',
     requiredLevel: 99,
     tier: 2,
-    priceCoins: 600,
-    priceShards: 90,
+    priceCoins: 700,
+    priceShards: 100,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -518,8 +518,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Parchemin vieilli, engrenages et laiton ciselé.',
     requiredLevel: 99,
     tier: 2,
-    priceCoins: 600,
-    priceShards: 90,
+    priceCoins: 700,
+    priceShards: 100,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -529,8 +529,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Voûte indigo nocturne, astres d’argent et tracés célestes.',
     requiredLevel: 99,
     tier: 2,
-    priceCoins: 600,
-    priceShards: 90,
+    priceCoins: 700,
+    priceShards: 100,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -540,8 +540,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Bleu abyssal et filaments bioluminescents cyan-magenta.',
     requiredLevel: 99,
     tier: 2,
-    priceCoins: 600,
-    priceShards: 90,
+    priceCoins: 700,
+    priceShards: 100,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -551,8 +551,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Vert impérial profond, filigrane argent et rubis.',
     requiredLevel: 99,
     tier: 2,
-    priceCoins: 600,
-    priceShards: 90,
+    priceCoins: 700,
+    priceShards: 100,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -562,8 +562,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Basalte volcanique riveté et fissures de lave en fusion.',
     requiredLevel: 99,
     tier: 3,
-    priceCoins: 1100,
-    priceShards: 160,
+    priceCoins: 1300,
+    priceShards: 180,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -573,10 +573,10 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Borne synthwave noire, double cadre rose néon et cyan.',
     requiredLevel: 99,
     tier: 3,
-    priceCoins: 1100,
-    priceShards: 160,
-    altUnlock: { kind: 'wins', min: 100, badge: '100 victoires' },
-    unlockLabel: '100 victoires · ou Boutique / Paquets / Forge',
+    priceCoins: 1300,
+    priceShards: 180,
+    altUnlock: { kind: 'wins', min: 150, badge: '150 victoires' },
+    unlockLabel: '150 victoires · ou Boutique / Paquets / Forge',
   },
   {
     id: 'neon-cyberpunk',
@@ -585,8 +585,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Circuits nocturnes, néon cyan et magenta.',
     requiredLevel: 99,
     tier: 3,
-    priceCoins: 1100,
-    priceShards: 160,
+    priceCoins: 1300,
+    priceShards: 180,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -596,8 +596,8 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Velours sépia, arabesques d’or ancien et damas carmin.',
     requiredLevel: 99,
     tier: 3,
-    priceCoins: 1100,
-    priceShards: 160,
+    priceCoins: 1300,
+    priceShards: 180,
     unlockLabel: 'Boutique · Paquets Mystères · Forge',
   },
   {
@@ -607,10 +607,10 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     hint: 'Grès pourpre du désert, hiéroglyphes et or solaire.',
     requiredLevel: 99,
     tier: 3,
-    priceCoins: 1100,
-    priceShards: 160,
-    altUnlock: { kind: 'trophies', min: 500, badge: '500 trophées (Prestige)' },
-    unlockLabel: '500 trophées · ou Boutique / Paquets / Forge',
+    priceCoins: 1300,
+    priceShards: 180,
+    altUnlock: { kind: 'trophies', min: 750, badge: '750 trophées (Rang Or)' },
+    unlockLabel: '750 trophées · ou Boutique / Paquets / Forge',
   },
 ];
 
@@ -627,42 +627,42 @@ export const NAME_STYLE_CATALOGUE: readonly CosmeticDefinition[] = [
     kind: 'name_style',
     label: 'Éclat Cyan',
     hint: 'Reflet bleu électrique façon arène.',
-    requiredLevel: 2,
+    requiredLevel: 4,
   },
   {
     id: 'emeraude',
     kind: 'name_style',
     label: 'Émeraude',
     hint: 'Vert vif lumineux.',
-    requiredLevel: 4,
+    requiredLevel: 8,
   },
   {
     id: 'rubis',
     kind: 'name_style',
     label: 'Flamme Rubis',
     hint: 'Dégradé corail et carmin ardent.',
-    requiredLevel: 7,
+    requiredLevel: 13,
   },
   {
     id: 'or-royal',
     kind: 'name_style',
     label: 'Or Royal',
     hint: 'Lettrage doré des champions.',
-    requiredLevel: 11,
+    requiredLevel: 19,
   },
   {
     id: 'amethyste',
     kind: 'name_style',
     label: 'Améthyste',
     hint: 'Dégradé violet et magenta.',
-    requiredLevel: 15,
+    requiredLevel: 26,
   },
   {
     id: 'chromatique',
     kind: 'name_style',
     label: 'Chromatique',
     hint: 'Dégradé arc-en-ciel animé, prestige ultime.',
-    requiredLevel: 20,
+    requiredLevel: 35,
   },
 ];
 
@@ -686,48 +686,48 @@ export const PLAYER_TITLE_CATALOGUE: readonly CosmeticDefinition[] = [
     kind: 'player_title',
     label: 'Maître du 3',
     hint: 'Pour ceux qui gardent le 3 jusqu’au bout.',
-    requiredLevel: 3,
+    requiredLevel: 6,
   },
   {
     id: 'tout-ou-rien',
     kind: 'player_title',
     label: 'Tout ou Rien',
     hint: 'Spécialiste des coups à ≤ 21.',
-    requiredLevel: 6,
+    requiredLevel: 11,
   },
   {
     id: 'chasseur-de-7',
     kind: 'player_title',
     label: 'Chasseur de 7',
     hint: 'Toujours à l’affût du Triple 7.',
-    requiredLevel: 9,
+    requiredLevel: 16,
   },
   {
     id: 'stratege',
     kind: 'player_title',
     label: 'Fin Stratège',
     hint: 'Lit le pli avant tout le monde.',
-    requiredLevel: 13,
+    requiredLevel: 22,
   },
   {
     id: 'maitre-kora',
     kind: 'player_title',
     label: 'Roi du Kora',
     hint: 'Redoutable en fin de partie.',
-    requiredLevel: 17,
+    requiredLevel: 28,
   },
   {
     id: 'legende',
     kind: 'player_title',
     label: 'Légende de La Mappe',
     hint: 'Titre de prestige suprême.',
-    requiredLevel: 25,
+    requiredLevel: 38,
   },
   {
     id: 'vainqueur-777',
     kind: 'player_title',
     label: 'Triple Sept',
-    hint: 'Remporter une donne d’entrée avec trois 7.',
+    hint: 'Remporter une partie en annonçant trois 7.',
     requiredLevel: 1,
     achievementId: 'triple_7_win',
     unlockLabel: 'Exploit : Gagner avec un Triple 7',
@@ -783,35 +783,35 @@ export const AVATAR_FRAME_CATALOGUE: readonly CosmeticDefinition[] = [
     kind: 'avatar_frame',
     label: 'Halo Cyan',
     hint: 'Anneau lumineux bleu électrique.',
-    requiredLevel: 2,
+    requiredLevel: 4,
   },
   {
     id: 'emeraude',
     kind: 'avatar_frame',
     label: 'Émeraude',
     hint: 'Bordure vert jade brillante.',
-    requiredLevel: 5,
+    requiredLevel: 9,
   },
   {
     id: 'braise',
     kind: 'avatar_frame',
     label: 'Braise',
     hint: 'Anneau ambre et flamme.',
-    requiredLevel: 8,
+    requiredLevel: 15,
   },
   {
     id: 'or-royal',
     kind: 'avatar_frame',
     label: 'Or Royal',
     hint: 'Couronne dorée autour de votre photo.',
-    requiredLevel: 14,
+    requiredLevel: 23,
   },
   {
     id: 'prismatique',
     kind: 'avatar_frame',
     label: 'Prismatique',
     hint: 'Anneau chromatique animé.',
-    requiredLevel: 22,
+    requiredLevel: 33,
   },
 ];
 
@@ -828,35 +828,35 @@ export const BATTLE_BANNER_CATALOGUE: readonly CosmeticDefinition[] = [
     kind: 'battle_banner',
     label: 'Aurore Cyan',
     hint: 'Halos bleu électrique et reflets d’arène.',
-    requiredLevel: 2,
+    requiredLevel: 4,
   },
   {
     id: 'emeraude',
     kind: 'battle_banner',
     label: 'Tapis Émeraude',
     hint: 'Éclat jade inspiré des tables royales.',
-    requiredLevel: 5,
+    requiredLevel: 9,
   },
   {
     id: 'braise',
     kind: 'battle_banner',
     label: 'Braise Ardente',
     hint: 'Dégradé rubis et braises dorées.',
-    requiredLevel: 9,
+    requiredLevel: 15,
   },
   {
     id: 'or-imperial',
     kind: 'battle_banner',
     label: 'Or Impérial',
     hint: 'Bannière dorée des champions.',
-    requiredLevel: 14,
+    requiredLevel: 21,
   },
   {
     id: 'galaxie',
     kind: 'battle_banner',
     label: 'Nébuleuse Prismatique',
     hint: 'Rayonnement néon multicolore.',
-    requiredLevel: 19,
+    requiredLevel: 30,
   },
 ];
 
@@ -886,15 +886,15 @@ export const BATTLE_STAT_CATALOGUE: readonly CosmeticDefinition[] = [
     id: 'triple7',
     kind: 'battle_stat',
     label: 'Triple 7',
-    hint: 'Vos victoires instantanées au Triple 7.',
-    requiredLevel: 4,
+    hint: 'Vos victoires annoncées au Triple 7.',
+    requiredLevel: 7,
   },
   {
     id: 'dumpAll',
     kind: 'battle_stat',
     label: 'Tout déposer',
     hint: 'Vos victoires sur pari ≤ 21.',
-    requiredLevel: 7,
+    requiredLevel: 12,
   },
 ];
 
@@ -911,28 +911,28 @@ export const TRICK_FX_CATALOGUE: readonly CosmeticDefinition[] = [
     kind: 'trick_fx',
     label: 'Arc Électrique',
     hint: 'Onde de choc cyan et décharge néon.',
-    requiredLevel: 4,
+    requiredLevel: 6,
   },
   {
     id: 'flammes',
     kind: 'trick_fx',
     label: 'Gerbe de Braises',
     hint: 'Tourbillon incandescent rubis et or.',
-    requiredLevel: 8,
+    requiredLevel: 12,
   },
   {
     id: 'pluie-or',
     kind: 'trick_fx',
     label: 'Pluie d’Or',
     hint: 'Paillettes et éclats dorés sur le tapis.',
-    requiredLevel: 12,
+    requiredLevel: 20,
   },
   {
     id: 'nova-prismatique',
     kind: 'trick_fx',
     label: 'Nova Prismatique',
     hint: 'Double onde arc-en-ciel et gerbe étoilée.',
-    requiredLevel: 18,
+    requiredLevel: 30,
   },
 ];
 

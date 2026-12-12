@@ -509,6 +509,7 @@ export function App() {
           isMyTurn={game.isMyTurn}
           onPlayCard={game.playCard}
           onDumpAll={game.dumpAll}
+          onDeclareTriple7={game.declareTriple7}
           onClearError={clearError}
           onLeave={isTournamentMatch ? game.returnToTournament : game.leaveRoom}
           onReplay={game.replayGame}

@@ -92,6 +92,7 @@ import {
   handlePlayerLeave,
   handleSocketDisconnect,
   kickLobbyPlayer,
+  playerDeclareTriple7,
   playerDumpAll,
   playerPlayCard,
   reattachPlayer,
@@ -910,9 +911,9 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         if (result.winnerUserId && !isBotId(result.winnerUserId)) {
           const botResult = await getStore().recordBotWin(result.winnerUserId, BOT_WIN_COINS);
           if (botResult) {
-            await emitStatsToUser(io, botResult.userId);
+            await emitStatsToUser(io, result.winnerUserId);
             if (botResult.coinAward) {
-              const socketId = getSocketIdByUser(botResult.userId);
+              const socketId = getSocketIdByUser(result.winnerUserId);
               if (socketId) io.to(socketId).emit('coins_awarded', botResult.coinAward);
             }
           }
@@ -2158,6 +2159,23 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
       ensureJoinedAndReattached(roomCode, currentUserId);
       const result = playerDumpAll(roomCode, currentUserId);
+      ack?.(sanitizeActionAck(result));
+      if (result.ok) emitRoomState(io, roomCode);
+    });
+
+    socket.on('declare_triple_7', (payload: RoomActionPayload, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'declare_triple_7', 10, 10_000)) {
+        ack?.({ ok: false, error: 'Ralentissez légèrement.' });
+        return;
+      }
+      const currentUserId = uid();
+      const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
+      if (!roomCode) {
+        ack?.({ ok: false, error: 'Code de salle requis.' });
+        return;
+      }
+      ensureJoinedAndReattached(roomCode, currentUserId);
+      const result = playerDeclareTriple7(roomCode, currentUserId);
       ack?.(sanitizeActionAck(result));
       if (result.ok) emitRoomState(io, roomCode);
     });

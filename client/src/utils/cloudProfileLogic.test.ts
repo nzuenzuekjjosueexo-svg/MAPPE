@@ -100,5 +100,37 @@ test('shouldRestoreCloudToServer restaure stats, pseudo personnalisé, cosmétiq
   assert.equal(built.displayName, 'InviteTest');
   assert.equal(built.elo, 1000);
   assert.equal(built.coins, 0);
+  assert.equal(built.shards, 0);
   assert.deepEqual(built.purchasedCosmetics, []);
+  assert.deepEqual(built.packMeta.pendingPacks, []);
+
+  // Restauration quand le cloud contient des Éclats ou des Paquets Mystères en attente
+  const shardsCloud = sanitizeCloudProfileInput('uid-1', {
+    displayName: 'alice.dupont',
+    shards: 45,
+  });
+  assert.equal(shouldRestoreCloudToServer(emptyServer, shardsCloud, null, null), true);
+
+  const packsCloud = sanitizeCloudProfileInput('uid-1', {
+    displayName: 'alice.dupont',
+    packMeta: {
+      dailyUtcKey: built.packMeta.dailyUtcKey,
+      dailyWins: 1,
+      dailyMilestonesClaimed: [1],
+      dailyBotCoinWins: 0,
+      dailyShopPacksBought: 0,
+      weeklyUtcKey: built.packMeta.weeklyUtcKey,
+      weeklyPrestigePacksBought: 0,
+      questPackUtcKey: null,
+      pityMythic: 99,
+      pityLegendary: 99,
+      pendingPacks: [
+        { id: 'pk-1', kind: 'standard', source: 'daily_win_1', createdAt: 1700000000000 },
+      ],
+    },
+  });
+  assert.equal(packsCloud.packMeta.pityMythic, 15);
+  assert.equal(packsCloud.packMeta.pityLegendary, 40);
+  assert.equal(packsCloud.packMeta.pendingPacks.length, 1);
+  assert.equal(shouldRestoreCloudToServer(emptyServer, packsCloud, null, null), true);
 });

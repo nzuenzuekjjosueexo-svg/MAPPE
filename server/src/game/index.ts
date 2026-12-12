@@ -15,6 +15,7 @@ export {
   playerPlayCard,
   resolveTurn,
   playerDumpAll,
+  playerDeclareTriple7,
   applyTriple7WinIfAny,
   startGame,
   handlePlayerLeave,

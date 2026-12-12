@@ -11,7 +11,7 @@ import {
   type CosmeticUnlockStats,
 } from './xp.js';
 
-export type PackRarity = 'common' | 'rare' | 'epic' | 'mythic' | 'legendary';
+export type PackRarity = 'rare' | 'super_rare' | 'epic' | 'mythic' | 'legendary';
 export type PackKind = 'standard' | 'epic_plus';
 export type PackSource =
   | 'daily_win_1'
@@ -107,19 +107,27 @@ export const PACK_SHOP_COSTS: Record<PackKind, number> = {
 };
 
 export const RARITY_ORDER: readonly PackRarity[] = [
-  'common',
   'rare',
+  'super_rare',
   'epic',
   'mythic',
   'legendary',
 ];
 
 export const RARITY_LABELS: Record<PackRarity, string> = {
-  common: 'Commun',
   rare: 'Rare',
+  super_rare: 'Super Rare',
   epic: 'Épique',
   mythic: 'Mythique',
   legendary: 'Légendaire',
+};
+
+export const RARITY_PROBABILITIES: Record<PackRarity, number> = {
+  rare: 0.50,
+  super_rare: 0.28,
+  epic: 0.15,
+  mythic: 0.05,
+  legendary: 0.02,
 };
 
 export function utcDayKey(nowMs: number = Date.now()): string {
@@ -494,7 +502,7 @@ export function rollMysteryPackOutcome(params: {
   const rng = params.rng ?? Math.random;
   const current = normalizeEconomyState(params.economy, nowMs);
 
-  const startRarity: PackRarity = params.pack.kind === 'epic_plus' ? 'epic' : 'common';
+  const startRarity: PackRarity = params.pack.kind === 'epic_plus' ? 'epic' : 'rare';
   const tapCount = params.pack.kind === 'epic_plus' ? 2 : 4;
 
   let rarity: PackRarity =
@@ -509,11 +517,11 @@ export function rollMysteryPackOutcome(params: {
         )
       : rollFromTable(
           [
-            ['common', 0.50],
-            ['rare', 0.28],
-            ['epic', 0.15],
-            ['mythic', 0.05],
-            ['legendary', 0.02],
+            ['rare', RARITY_PROBABILITIES.rare],
+            ['super_rare', RARITY_PROBABILITIES.super_rare],
+            ['epic', RARITY_PROBABILITIES.epic],
+            ['mythic', RARITY_PROBABILITIES.mythic],
+            ['legendary', RARITY_PROBABILITIES.legendary],
           ],
           rng(),
         );
@@ -552,7 +560,7 @@ export function rollMysteryPackOutcome(params: {
     params.ownedPurchasedIds,
   );
 
-  if (rarity === 'common') {
+  if (rarity === 'rare') {
     const roll = rng();
     if (roll < 0.55) {
       coinsGained = randInt(25, 40, rng);
@@ -561,7 +569,7 @@ export function rollMysteryPackOutcome(params: {
       shardsGained = randInt(8, 14, rng);
       coinsGained = 15;
     }
-  } else if (rarity === 'rare') {
+  } else if (rarity === 'super_rare') {
     const roll = rng();
     if (roll < 0.40) {
       shardsGained = randInt(18, 28, rng);

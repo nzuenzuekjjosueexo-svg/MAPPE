@@ -122,14 +122,18 @@ export function RulesPanel({ open, onClose, onStartTutorial }: RulesPanelProps) 
 
       <Section title="Les trois façons de gagner">
         <WinCard index={1} title="Tout déposer" accent="#4ade80">
-          Avant de mener, avec vos 5 cartes encore en main, vous pouvez tout déposer d’un coup. Si
-          leur somme est <strong className="text-slate-100">inférieure ou égale à 21</strong>, la
-          partie est à vous, immédiatement. Si elle dépasse 21,{' '}
-          <strong className="text-slate-100">vous êtes éliminé</strong>. À ne tenter qu’à coup sûr.
+          Avant de mener, avec vos 5 cartes encore en main, vous restez libre de jouer normalement
+          ou d’appuyer sur <strong className="text-slate-100">« Tout déposer »</strong>. Si la somme
+          est <strong className="text-slate-100">inférieure ou égale à 21</strong>, la partie est à
+          vous, immédiatement. Si elle dépasse 21,{' '}
+          <strong className="text-slate-100">vous êtes éliminé</strong>. À vous de le repérer et de
+          choisir.
         </WinCard>
         <WinCard index={2} title="Triple 7" accent="#f59e0b">
-          Trois 7 dans votre main de départ : victoire immédiate, avant même le premier pli. Rien
-          à jouer, rien à annoncer — c’est automatique.
+          Si vous détenez trois 7 en main, à vous de les repérer et d’appuyer sur{' '}
+          <strong className="text-slate-100">« Annoncer Triple 7 »</strong> avant de les jouer :
+          rien n’est automatique. Si vous jouez une carte sans annoncer votre Triple 7, la partie
+          continue normalement.
         </WinCard>
         <WinCard index={3} title="Dernier pli" accent="#00d4ff">
           La fin normale. Quand toutes les mains sont vides, celui qui a remporté le dernier pli

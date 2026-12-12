@@ -1805,7 +1805,7 @@ export function useGame() {
         });
         applyState((s) =>
           withEvent(
-            { ...s, statusMessage: 'Victoire immédiate — Triple 7 !' },
+            { ...s, statusMessage: 'Annonce Triple 7 — victoire !' },
             'triple_7_win',
             payload ?? null,
           ),
@@ -2481,6 +2481,18 @@ export function useGame() {
     if (!roomCode) return;
     sfx.unlock();
     const res = await emit<{ ok: boolean; error?: string }>('dump_all', { roomCode });
+    if (!res.ok) {
+      sfx.play('invalid');
+      haptics.buzz('invalid');
+      applyState((s) => ({ ...s, error: res.error ?? 'Action impossible' }));
+    }
+  }, [applyState, emit]);
+
+  const declareTriple7 = useCallback(async () => {
+    const roomCode = roomCodeRef.current;
+    if (!roomCode) return;
+    sfx.unlock();
+    const res = await emit<{ ok: boolean; error?: string }>('declare_triple_7', { roomCode });
     if (!res.ok) {
       sfx.play('invalid');
       haptics.buzz('invalid');
@@ -4105,6 +4117,7 @@ export function useGame() {
     startGame,
     playCard,
     dumpAll,
+    declareTriple7,
     clearError,
     clearXpAward,
     clearTrophyAward,

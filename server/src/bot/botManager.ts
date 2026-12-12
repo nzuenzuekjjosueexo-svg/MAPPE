@@ -6,11 +6,11 @@ import {
   MAX_PLAYERS,
 } from '../game/room.js';
 import {
+  playerDeclareTriple7,
   playerDumpAll,
   playerPlayCard,
   removeRoom,
   rooms,
-  setPostDealHook,
 } from '../game/turnManager.js';
 import type { BotDifficulty, RoomState } from '../types/game.js';
 import { DEFAULT_BOT_DIFFICULTY, isBotDifficulty } from '../types/game.js';
@@ -83,7 +83,9 @@ function executeBotAction(roomCode: string, botId: string): void {
   const action = decideBotAction(room, botId);
   if (!action) return;
 
-  if (action.type === 'dump_all') {
+  if (action.type === 'triple_7') {
+    playerDeclareTriple7(roomCode, botId);
+  } else if (action.type === 'dump_all') {
     playerDumpAll(roomCode, botId);
   } else {
     playerPlayCard(roomCode, botId, action.card);
@@ -125,21 +127,6 @@ export function scheduleAllPendingBots(roomCode: string): void {
       if (room.players[id]?.eliminated) continue;
       if (turn.plays[id]) continue;
       scheduleBotAction(roomCode, id);
-    }
-  }
-}
-
-/** After deal, before triple-7 / first turn — bots may dump_all at game start. */
-function evaluateBotsAfterDeal(roomCode: string): void {
-  const room = rooms[roomCode];
-  if (!room || !roomHasBots(room)) return;
-
-  for (const botId of room.playerOrder) {
-    if (!isBotUserId(botId)) continue;
-    const action = decideBotAction(room, botId);
-    if (action?.type === 'dump_all') {
-      playerDumpAll(roomCode, botId);
-      if (room.gamePhase === 'finished') return;
     }
   }
 }
@@ -251,7 +238,9 @@ export function runBotsUntilIdle(roomCode: string, maxSteps = 30): void {
       if (!action) continue;
 
       acted = true;
-      if (action.type === 'dump_all') {
+      if (action.type === 'triple_7') {
+        playerDeclareTriple7(roomCode, botId);
+      } else if (action.type === 'dump_all') {
         playerDumpAll(roomCode, botId);
       } else {
         playerPlayCard(roomCode, botId, action.card);
@@ -266,7 +255,7 @@ export function runBotsUntilIdle(roomCode: string, maxSteps = 30): void {
 
 /** Wire bot hooks into the game engine (call once at server startup). */
 export function initBotManager(): void {
-  setPostDealHook(evaluateBotsAfterDeal);
+  // Bots act asynchronously on scheduled turn timers rather than auto-resolving at deal.
 }
 
 /** Tear down bot timers when a room is removed (wraps removeRoom if needed). */

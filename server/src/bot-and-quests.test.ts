@@ -196,28 +196,30 @@ test('SqliteStore persiste historique, séries, profils publics, amis, signaleme
   }
 });
 
-test('Skins déblocables autrement que par niveau (trophées, victoires, série, Kora)', async () => {
+test('Skins isolés en boutique/prestige et titres débloqués par exploits', async () => {
   const { isCosmeticUnlocked, cosmeticsUnlockedByProgress } = await import('./game/xp.js');
 
-  // Un joueur niveau 1 sans stats n'a pas accès à 'royal' (Niv. 2 / 3 victoires) ni 'magma' (Niv. 10 / Kora).
-  assert.equal(isCosmeticUnlocked('skin', 'royal', 1, [], { wins: 0 }), false);
-  assert.equal(isCosmeticUnlocked('skin', 'magma', 1, [], { koraWins: 0 }), false);
+  // Un joueur niveau 1 sans achat ni prestige n'a pas accès à 'royal', 'magma', 'neon-arcade' ou 'pharaon'.
+  assert.equal(isCosmeticUnlocked('skin', 'royal', 60, [], { wins: 500 }), false);
+  assert.equal(isCosmeticUnlocked('skin', 'magma', 60, [], { koraWins: 10 }), false);
+  assert.equal(isCosmeticUnlocked('skin', 'neon-arcade', 1, [], { wins: 149 }), false);
+  assert.equal(isCosmeticUnlocked('skin', 'pharaon', 1, [], { trophies: 749 }), false);
 
-  // Niveau 1 avec 3 victoires débloque 'royal' ; avec 50 trophées débloque 'vitrail' ; avec 1 Kora débloque 'magma'.
-  assert.equal(isCosmeticUnlocked('skin', 'royal', 1, [], { wins: 3 }), true);
-  assert.equal(isCosmeticUnlocked('skin', 'vitrail', 1, [], { trophies: 50 }), true);
-  assert.equal(isCosmeticUnlocked('skin', 'constellations', 1, [], { bestWinStreak: 3 }), true);
-  assert.equal(isCosmeticUnlocked('skin', 'magma', 1, [], { koraWins: 1 }), true);
+  // Achats/drops en boutique & prestige long terme (150 victoires / 750 trophées) débloquent les skins concernés.
+  assert.equal(isCosmeticUnlocked('skin', 'royal', 1, [], {}, ['skin:royal']), true);
+  assert.equal(isCosmeticUnlocked('skin', 'magma', 1, [], {}, ['skin:magma']), true);
+  assert.equal(isCosmeticUnlocked('skin', 'neon-arcade', 1, [], { wins: 150 }), true);
+  assert.equal(isCosmeticUnlocked('skin', 'pharaon', 1, [], { trophies: 750 }), true);
 
-  // Progression post-match détecte le déblocage même sans montée de niveau.
+  // Progression post-match détecte les titres d'exploits ET les skins de prestige même sans montée de niveau.
   const newlyUnlocked = cosmeticsUnlockedByProgress(
-    { level: 1, achievements: [], stats: { koraWins: 0, wins: 0 } },
-    { level: 1, achievements: ['special_move'], stats: { koraWins: 1, wins: 1 } },
+    { level: 1, achievements: [], stats: { koraWins: 0, wins: 149 } },
+    { level: 1, achievements: ['special_move'], stats: { koraWins: 1, wins: 150 } },
   );
-  assert.ok(newlyUnlocked.some((c) => c.kind === 'skin' && c.id === 'magma'));
+  assert.ok(newlyUnlocked.some((c) => c.kind === 'skin' && c.id === 'neon-arcade'));
   assert.ok(newlyUnlocked.some((c) => c.kind === 'player_title' && c.id === 'dompteur-kora'));
 
-  // SqliteStore : un joueur niveau 1 qui gagne avec Kora reçoit 'magma' dans rewards.xp[].unlocked.
+  // SqliteStore : un joueur qui gagne avec Kora reçoit 'dompteur-kora' dans rewards.xp[].unlocked (et non un skin gratuit immédiat).
   const store = new SqliteStore({ filename: ':memory:' });
   try {
     await store.createGuestUser({ userId: 's1', deviceToken: 'tok_s1', displayName: 'KoraKid' });
@@ -246,8 +248,8 @@ test('Skins déblocables autrement que par niveau (trophées, victoires, série,
     });
     const award = rewards.xp.find((x) => x.userId === 's1');
     assert.ok(award);
-    assert.ok(award.unlocked.some((u) => u.kind === 'skin' && u.id === 'pop-comics'));
-    assert.ok(award.unlocked.some((u) => u.kind === 'skin' && u.id === 'magma'));
+    assert.ok(award.unlocked.some((u) => u.kind === 'player_title' && u.id === 'dompteur-kora'));
+    assert.equal(award.unlocked.some((u) => u.kind === 'skin'), false);
   } finally {
     store.close();
   }

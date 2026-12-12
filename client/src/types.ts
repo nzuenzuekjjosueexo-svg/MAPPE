@@ -883,7 +883,7 @@ export type TrickFxId =
   | 'pluie-or'
   | 'nova-prismatique';
 
-export type PackRarity = 'common' | 'rare' | 'epic' | 'mythic' | 'legendary';
+export type PackRarity = 'rare' | 'super_rare' | 'epic' | 'mythic' | 'legendary';
 export type PackKind = 'standard' | 'epic_plus';
 export type PackSource =
   | 'daily_win_1'

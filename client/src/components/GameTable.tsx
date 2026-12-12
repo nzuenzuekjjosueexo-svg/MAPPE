@@ -79,6 +79,7 @@ export interface GameTableProps {
   isMyTurn: boolean;
   onPlayCard: (card: CardType) => void;
   onDumpAll: () => void;
+  onDeclareTriple7?: () => void;
   onClearError: () => void;
   onLeave: () => void;
   onReplay: () => void;
@@ -136,7 +137,7 @@ const MAX_LEVEL = 60;
 function xpForLevel(n: number): number {
   const level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(n)));
   const k = level - 1;
-  return 50 * k + 25 * k * k;
+  return 150 * k + 75 * k * k;
 }
 function levelBounds(level: number): { min: number; max: number } {
   const lv = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level)));
@@ -158,6 +159,7 @@ export function GameTable({
   isMyTurn,
   onPlayCard,
   onDumpAll,
+  onDeclareTriple7,
   onClearError,
   onLeave,
   onReplay,
@@ -325,6 +327,20 @@ export function GameTable({
     room.gamePhase === 'playing' &&
     handCards.length === 5 &&
     (turn === null || (turn.phase === 'waiting_leader' && turn.leaderId === playerId));
+
+  const canDeclareTriple7 =
+    Boolean(onDeclareTriple7) &&
+    !room.isSpectator &&
+    !tutorial &&
+    room.gamePhase === 'playing' &&
+    !display.gameOver &&
+    !room.players[playerId]?.eliminated &&
+    handCards.filter((c) => c.rank === 7).length >= 3 &&
+    (!turn ||
+      (turn.phase !== 'resolving' &&
+        turn.phase !== 'revealing' &&
+        turn.phase !== 'ended' &&
+        !turn.playedPlayerIds.includes(playerId)));
 
   const handlePlay = useCallback(
     (card: CardType) => {
@@ -1016,6 +1032,15 @@ export function GameTable({
             />
 
             <div className="hand-actions">
+              {canDeclareTriple7 && (
+                <button
+                  type="button"
+                  onClick={() => onDeclareTriple7?.()}
+                  className="min-h-[44px] px-3.5 sm:px-5 rounded-xl font-semibold text-xs sm:text-sm text-amber-100 bg-amber-500/20 border border-amber-400/55 whitespace-nowrap transition hover:bg-amber-500/30 hover:-translate-y-0.5 cursor-pointer"
+                >
+                  Annoncer Triple 7
+                </button>
+              )}
               {canDumpAll && (
                 <button
                   type="button"

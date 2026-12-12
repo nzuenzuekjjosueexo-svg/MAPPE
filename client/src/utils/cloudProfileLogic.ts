@@ -67,11 +67,12 @@ function utcDayKey(nowMs: number = Date.now()): string {
 
 function utcWeekKey(nowMs: number = Date.now()): string {
   const d = new Date(nowMs);
-  const utcDay = d.getUTCDay();
-  const diffToMonday = utcDay === 0 ? -6 : 1 - utcDay;
-  const mondayMs =
-    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + diffToMonday * 86_400_000;
-  return new Date(mondayMs).toISOString().slice(0, 10);
+  const utcDate = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dayNum = utcDate.getUTCDay() || 7;
+  utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((utcDate.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+  return `${utcDate.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
 export function sanitizePackMeta(raw: unknown): PlayerEconomyStateView {
@@ -98,7 +99,8 @@ export function sanitizePackMeta(raw: unknown): PlayerEconomyStateView {
       ? obj.dailyUtcKey.slice(0, 16)
       : today;
   const weeklyUtcKey =
-    typeof obj.weeklyUtcKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.weeklyUtcKey)
+    typeof obj.weeklyUtcKey === 'string' &&
+    (/^\d{4}-W\d{2}$/.test(obj.weeklyUtcKey) || /^\d{4}-\d{2}-\d{2}$/.test(obj.weeklyUtcKey))
       ? obj.weeklyUtcKey.slice(0, 16)
       : thisWeek;
 

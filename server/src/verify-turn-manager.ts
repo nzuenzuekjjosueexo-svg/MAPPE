@@ -14,6 +14,7 @@ import {
   rooms,
   startGame,
   playerPlayCard,
+  playerDeclareTriple7,
   resolveTurn,
   setTurnEventEmitter,
   setStatsRecorder,
@@ -180,6 +181,56 @@ console.assert(play2.ok && play2.turnResolved, `other play + resolve: ${play2.er
     'lower-card choice: 9♥ preserved in hand',
   );
   removeRoom(lowChoiceCode);
+}
+
+// Manual Triple 7 check: holding three 7s does NOT auto-win; player may play normally or announce Triple 7.
+{
+  const t7Code = 'T7MAN';
+  rooms[t7Code] = createEmptyRoom(t7Code);
+  addPlayerToRoom(rooms[t7Code], 't7a', 'T7A', 's-t7a');
+  addPlayerToRoom(rooms[t7Code], 't7b', 'T7B', 's-t7b');
+  const t7Started = startGame(t7Code);
+  console.assert(t7Started.ok && rooms[t7Code].gamePhase === 'playing', 't7man: game stays playing at start');
+  const t7Room = rooms[t7Code];
+  const t7Leader = t7Room.leaderId;
+  const t7Other = t7Room.playerOrder.find((id) => id !== t7Leader)!;
+
+  // Reject declaration without three 7s.
+  t7Room.players[t7Other].hand = [
+    createCard('heart', 7),
+    createCard('club', 7),
+    createCard('spade', 4),
+    createCard('diamond', 5),
+    createCard('heart', 6),
+  ];
+  const badT7 = playerDeclareTriple7(t7Code, t7Other);
+  console.assert(!badT7.ok, 't7man: rejects declaration with fewer than three 7s');
+
+  // Holding three 7s: leader can play a normal non-7 card first and STILL holds 3 sevens, OR declare Triple 7.
+  const leadNon7 = createCard('club', 9);
+  t7Room.players[t7Leader].hand = [
+    createCard('heart', 7),
+    createCard('diamond', 7),
+    createCard('spade', 7),
+    leadNon7,
+    createCard('heart', 4),
+  ];
+  const playedNormally = playerPlayCard(t7Code, t7Leader, leadNon7);
+  console.assert(playedNormally.ok && t7Room.gamePhase === 'playing', 't7man: player with three 7s can choose to play normally');
+
+  // The other player now receives 3 sevens and announces Triple 7 before playing on their turn!
+  t7Room.players[t7Other].hand = [
+    createCard('heart', 7),
+    createCard('diamond', 7),
+    createCard('club', 7),
+    createCard('spade', 5),
+    createCard('heart', 6),
+  ];
+  const okT7 = playerDeclareTriple7(t7Code, t7Other);
+  console.assert(okT7.ok && t7Room.gamePhase === 'finished', 't7man: manual declareTriple7 succeeds');
+  console.assert(t7Room.winnerId === t7Other && t7Room.winReason === 'triple_7', 't7man: winner and winReason recorded');
+  console.assert(events.includes(`${t7Code}:triple_7_win`), 't7man: triple_7_win emitted');
+  removeRoom(t7Code);
 }
 
 // Reconnection smoke: a mid-game socket drop marks the player offline (grace),

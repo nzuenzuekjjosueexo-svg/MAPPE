@@ -263,7 +263,7 @@ export function CosmeticShop({
                 <span>Paquets Mystères</span>
               </h2>
               <p className="text-xs text-[#B4BECB] mt-0.5 tabular-nums">
-                4 améliorations de rareté · Commun 50% · Rare 28% · Épique 15% · Mythique 5% · Légendaire 2%
+                4 améliorations de rareté · Rare 50% · Super Rare 28% · Épique 15% · Mythique 5% · Légendaire 2%
                 {packShop && (
                   <span className="text-[#8D98A8]">
                     {' · '}Garantie Mythique {packShop.pityMythic}/{packShop.pityMythicThreshold} · Légendaire {packShop.pityLegendary}/{packShop.pityLegendaryThreshold}

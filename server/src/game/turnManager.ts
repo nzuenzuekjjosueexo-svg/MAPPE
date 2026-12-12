@@ -905,8 +905,53 @@ export function playerDumpAll(roomCode: string, playerId: string): DumpAllResult
 }
 
 /**
- * Check triple-7 at game start and declare winner if found.
- * Call after dealHands, before startTurn.
+ * Manual "Triple 7" declaration: a player holding three 7s in hand chooses to
+ * announce them before playing them away to claim the win.
+ */
+export function playerDeclareTriple7(roomCode: string, playerId: string): DumpAllResult {
+  const room = getRoom(roomCode);
+  if (!room) {
+    return { ok: false, error: 'Salle introuvable.' };
+  }
+  if (room.gamePhase !== 'playing') {
+    return { ok: false, error: "La partie n'est pas en cours." };
+  }
+
+  const player = room.players[playerId];
+  if (!player || player.eliminated) {
+    return { ok: false, error: 'Joueur invalide ou éliminé.' };
+  }
+
+  healActivePlayerConnection(roomCode, playerId);
+
+  if (
+    room.turn?.phase === 'revealing' ||
+    room.turn?.phase === 'resolving' ||
+    room.turn?.phase === 'ended'
+  ) {
+    return { ok: false, error: 'Révélation du pli en cours — patientez.' };
+  }
+
+  if (room.turn?.plays[playerId]) {
+    return { ok: false, error: 'Vous avez déjà joué votre carte pour ce pli.' };
+  }
+
+  const sevens = player.hand.filter((c) => c.rank === 7);
+  if (sevens.length < 3) {
+    return { ok: false, error: 'Il faut détenir trois 7 en main pour annoncer un Triple 7.' };
+  }
+
+  if (room.turn) clearTurnTimers(room.turn);
+  finishGame(room, playerId, 'triple_7');
+  emitTurnEvent(roomCode, 'triple_7_win', {
+    winnerId: playerId,
+    cards: sevens.slice(0, 3),
+  });
+  return { ok: true, room, won: true };
+}
+
+/**
+ * Legacy helper kept for explicit server calls/tests; no longer auto-triggered on deal.
  */
 export function applyTriple7WinIfAny(roomCode: string): string | null {
   const room = getRoom(roomCode);
@@ -1240,11 +1285,6 @@ export function replayGame(roomCode: string): { ok: boolean; error?: string; roo
     return { ok: true, room };
   }
 
-  const tripleWinner = applyTriple7WinIfAny(roomCode);
-  if (tripleWinner) {
-    return { ok: true, room };
-  }
-
   return startTurn(roomCode);
 }
 
@@ -1391,11 +1431,6 @@ export function startGame(roomCode: string): { ok: boolean; error?: string; room
   postDealHook(roomCode);
 
   if ((room.gamePhase as string) === 'finished') {
-    return { ok: true, room };
-  }
-
-  const tripleWinner = applyTriple7WinIfAny(roomCode);
-  if (tripleWinner) {
     return { ok: true, room };
   }
 

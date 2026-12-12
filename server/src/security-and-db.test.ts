@@ -443,13 +443,13 @@ test('Cloud sync hydration : restoreFirebaseProfile restaure stats, ELO, trophé
       },
       {
         displayName: 'MonVraiPseudo',
-        gamesPlayed: 5,
-        wins: 3,
-        losses: 2,
+        gamesPlayed: 50,
+        wins: 30,
+        losses: 20,
         triple7Wins: 1,
         dumpAllWins: 0,
         elo: 1142,
-        xp: 15000,
+        xp: 100000,
         trophies: 120,
         nameStyle: 'or-royal',
         playerTitle: 'vainqueur-777',
@@ -467,12 +467,12 @@ test('Cloud sync hydration : restoreFirebaseProfile restaure stats, ELO, trophé
 
     assert.ok(restored);
     assert.equal(restored.user.displayName, 'MonVraiPseudo');
-    assert.equal(restored.stats.gamesPlayed, 5);
-    assert.equal(restored.stats.wins, 3);
-    assert.equal(restored.stats.losses, 2);
+    assert.equal(restored.stats.gamesPlayed, 50);
+    assert.equal(restored.stats.wins, 30);
+    assert.equal(restored.stats.losses, 20);
     assert.equal(restored.stats.triple7Wins, 1);
     assert.equal(restored.stats.elo, 1142);
-    assert.equal(restored.stats.xp, 15000);
+    assert.equal(restored.stats.xp, 100000);
     assert.equal(restored.stats.trophies, 120);
     assert.ok(restored.stats.level > 1);
     assert.ok(restored.user.achievements?.includes('triple_7_win'));

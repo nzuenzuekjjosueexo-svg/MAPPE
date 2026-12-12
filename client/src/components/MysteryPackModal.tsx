@@ -40,18 +40,18 @@ const RARITY_STYLES: Record<
     surface: string;
   }
 > = {
-  common: {
-    label: 'Commun',
-    stars: '★',
-    border: 'border-slate-400/45',
-    glow: 'shadow-[0_0_28px_rgba(148,163,184,0.18)]',
-    text: 'text-slate-200',
-    surface: 'bg-slate-500/12',
-  },
   rare: {
     label: 'Rare',
+    stars: '★',
+    border: 'border-sky-400/55',
+    glow: 'shadow-[0_0_28px_rgba(56,189,248,0.22)]',
+    text: 'text-sky-200',
+    surface: 'bg-sky-500/14',
+  },
+  super_rare: {
+    label: 'Super Rare',
     stars: '★★',
-    border: 'border-[#00D4FF]/60',
+    border: 'border-[#00D4FF]/65',
     glow: 'shadow-[0_0_32px_rgba(0,212,255,0.28)]',
     text: 'text-[#7CEBFF]',
     surface: 'bg-[#00D4FF]/15',
@@ -211,7 +211,7 @@ export function MysteryPackModal({
         ? (outcome.steps[stepIndex] ?? outcome.rarity)
         : activePack?.kind === 'epic_plus'
           ? 'epic'
-          : 'common';
+          : 'rare';
   const style = RARITY_STYLES[currentRarity];
   const steps = outcome?.steps && outcome.steps.length > 0 ? outcome.steps : [currentRarity];
   const tapsRemaining = Math.max(0, steps.length - stepIndex);
