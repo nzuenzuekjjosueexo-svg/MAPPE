@@ -103,6 +103,7 @@ export const BOT_DIFFICULTY_LABELS: Record<BotDifficulty, string> = {
 export interface PlayerView {
   id: string;
   name: string;
+  playerTag?: string;
   handSize: number;
   eliminated: boolean;
   connected: boolean;
@@ -330,6 +331,7 @@ export interface RoomFullEvent {
 /** Account status (guest vs claimed) for the profile screen. */
 export interface AccountStatus {
   userId: string;
+  playerTag?: string;
   displayName: string;
   /** True once the user has set a username/password or linked Google/Email. */
   claimed: boolean;
@@ -439,6 +441,7 @@ export type FriendRelationStatus = 'none' | 'pending_in' | 'pending_out' | 'acce
 
 export interface FriendEntry {
   userId: string;
+  playerTag?: string;
   displayName: string;
   avatarUrl: string | null;
   nameStyle: NameStyleId;
@@ -451,6 +454,19 @@ export interface FriendEntry {
   roomCode?: string | null;
 }
 
+export interface PlayerSearchEntry {
+  userId: string;
+  playerTag: string;
+  displayName: string;
+  avatarUrl: string | null;
+  nameStyle: NameStyleId;
+  avatarFrame: AvatarFrameId;
+  playerTitle: PlayerTitleId;
+  trophies: number;
+  rank: RankInfo;
+  friendStatus: FriendRelationStatus;
+}
+
 export interface FriendsOverview {
   friends: FriendEntry[];
   incoming: FriendEntry[];
@@ -459,6 +475,7 @@ export interface FriendsOverview {
 
 export interface PublicProfileView {
   userId: string;
+  playerTag?: string;
   displayName: string;
   avatarUrl: string | null;
   nameStyle: NameStyleId;
@@ -483,6 +500,7 @@ export interface RoomInviteEvent {
 /** One leaderboard row (top players by trophies). */
 export interface LeaderboardEntry {
   userId: string;
+  playerTag?: string;
   displayName: string;
   elo: number;
   wins: number;

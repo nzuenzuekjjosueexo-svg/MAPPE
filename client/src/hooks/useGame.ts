@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
+import { getMessages, translateServerError } from '../i18n';
+import { loadPrefs } from '../prefs/prefs';
 import type {
   AccountStatus,
   AppView,
@@ -55,6 +57,7 @@ import type {
   MysteryPacksEarnedEvent,
   PackKind,
   PackOpenOutcomeView,
+  PlayerSearchEntry,
   PublicProfileView,
   RoomInviteEvent,
   SeasonSummary,
@@ -1430,6 +1433,33 @@ export function useGame() {
       }));
     });
 
+    socket.on('connect_error', (err: Error) => {
+      const locale = loadPrefs().locale;
+      const code =
+        err?.message === 'account_banned'
+          ? 'ACCOUNT_BANNED'
+          : err?.message === 'ip_blocked'
+            ? 'IP_BLOCKED'
+            : err?.message === 'rate_limited'
+              ? 'RATE_LIMITED'
+              : undefined;
+      if (code) {
+        applyState((s) => ({
+          ...s,
+          connected: false,
+          error: translateServerError({ code }, locale),
+        }));
+      }
+    });
+
+    socket.on('server_maintenance', (payload: { message?: string } | undefined) => {
+      const msg = getMessages(loadPrefs().locale).common.maintenanceNotice;
+      applyState((s) => ({
+        ...s,
+        statusMessage: msg || payload?.message || null,
+      }));
+    });
+
     socket.on('authenticated', (payload: AuthenticatedEvent) => {
       persistIdentityLocally(payload.deviceToken, payload.userId);
       void syncSessionCookie(SERVER_URL, payload.deviceToken);
@@ -2260,6 +2290,14 @@ export function useGame() {
             if (settled) return;
             settled = true;
             window.clearTimeout(timer);
+            if (res && typeof res === 'object' && (res as { ok?: boolean }).ok === false) {
+              const errObj = res as { code?: string; error?: string };
+              if (errObj.code) {
+                const localized = translateServerError(errObj, loadPrefs().locale, errObj.error);
+                resolve({ ...res, error: localized });
+                return;
+              }
+            }
             resolve(res);
           });
         } catch {
@@ -3183,6 +3221,31 @@ export function useGame() {
     }
   }, [applyState, emit, resetTable, resetTrickLog]);
 
+  const exportMyData = useCallback(async (): Promise<Record<string, unknown> | null> => {
+    try {
+      const res = await emit<{
+        ok: boolean;
+        code?: string;
+        error?: string;
+        exportData?: Record<string, unknown>;
+      }>('export_my_data', {});
+      if (!res.ok || !res.exportData) {
+        applyState((s) => ({
+          ...s,
+          error: translateServerError(res, loadPrefs().locale, 'Impossible d’exporter vos données.'),
+        }));
+        return null;
+      }
+      return res.exportData;
+    } catch {
+      applyState((s) => ({
+        ...s,
+        error: getMessages(loadPrefs().locale).serverErrors.EXPORT_FAILED,
+      }));
+      return null;
+    }
+  }, [emit, applyState]);
+
   // [MODIF] Suppression complète du compte et réinitialisation propre vers l'accueil.
   const deleteAccount = useCallback(async (): Promise<boolean> => {
     loggingOutRef.current = true;
@@ -3904,13 +3967,34 @@ export function useGame() {
     }
   }, [applyState, emit]);
 
+  const searchPlayers = useCallback(
+    async (query: string): Promise<PlayerSearchEntry[]> => {
+      const q = query.trim();
+      if (!q) return [];
+      const res = await emit<{ ok: boolean; players?: PlayerSearchEntry[]; error?: string }>(
+        'search_players',
+        { query: q },
+      );
+      return res.ok ? (res.players ?? []) : [];
+    },
+    [emit],
+  );
+
   const sendFriendRequest = useCallback(
-    async (target: string): Promise<{ ok: boolean; error?: string }> => {
-      const res = await emit<{ ok: boolean; error?: string }>('send_friend_request', { target });
+    async (target: string): Promise<{ ok: boolean; error?: string; code?: string }> => {
+      const res = await emit<{ ok: boolean; error?: string; code?: string }>(
+        'send_friend_request',
+        { target },
+      );
       if (res.ok) {
         void listFriends();
         const curProfile = stateRef.current.publicProfile;
-        if (curProfile && (curProfile.userId === target || curProfile.displayName === target)) {
+        if (
+          curProfile &&
+          (curProfile.userId === target ||
+            curProfile.displayName === target ||
+            curProfile.playerTag === target.toUpperCase())
+        ) {
           void openPublicProfile(curProfile.userId);
         }
       }
@@ -4131,6 +4215,7 @@ export function useGame() {
     loginAccount,
     authenticateWithFirebase,
     logoutAccount,
+    exportMyData,
     deleteAccount,
     listTournaments,
     openTournaments,
@@ -4169,6 +4254,7 @@ export function useGame() {
     openPublicProfile,
     closePublicProfile,
     listFriends,
+    searchPlayers,
     sendFriendRequest,
     respondFriendRequest,
     inviteFriendToRoom,

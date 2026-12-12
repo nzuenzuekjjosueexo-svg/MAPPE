@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useI18n } from '../i18n';
 
 export type LegalTab = 'mentions' | 'privacy' | 'cgu' | 'cookies';
 
@@ -9,16 +10,17 @@ export interface LegalModalProps {
   onChangeTab?: (tab: LegalTab) => void;
 }
 
-const TABS: Array<{ id: LegalTab; label: string }> = [
-  { id: 'mentions', label: 'Mentions légales' },
-  { id: 'privacy', label: 'Confidentialité' },
-  { id: 'cgu', label: 'CGU' },
-  { id: 'cookies', label: 'Cookies & stockage' },
-];
-
-const CONTACT_EMAIL = import.meta.env.VITE_LEGAL_EMAIL?.trim() || 'nzuenzuekjjosueexo@gmail.com';
-const PUBLISHER_NAME = import.meta.env.VITE_LEGAL_PUBLISHER?.trim() || 'Équipe La Mappe (projet communautaire indépendant)';
-const DB_PROVIDER = import.meta.env.VITE_LEGAL_DB_HOST?.trim() || 'PostgreSQL managé (Europe / Render-Supabase-Neon) et SQLite local';
+const CONTACT_EMAIL =
+  import.meta.env.VITE_LEGAL_CONTACT?.trim() ||
+  import.meta.env.VITE_LEGAL_EMAIL?.trim() ||
+  'nzuenzuekjjosueexo@gmail.com';
+const PUBLISHER_NAME =
+  import.meta.env.VITE_LEGAL_PUBLISHER?.trim() ||
+  'La Mappe Team';
+const DB_PROVIDER =
+  import.meta.env.VITE_LEGAL_HOST?.trim() ||
+  import.meta.env.VITE_LEGAL_DB_HOST?.trim() ||
+  'Managed PostgreSQL (Supabase / Neon) & SQLite';
 
 export function LegalModal({
   open,
@@ -26,6 +28,8 @@ export function LegalModal({
   onClose,
   onChangeTab,
 }: LegalModalProps) {
+  const { t } = useI18n();
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -39,6 +43,13 @@ export function LegalModal({
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const tabs: Array<{ id: LegalTab; label: string }> = [
+    { id: 'mentions', label: t.legal.tabs.mentions },
+    { id: 'privacy', label: t.legal.tabs.privacy },
+    { id: 'cgu', label: t.legal.tabs.cgu },
+    { id: 'cookies', label: t.legal.tabs.cookies },
+  ];
 
   return (
     <div
@@ -55,16 +66,16 @@ export function LegalModal({
         <header className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/10">
           <div className="min-w-0">
             <h2 id="legal-modal-title" className="text-base sm:text-lg font-display font-bold text-slate-50 truncate">
-              Informations légales — La Mappe
+              {t.legal.title}
             </h2>
             <p className="text-[0.7rem] text-[#8D98A8] mt-0.5">
-              Service gratuit sans mise d’argent ni publicité
+              {t.legal.subtitle}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer la fenêtre légale"
+            aria-label={t.legal.closeAria}
             className="min-w-[38px] min-h-[38px] rounded-xl bg-[#1E212C] border border-white/10 text-slate-300 hover:text-white grid place-items-center"
           >
             ✕
@@ -72,15 +83,15 @@ export function LegalModal({
         </header>
 
         <div className="px-5 pt-3 pb-2 border-b border-white/8 flex flex-wrap gap-1.5" role="tablist">
-          {TABS.map((t) => {
-            const active = initialTab === t.id;
+          {tabs.map((tab) => {
+            const active = initialTab === tab.id;
             return (
               <button
-                key={t.id}
+                key={tab.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => onChangeTab?.(t.id)}
+                onClick={() => onChangeTab?.(tab.id)}
                 className={[
                   'px-3 py-1.5 rounded-lg text-xs font-semibold transition',
                   active
@@ -88,7 +99,7 @@ export function LegalModal({
                     : 'bg-[#1E212C] border border-white/8 text-[#B4BECB] hover:text-white',
                 ].join(' ')}
               >
-                {t.label}
+                {tab.label}
               </button>
             );
           })}
@@ -98,26 +109,24 @@ export function LegalModal({
           {initialTab === 'mentions' && (
             <section className="space-y-3">
               <h3 className="text-sm font-display font-bold text-slate-50">
-                Mentions légales
+                {t.legal.mentions.heading}
               </h3>
               <p>
-                <strong>Éditeur du service :</strong> {PUBLISHER_NAME}. Contact :{' '}
+                <strong>{t.legal.mentions.publisherLabel}</strong> {PUBLISHER_NAME}.{' '}
+                {t.legal.mentions.contactLabel}{' '}
                 <a href={`mailto:${CONTACT_EMAIL}`} className="font-mono text-[#00D4FF] hover:underline">
                   {CONTACT_EMAIL}
                 </a>
                 .
               </p>
               <p>
-                <strong>Hébergement applicatif :</strong> Render Services Inc. (525 Brannan Street,
-                San Francisco, CA 94107, États-Unis — render.com).
+                <strong>{t.legal.mentions.hostingLabel}</strong> {t.legal.mentions.hostingValue}
               </p>
               <p>
-                <strong>Stockage des données :</strong> {DB_PROVIDER}.
+                <strong>{t.legal.mentions.storageLabel}</strong> {DB_PROVIDER}.
               </p>
               <p>
-                <strong>Propriété intellectuelle :</strong> Les règles visuelles, interfaces, cartes
-                illustrées et textes de La Mappe sont réservés à l’utilisation personnelle dans le
-                cadre du service. Toute extraction automatisée sans autorisation est interdite.
+                <strong>{t.legal.mentions.ipHeading}</strong> {t.legal.mentions.ipBody}
               </p>
             </section>
           )}
@@ -125,43 +134,15 @@ export function LegalModal({
           {initialTab === 'privacy' && (
             <section className="space-y-3">
               <h3 className="text-sm font-display font-bold text-slate-50">
-                Politique de confidentialité &amp; RGPD
+                {t.legal.privacy.heading}
               </h3>
-              <p>
-                La Mappe applique le principe de minimisation des données : vous pouvez jouer dès
-                l’ouverture en invité, ou associer un compte e-mail / Google pour sauvegarder votre
-                progression sur plusieurs appareils.
-              </p>
+              <p>{t.legal.privacy.intro}</p>
               <ul className="list-disc pl-5 space-y-1.5">
-                <li>
-                  <strong>Données enregistrées :</strong> identifiant technique aléatoire (UUID),
-                  jeton de session, pseudo affiché, photo de profil optionnelle, statistiques de jeu
-                  (parties, victoires, séries, quêtes du jour, trophées, XP, ELO), historique des
-                  matchs, liste d’amis et cosmétiques équipés.
-                </li>
-                <li>
-                  <strong>Finalité :</strong> permettre la reconnexion à une partie en cours, le
-                  classement, les tournois, les invitations entre amis et la sauvegarde de votre
-                  progression.
-                </li>
-                <li>
-                  <strong>Durée de conservation :</strong> tant que votre compte reste actif, ou
-                  jusqu’à votre demande de suppression.
-                </li>
-                <li>
-                  <strong>Vos droits (accès, rectification, effacement) :</strong> vous pouvez
-                  supprimer intégralement votre compte et vos données à tout moment depuis{' '}
-                  <strong>Mon profil → Supprimer mon compte et mes données</strong>, ou en écrivant à{' '}
-                  <a href={`mailto:${CONTACT_EMAIL}`} className="font-mono text-[#00D4FF] hover:underline">
-                    {CONTACT_EMAIL}
-                  </a>
-                  .
-                </li>
-                <li>
-                  <strong>Sous-traitants &amp; transferts :</strong> l’application n’intègre aucune
-                  régie publicitaire. Les données transitent uniquement vers l’hébergeur applicatif
-                  et les services d’authentification/stockage configurés.
-                </li>
+                {t.legal.privacy.items.map((item) => (
+                  <li key={item.title}>
+                    <strong>{item.title}</strong> {item.body}
+                  </li>
+                ))}
               </ul>
             </section>
           )}
@@ -169,26 +150,14 @@ export function LegalModal({
           {initialTab === 'cgu' && (
             <section className="space-y-3">
               <h3 className="text-sm font-display font-bold text-slate-50">
-                Conditions générales d’utilisation
+                {t.legal.cgu.heading}
               </h3>
               <ul className="list-disc pl-5 space-y-1.5">
-                <li>
-                  <strong>Accès au service :</strong> La Mappe est un jeu de cartes gratuit sans mise
-                  d’argent réel ni achat intégré.
-                </li>
-                <li>
-                  <strong>Règles de comportement :</strong> choisissez un pseudo et une photo
-                  respectueux. Tout contenu injurieux, usurpation d’identité, triche, automatisation
-                  ou signalement avéré entraîne la suspension ou la suppression du compte.
-                </li>
-                <li>
-                  <strong>Arbitrage serveur :</strong> le serveur fait seul foi sur la distribution
-                  des cartes, la validité des coups, les délais et les classements.
-                </li>
-                <li>
-                  <strong>Disponibilité :</strong> le service est fourni en l’état ; des
-                  interruptions de maintenance peuvent survenir.
-                </li>
+                {t.legal.cgu.items.map((item) => (
+                  <li key={item.title}>
+                    <strong>{item.title}</strong> {item.body}
+                  </li>
+                ))}
               </ul>
             </section>
           )}
@@ -196,32 +165,22 @@ export function LegalModal({
           {initialTab === 'cookies' && (
             <section className="space-y-3">
               <h3 className="text-sm font-display font-bold text-slate-50">
-                Cookies &amp; stockage local
+                {t.legal.cookies.heading}
               </h3>
               <p>
-                <strong>Zéro traceur publicitaire :</strong> La Mappe ne dépose aucun cookie
-                publicitaire et n’affiche aucune annonce.
+                <strong>{t.legal.cookies.noAdsTitle}</strong> {t.legal.cookies.noAdsBody}
               </p>
               <p>
-                <strong>Stockage technique strictement nécessaire :</strong>
+                <strong>{t.legal.cookies.necessaryTitle}</strong>
               </p>
               <ul className="list-disc pl-5 space-y-1">
-                <li>
-                  <code className="font-mono text-slate-100">lamappe_session</code> (cookie
-                  HttpOnly sécurisé), <code className="font-mono text-slate-100">lamappe_device_token</code> &amp;{' '}
-                  <code className="font-mono text-slate-100">lamappe_user_id</code> : conservent
-                  votre session entre deux rechargements.
-                </li>
-                <li>
-                  <code className="font-mono text-slate-100">lamappe_prefs_v1</code> : mémorise vos
-                  réglages (vitesse, musique, volume sonore, mode daltonien, vibrations).
-                </li>
+                {t.legal.cookies.items.map((item) => (
+                  <li key={item.key}>
+                    <code className="font-mono text-slate-100">{item.key}</code>: {item.body}
+                  </li>
+                ))}
               </ul>
-              <p>
-                Ces traceurs strictement nécessaires au fonctionnement du jeu ne requièrent pas de
-                bandeau publicitaire. Vous pouvez les effacer via les réglages de votre navigateur ou
-                le bouton de suppression de compte.
-              </p>
+              <p>{t.legal.cookies.outro}</p>
             </section>
           )}
         </div>
@@ -232,7 +191,7 @@ export function LegalModal({
             onClick={onClose}
             className="btn-primary min-h-[40px] px-5 rounded-xl text-xs"
           >
-            Fermer
+            {t.legal.closeBtn}
           </button>
         </footer>
       </div>

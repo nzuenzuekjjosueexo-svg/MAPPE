@@ -115,20 +115,27 @@ export function Leaderboard({
                       avatarFrame={entry.avatarFrame}
                     />
                     <div className="min-w-0 flex-1">
-                      <StyledPlayerName
-                        name={entry.displayName || 'Invité'}
-                        nameStyle={entry.nameStyle}
-                        playerTitle={entry.playerTitle}
-                        showTitle
-                        suffix={
-                          isSelf ? (
-                            <span className="ml-0.5 text-xs font-normal text-[#00D4FF] shrink-0">
-                              (vous)
-                            </span>
-                          ) : undefined
-                        }
-                        nameClassName="text-sm font-semibold text-slate-50"
-                      />
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <StyledPlayerName
+                          name={entry.displayName || 'Invité'}
+                          nameStyle={entry.nameStyle}
+                          playerTitle={entry.playerTitle}
+                          showTitle
+                          suffix={
+                            isSelf ? (
+                              <span className="ml-0.5 text-xs font-normal text-[#00D4FF] shrink-0">
+                                (vous)
+                              </span>
+                            ) : undefined
+                          }
+                          nameClassName="text-sm font-semibold text-slate-50"
+                        />
+                        {entry.playerTag && (
+                          <span className="font-mono text-[0.68rem] text-[#8D98A8] shrink-0">
+                            {entry.playerTag}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-[#8D98A8] truncate mt-0.5">
                         <span className={badge.textClass}>{badge.label}</span>
                         <span> · </span>

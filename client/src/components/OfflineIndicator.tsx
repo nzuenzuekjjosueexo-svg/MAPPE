@@ -1,7 +1,9 @@
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { useI18n } from '../i18n';
 
 export function OfflineIndicator() {
   const isOnline = useOnlineStatus();
+  const { t } = useI18n();
 
   if (isOnline) return null;
 
@@ -12,7 +14,7 @@ export function OfflineIndicator() {
       className="fixed bottom-4 left-4 z-[85] max-w-[calc(100vw-2rem)] flex items-center gap-2 rounded-xl bg-amber-500/95 px-3.5 py-2 text-xs font-semibold text-slate-950 shadow-lg"
     >
       <span className="h-2 w-2 shrink-0 rounded-full bg-slate-950 animate-pulse" />
-      <span>Hors ligne — connexion requise pour jouer en réseau.</span>
+      <span>{t.common.offlineBanner}</span>
     </div>
   );
 }

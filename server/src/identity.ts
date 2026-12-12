@@ -23,7 +23,28 @@ import {
   type TrickFxId,
 } from './types/game.js';
 import { validateAvatarUrl } from './utils/avatar.js';
+import type { ServerErrorCode } from './utils/errors.js';
+import { containsProfanity, isReservedDisplayName, validateCleanDisplayText } from './utils/profanity.js';
 import { sanitizeDisplayText } from './utils/sanitize.js';
+
+export function isUserBanned(
+  user: Pick<StoredUser, 'bannedUntil'> | null | undefined,
+  nowMs = Date.now(),
+): boolean {
+  return Boolean(user?.bannedUntil && Number(user.bannedUntil) > nowMs);
+}
+
+export function formatBanMessage(
+  user: Pick<StoredUser, 'bannedUntil' | 'banReason'> | null | undefined,
+  nowMs = Date.now(),
+): string {
+  if (!user?.bannedUntil || user.bannedUntil <= nowMs) {
+    return 'Compte suspendu.';
+  }
+  const hoursLeft = Math.max(1, Math.ceil((user.bannedUntil - nowMs) / (60 * 60 * 1000)));
+  const reason = user.banReason ? ` (${user.banReason})` : '';
+  return `Compte temporairement suspendu pendant encore ${hoursLeft}h${reason}`;
+}
 
 /**
  * Gestion des identités et comptes pour La Mappe.
@@ -118,10 +139,16 @@ export async function authenticate(
   return { user: cache(toRecord(created)), stored: created, isNew: true };
 }
 
-/** [MODIF] Enregistre le pseudo du joueur après assainissement (async). */
-export async function setDisplayName(userId: string, displayName: string): Promise<void> {
-  const clean = sanitizeDisplayText(displayName).slice(0, 20);
-  if (!clean) return;
+/** [MODIF] Enregistre le pseudo du joueur après assainissement et modération (async). */
+export async function setDisplayName(
+  userId: string,
+  displayName: string,
+): Promise<{ ok: boolean; code?: ServerErrorCode; error?: string; displayName?: string }> {
+  const check = validateCleanDisplayText(displayName, { maxLen: 20 });
+  if (!check.ok) {
+    return { ok: false, code: check.code, error: check.error };
+  }
+  const clean = check.value;
   const store = getStore();
   await store.setDisplayName(userId, clean);
   const cached = userCache.get(userId);
@@ -129,6 +156,7 @@ export async function setDisplayName(userId: string, displayName: string): Promi
     cached.displayName = clean;
     cached.lastSeen = Date.now();
   }
+  return { ok: true, displayName: clean };
 }
 
 export async function getUser(userId: string): Promise<UserRecord | undefined> {
@@ -140,6 +168,7 @@ export async function getUser(userId: string): Promise<UserRecord | undefined> {
 
 export interface AccountStatus {
   userId: string;
+  playerTag: string;
   displayName: string;
   /** Vrai dès que l'utilisateur a défini un identifiant + mot de passe ou lié Google/E-mail. */
   claimed: boolean;
@@ -166,6 +195,7 @@ export async function getAccountStatus(userId: string): Promise<AccountStatus | 
   if (!stored) return null;
   return {
     userId: stored.userId,
+    playerTag: stored.playerTag,
     displayName: stored.displayName,
     claimed: stored.username !== null || Boolean(stored.firebaseUid),
     username: stored.username,
@@ -194,6 +224,7 @@ const USERNAME_RE = /^[A-Za-z0-9_.-]{3,20}$/;
 
 export interface ClaimResult {
   ok: boolean;
+  code?: ServerErrorCode;
   error?: string;
   account?: AccountStatus;
 }
@@ -212,19 +243,34 @@ export async function claimAccount(
   if (!USERNAME_RE.test(trimmed)) {
     return {
       ok: false,
+      code: 'INVALID_ACTION',
       error: "Nom d'utilisateur invalide (3–20 caractères : lettres, chiffres, . _ -).",
     };
   }
+  if (isReservedDisplayName(trimmed)) {
+    return {
+      ok: false,
+      code: 'NAME_RESERVED',
+      error: "Ce nom d'utilisateur est réservé par l’équipe.",
+    };
+  }
+  if (containsProfanity(trimmed)) {
+    return {
+      ok: false,
+      code: 'NAME_PROFANITY',
+      error: "Ce nom d'utilisateur contient un terme inapproprié.",
+    };
+  }
   if (password.length < 8) {
-    return { ok: false, error: 'Mot de passe trop court (8 caractères minimum).' };
+    return { ok: false, code: 'INVALID_ACTION', error: 'Mot de passe trop court (8 caractères minimum).' };
   }
   if (password.length > 128) {
-    return { ok: false, error: 'Mot de passe trop long (128 caractères maximum).' };
+    return { ok: false, code: 'INVALID_ACTION', error: 'Mot de passe trop long (128 caractères maximum).' };
   }
 
   const current = await store.getUserById(userId);
   if (!current) {
-    return { ok: false, error: 'Compte introuvable.' };
+    return { ok: false, code: 'AUTH_FAILED', error: 'Compte introuvable.' };
   }
   if (current.username) {
     return { ok: false, error: 'Ce compte possède déjà des identifiants.' };
@@ -248,6 +294,7 @@ export async function claimAccount(
 
 export interface LoginResult {
   ok: boolean;
+  code?: ServerErrorCode;
   error?: string;
   userId?: string;
   deviceToken?: string;
@@ -264,7 +311,7 @@ export async function loginAccount(
   password: string,
 ): Promise<LoginResult> {
   if (password.length > 128) {
-    return { ok: false, error: 'Identifiants incorrects.' };
+    return { ok: false, code: 'AUTH_FAILED', error: 'Identifiants incorrects.' };
   }
 
   const store = getStore();
@@ -275,7 +322,15 @@ export async function loginAccount(
   const valid = await bcrypt.compare(password, hash);
 
   if (!user || !user.passwordHash || !valid) {
-    return { ok: false, error: 'Identifiants incorrects.' };
+    return { ok: false, code: 'AUTH_FAILED', error: 'Identifiants incorrects.' };
+  }
+
+  if (isUserBanned(user)) {
+    return {
+      ok: false,
+      code: 'ACCOUNT_BANNED',
+      error: formatBanMessage(user),
+    };
   }
 
   await store.touchUser(user.userId);
@@ -293,25 +348,32 @@ export async function loginAccount(
 
 function candidateDisplayNameFromToken(decoded: VerifiedFirebaseToken): string {
   if (decoded.name) {
-    const cleanName = sanitizeDisplayText(decoded.name).slice(0, 20);
-    if (cleanName) return cleanName;
+    const check = validateCleanDisplayText(decoded.name, { maxLen: 20 });
+    if (check.ok) return check.value;
   }
   if (decoded.email) {
     const localPart = decoded.email.split('@')[0] ?? '';
-    const cleanEmailName = sanitizeDisplayText(localPart).slice(0, 20);
-    if (cleanEmailName) return cleanEmailName;
+    const check = validateCleanDisplayText(localPart, { maxLen: 20 });
+    if (check.ok) return check.value;
   }
   return '';
 }
 
 async function finishFirebaseLogin(userId: string): Promise<LoginResult> {
   const store = getStore();
-  await store.touchUser(userId);
-  userCache.delete(userId);
   const fresh = await store.getUserById(userId);
   if (!fresh) {
-    return { ok: false, error: 'Compte introuvable.' };
+    return { ok: false, code: 'AUTH_FAILED', error: 'Compte introuvable.' };
   }
+  if (isUserBanned(fresh)) {
+    return {
+      ok: false,
+      code: 'ACCOUNT_BANNED',
+      error: formatBanMessage(fresh),
+    };
+  }
+  await store.touchUser(userId);
+  userCache.delete(userId);
   return {
     ok: true,
     userId: fresh.userId,

@@ -118,9 +118,28 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/health', (_req, res) => {
+app.get('/health', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, service: 'la-mappe', time: Date.now() });
+  const start = Date.now();
+  const backend = process.env.DATABASE_URL?.trim() ? 'postgres' : 'sqlite';
+  try {
+    const dbOk = await getStore().ping();
+    const latencyMs = Date.now() - start;
+    if (!dbOk) {
+      res.status(503).json({ ok: false, service: 'la-mappe', backend, latencyMs, time: Date.now() });
+      return;
+    }
+    res.json({
+      ok: true,
+      service: 'la-mappe',
+      backend,
+      latencyMs,
+      clients: io.engine.clientsCount,
+      time: Date.now(),
+    });
+  } catch {
+    res.status(503).json({ ok: false, service: 'la-mappe', backend, time: Date.now() });
+  }
 });
 
 function cookieSecurityFlags(req: express.Request): { secure: boolean; crossSite: boolean } {
@@ -254,6 +273,29 @@ function getLanAddresses(): string[] {
   return addresses;
 }
 
+const redisClosers: Array<() => Promise<void>> = [];
+
+async function setupOptionalRedisAdapter(): Promise<void> {
+  const redisUrl = process.env.REDIS_URL?.trim();
+  if (!redisUrl) return;
+  try {
+    const redisPkg = 'redis';
+    const adapterPkg = '@socket.io/redis-adapter';
+    const [{ createClient }, { createAdapter }] = await Promise.all([
+      import(redisPkg) as Promise<{ createClient: (opts: { url: string }) => { connect: () => Promise<void>; duplicate: () => { connect: () => Promise<void>; quit: () => Promise<void> }; quit: () => Promise<void> } }>,
+      import(adapterPkg) as Promise<{ createAdapter: (pub: unknown, sub: unknown) => unknown }>,
+    ]);
+    const pubClient = createClient({ url: redisUrl });
+    const subClient = pubClient.duplicate();
+    await Promise.all([pubClient.connect(), subClient.connect()]);
+    io.adapter(createAdapter(pubClient, subClient) as Parameters<typeof io.adapter>[0]);
+    redisClosers.push(() => Promise.allSettled([pubClient.quit(), subClient.quit()]).then(() => undefined));
+    console.log('  ⚡  Adaptateur Redis Socket.IO activé');
+  } catch (err) {
+    console.warn('[redis] Adaptateur Redis ignoré (installez `redis @socket.io/redis-adapter`) :', err);
+  }
+}
+
 // [MODIF] Démarrage asynchrone : initialise SQLite ou PostgreSQL puis restaure les tournois avant d'ouvrir le port.
 async function bootstrap(): Promise<void> {
   try {
@@ -267,6 +309,8 @@ async function bootstrap(): Promise<void> {
     console.error("Échec d'initialisation de la base de données :", err);
     process.exit(1);
   }
+
+  await setupOptionalRedisAdapter();
 
   try {
     const recovered = await recoverTournaments();
@@ -299,9 +343,12 @@ async function bootstrap(): Promise<void> {
 
 function shutdown(signal: string): void {
   console.log(`\n[serveur] arrêt propre (${signal})…`);
+  io.emit('server_maintenance', {
+    message: 'Maintenance serveur en cours, reconnexion automatique…',
+    reconnectInMs: 3000,
+  });
   httpServer.close(() => {
-    void getStore()
-      .close()
+    void Promise.allSettled([getStore().close(), ...redisClosers.map((fn) => fn())])
       .finally(() => process.exit(0));
   });
   setTimeout(() => process.exit(0), 3000).unref();

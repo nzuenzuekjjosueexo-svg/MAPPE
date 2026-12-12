@@ -38,6 +38,8 @@ export interface SeatBadgeProps {
   urgent?: boolean;
   /** C'est moi (affiché seulement en paysage / desktop). */
   isSelf?: boolean;
+  /** Affiche le #ID joueur (utilisé lorsqu'un homonyme est assis à la table). */
+  showTag?: boolean;
   /** Humeur de l'avatar. Omise ⇒ `idle`, rendu strictement identique à avant. */
   mood?: SeatMood;
   /** Emote à afficher près du siège. Omise ⇒ aucune bulle. */
@@ -121,6 +123,7 @@ export function SeatBadge({
   timerProgress = 0,
   urgent = false,
   isSelf = false,
+  showTag = false,
   mood = 'idle',
   emote = null,
   emotePlacement,
@@ -235,6 +238,11 @@ export function SeatBadge({
             }
             nameClassName="seat-name"
           />
+          {showTag && !player.isBot && player.playerTag && (
+            <div className="font-mono text-[0.6rem] text-[#00D4FF]/85 leading-tight truncate">
+              {player.playerTag}
+            </div>
+          )}
           {titleLabel && <div className="seat-title-tag truncate max-w-[16ch]">{titleLabel}</div>}
           <div className="text-[0.66rem] text-white/45 leading-tight">
             {player.eliminated

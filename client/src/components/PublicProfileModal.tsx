@@ -36,11 +36,13 @@ export function PublicProfileModal({
   const [notice, setNotice] = useState<string | null>(null);
   const [showReport, setShowReport] = useState(false);
   const [reason, setReason] = useState(REPORT_REASONS[0]);
+  const [idCopied, setIdCopied] = useState(false);
 
   useEffect(() => {
     setNotice(null);
     setShowReport(false);
     setReason(REPORT_REASONS[0]);
+    setIdCopied(false);
   }, [profile?.userId]);
 
   useEffect(() => {
@@ -142,12 +144,30 @@ export function PublicProfileModal({
                     showTitle
                   />
                 </div>
-                <p className="text-xs text-[#C8D1DD] mt-1 flex items-center gap-1.5">
+                <div className="text-xs text-[#C8D1DD] mt-1 flex flex-wrap items-center gap-1.5">
                   <IconTrophy className="w-3.5 h-3.5 shrink-0" style={{ color: badge.accentColor }} />
                   <span className={badge.textClass}>{badge.label}</span>
                   <span className="text-white/40">·</span>
                   <span>Niveau {profile.stats.level ?? 1}</span>
-                </p>
+                  {profile.playerTag && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(profile.playerTag!).then(() => {
+                          setIdCopied(true);
+                          window.setTimeout(() => setIdCopied(false), 1600);
+                        }).catch(() => {});
+                      }}
+                      title="Copier l’ID joueur"
+                      className="ml-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/35 hover:bg-black/55 border border-white/15 font-mono text-[0.68rem] text-slate-100 transition"
+                    >
+                      <span>{profile.playerTag}</span>
+                      {idCopied && (
+                        <span className="text-[0.62rem] font-sans text-emerald-300">Copié</span>
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="text-right shrink-0">
                 <div className="text-xl font-display font-extrabold text-amber-300 tabular-nums">

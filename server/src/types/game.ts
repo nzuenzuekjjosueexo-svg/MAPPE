@@ -476,6 +476,10 @@ export interface RoomState {
   playedCardsHistory: Card[];
   /** Votes d'expulsion en salon (cible -> liste des votants). */
   kickVotes: Record<string, string[]>;
+  /** Horodatage de création de la salle (matchmaking progressif). */
+  createdAt?: number;
+  /** Trophées de l'hôte pour appariement par tranche (matchmaking). */
+  hostTrophies?: number;
 }
 
 /** Coup spécial abouti, tel qu'il est diffusé au client et persisté. */

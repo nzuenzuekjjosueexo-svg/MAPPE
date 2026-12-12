@@ -60,14 +60,15 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  // Expose le rythme au CSS : `html[data-pace="…"]` pilote --card-speed.
+  // Expose le rythme et la langue au document HTML (`html[lang]`, `html[data-pace]`).
   useEffect(() => {
     const root = document.documentElement;
+    root.lang = prefs.locale;
     root.setAttribute('data-pace', prefs.pace);
     root.setAttribute('data-reduced-motion', reducedMotion ? 'true' : 'false');
     root.setAttribute('data-intensity', reducedMotion ? 'sober' : prefs.intensity);
     root.setAttribute('data-colorblind', prefs.fourColorSuits ? 'true' : 'false');
-  }, [prefs.pace, prefs.intensity, prefs.fourColorSuits, reducedMotion]);
+  }, [prefs.locale, prefs.pace, prefs.intensity, prefs.fourColorSuits, reducedMotion]);
 
   // Synchronisation vers les moteurs non-React.
   useEffect(() => {

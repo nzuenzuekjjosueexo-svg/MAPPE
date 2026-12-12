@@ -90,15 +90,42 @@ export function listJoinablePublicRooms(
     .sort((a, b) => b.playerOrder.length - a.playerOrder.length || a.code.localeCompare(b.code));
 }
 
+export const MATCHMAKING_TROPHY_BRACKET = 250;
+export const MATCHMAKING_FALLBACK_AGE_MS = 10_000;
+
 /**
  * Matchmaking: finds the BEST joinable public room — public, still in 'lobby',
- * not full — preferring the most-filled one (fastest to reach MIN_PLAYERS and
- * start). Returns null when no public lobby has a free seat.
+ * not full — preferring the same trophy bracket (±250) and the most-filled room
+ * (fastest to start), with graceful fallback if a lobby has waited >= 10s or
+ * when no same-bracket lobby exists.
  */
 export function findBestJoinablePublicRoom(
   registry: Record<string, RoomState>,
+  playerTrophies?: number,
+  nowMs = Date.now(),
 ): RoomState | null {
-  return listJoinablePublicRooms(registry)[0] ?? null;
+  const candidates = listJoinablePublicRooms(registry);
+  if (candidates.length === 0) return null;
+  if (typeof playerTrophies !== 'number' || !Number.isFinite(playerTrophies)) {
+    return candidates[0];
+  }
+
+  const scored = candidates.map((room) => {
+    const roomTrophies = typeof room.hostTrophies === 'number' ? room.hostTrophies : 0;
+    const diff = Math.abs(roomTrophies - playerTrophies);
+    const waitAge = typeof room.createdAt === 'number' ? nowMs - room.createdAt : 0;
+    const inBracket = diff <= MATCHMAKING_TROPHY_BRACKET || waitAge >= MATCHMAKING_FALLBACK_AGE_MS;
+    return { room, diff, inBracket };
+  });
+
+  scored.sort(
+    (a, b) =>
+      Number(b.inBracket) - Number(a.inBracket) ||
+      b.room.playerOrder.length - a.room.playerOrder.length ||
+      a.diff - b.diff ||
+      a.room.code.localeCompare(b.room.code),
+  );
+  return scored[0]?.room ?? null;
 }
 
 /** Removes a player (by userId) from the room registry (lobby only — frees a slot). */
@@ -149,6 +176,7 @@ export function createEmptyRoom(
     seriesScores: {},
     playedCardsHistory: [],
     kickVotes: {},
+    createdAt: Date.now(),
   };
 }
 

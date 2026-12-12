@@ -20,6 +20,7 @@ import { BrandLogo } from './BrandLogo';
 import { DailyQuestsCard } from './DailyQuestsCard';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import { shouldPromptTutorial, writeTutorialStatus } from '../utils/tutorialPrefs';
+import { useI18n } from '../i18n';
 import {
   IconBolt,
   IconBot,
@@ -117,6 +118,7 @@ export function Home({
   onLogoutAccount,
   onClearError,
 }: HomeProps) {
+  const { t } = useI18n();
   const trophies = stats?.trophies ?? 0;
   const coins = stats?.coins ?? 0;
   const shards = stats?.shards ?? 0;
@@ -134,6 +136,7 @@ export function Home({
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [logoutBusy, setLogoutBusy] = useState(false);
+  const [idCopied, setIdCopied] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
   const [showTutorialPrompt, setShowTutorialPrompt] = useState(() =>
     shouldPromptTutorial(stats?.gamesPlayed),
@@ -271,7 +274,7 @@ export function Home({
               <h1 className="text-xl sm:text-2xl font-display font-extrabold tracking-tight text-slate-50 truncate">
                 La Mappe
               </h1>
-              <p className="text-xs text-[#8D98A8]">Jeu de cartes · 2 à 4 joueurs</p>
+              <p className="text-xs text-[#8D98A8]">{t.home.subtitle}</p>
             </div>
           </div>
 
@@ -284,7 +287,7 @@ export function Home({
               className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs relative disabled:opacity-45"
             >
               <IconUser className="w-4 h-4 text-[#00D4FF]" />
-              <span>Amis</span>
+              <span>{t.home.friendsBtn}</span>
               {incomingFriendCount > 0 && (
                 <span className="ml-0.5 px-1.5 py-0.5 rounded-md bg-amber-400 text-[#09121B] text-[0.65rem] font-extrabold leading-none">
                   {incomingFriendCount}
@@ -297,7 +300,7 @@ export function Home({
               className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs"
             >
               <IconHelp className="w-4 h-4 text-[#8D98A8]" />
-              <span>Règles</span>
+              <span>{t.home.rulesBtn}</span>
             </button>
             <button
               type="button"
@@ -305,7 +308,7 @@ export function Home({
               className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs"
             >
               <IconSliders className="w-4 h-4 text-[#8D98A8]" />
-              <span>Réglages</span>
+              <span>{t.home.settingsBtn}</span>
             </button>
           </div>
         </header>
@@ -396,7 +399,7 @@ export function Home({
               className="btn-primary w-full min-h-[50px] px-5 py-3.5 rounded-xl text-[0.95rem]"
             >
               <IconBolt className="w-4 h-4 shrink-0" />
-              <span>{busy === 'quick' ? 'Recherche d’une table…' : 'Partie rapide'}</span>
+              <span>{busy === 'quick' ? t.common.loading : t.home.quickMatch}</span>
             </button>
 
             {/* Modes de jeu secondaires */}
@@ -414,7 +417,7 @@ export function Home({
                 ].join(' ')}
               >
                 <IconBot className="w-4 h-4 shrink-0 text-emerald-400" />
-                <span>Solo contre robots</span>
+                <span>{t.home.playVsBots}</span>
               </button>
 
               <button
@@ -427,7 +430,7 @@ export function Home({
                 className="btn-secondary min-h-[46px] px-4 py-3 rounded-xl text-sm"
               >
                 <IconGrid className="w-4 h-4 shrink-0 text-[#00D4FF]" />
-                <span>Tables ouvertes</span>
+                <span>{t.home.tablesBtn}</span>
               </button>
             </div>
 
@@ -623,20 +626,42 @@ export function Home({
                       showTitle
                     />
                   </div>
-                  <p
-                    className="text-xs text-[#B4BECB] mt-0.5"
-                    title={
-                      rank
-                        ? rank.lossPenalty === 0
-                          ? 'Aucune perte de trophée en défaite à ce rang.'
-                          : `Une défaite coûte ${Math.abs(rank.lossPenalty)} trophées à ce rang.`
-                        : undefined
-                    }
-                  >
-                    <span className={badge.textClass}>{badge.label}</span>
-                    <span className="text-slate-500"> · </span>
-                    <span className="text-[#00D4FF] font-medium">Niveau {shownLevel}</span>
-                  </p>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
+                    <p
+                      className="text-xs text-[#B4BECB]"
+                      title={
+                        rank
+                          ? rank.lossPenalty === 0
+                            ? 'Aucune perte de trophée en défaite à ce rang.'
+                            : `Une défaite coûte ${Math.abs(rank.lossPenalty)} trophées à ce rang.`
+                          : undefined
+                      }
+                    >
+                      <span className={badge.textClass}>{badge.label}</span>
+                      <span className="text-slate-500"> · </span>
+                      <span className="text-[#00D4FF] font-medium">Niveau {shownLevel}</span>
+                    </p>
+                    {account?.playerTag && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(account.playerTag!).then(() => {
+                            setIdCopied(true);
+                            window.setTimeout(() => setIdCopied(false), 1600);
+                          }).catch(() => {});
+                        }}
+                        title={t.profile.copyIdBtn}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/6 hover:bg-white/12 border border-white/10 font-mono text-[0.68rem] font-semibold text-slate-200 transition"
+                      >
+                        <span>{account.playerTag}</span>
+                        {idCopied && (
+                          <span className="text-[0.62rem] font-sans text-emerald-300">
+                            {t.profile.idCopied}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                  </div>
                   {account?.claimed && (
                     <p className="text-[0.7rem] text-[#8D98A8] mt-0.5 truncate">
                       {account.email ?? (account.username ? `@${account.username}` : 'Compte connecté')}
@@ -880,28 +905,28 @@ export function Home({
               onClick={() => setLegalTab('mentions')}
               className="hover:text-slate-100 underline-offset-4 hover:underline"
             >
-              Mentions légales
+              {t.home.legalMentions}
             </button>
             <button
               type="button"
               onClick={() => setLegalTab('privacy')}
               className="hover:text-slate-100 underline-offset-4 hover:underline"
             >
-              Confidentialité
+              {t.home.legalPrivacy}
             </button>
             <button
               type="button"
               onClick={() => setLegalTab('cgu')}
               className="hover:text-slate-100 underline-offset-4 hover:underline"
             >
-              CGU
+              {t.home.legalCgu}
             </button>
             <button
               type="button"
               onClick={() => setLegalTab('cookies')}
               className="hover:text-slate-100 underline-offset-4 hover:underline"
             >
-              Cookies &amp; stockage
+              {t.legal.tabs.cookies}
             </button>
           </div>
           <span>Aucun traceur publicitaire · Stockage technique minimal</span>

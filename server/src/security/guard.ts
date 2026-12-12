@@ -155,6 +155,15 @@ export function isAllowedOrigin(
     return false;
   }
 
+  // Origines Capacitor iOS / Android (WebView locale native)
+  if (
+    ((parsed.protocol === 'capacitor:' || parsed.protocol === 'ionic:') &&
+      parsed.hostname === 'localhost') ||
+    parsed.origin === 'https://localhost'
+  ) {
+    return true;
+  }
+
   if (hostHeader && parsed.host === hostHeader) {
     return true;
   }

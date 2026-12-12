@@ -285,8 +285,11 @@ export function WaitingRoom({
                         nameClassName="text-sm font-semibold text-slate-100"
                       />
                     )}
-                    {(host || isBot) && (
-                      <div className="text-[0.68rem] text-[#8D98A8] flex items-center gap-2 mt-0.5">
+                    {(host || isBot || (!isBot && p.playerTag)) && (
+                      <div className="text-[0.68rem] text-[#8D98A8] flex flex-wrap items-center gap-2 mt-0.5">
+                        {!isBot && p.playerTag && (
+                          <span className="font-mono text-[#9AA5B4]">{p.playerTag}</span>
+                        )}
                         {host && (
                           <span className="inline-flex items-center gap-1 text-amber-300">
                             <IconCrown className="w-3 h-3" /> Hôte

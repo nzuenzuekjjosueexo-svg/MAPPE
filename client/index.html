@@ -8,23 +8,66 @@
     />
     <meta name="theme-color" content="#0D0F14" />
     <meta name="color-scheme" content="dark" />
-    <meta name="description" content="La Mappe — jeu de cartes multijoueur en temps réel." />
-    <meta property="og:title" content="La Mappe — Jeu de cartes multijoueur" />
+    <title>La Mappe — Jeu de cartes tactique multijoueur</title>
+    <meta
+      name="description"
+      content="Affrontez vos amis ou des joueurs du monde entier sur La Mappe : 2 à 4 joueurs, plis tactiques, Triple 7, Tout déposer, Kora, tournois et boutique cosmétique gratuite."
+    />
+
+    <!-- OpenGraph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="La Mappe" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:title" content="La Mappe — Jeu de cartes tactique multijoueur" />
     <meta
       property="og:description"
-      content="Jeu de cartes multijoueur en temps réel : 2 à 4 joueurs, plis tactiques et coups spéciaux Kora, Rafale, Carnage."
+      content="2 à 4 joueurs en temps réel : plis tactiques, Triple 7, Tout déposer, coups spéciaux Kora/Rafale/Carnage et tournois."
     />
+    <meta property="og:image" content="/og-cover.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="720" />
+    <meta property="og:image:alt" content="Table de jeu La Mappe avec cartes 7 et 3 dorées" />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="La Mappe — Jeu de cartes tactique multijoueur" />
+    <meta
+      name="twitter:description"
+      content="Jeu de cartes multijoueur temps réel (2 à 4 joueurs) avec IA, tournois, quêtes quotidiennes et progression cosmétique gratuite."
+    />
+    <meta name="twitter:image" content="/og-cover.jpg" />
+
+    <!-- Mobile & PWA -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="La Mappe" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="format-detection" content="telephone=no" />
-    <title>La Mappe — jeu de cartes multijoueur</title>
 
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261207" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=20261207" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261207" />
+
+    <!-- Schema.org Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "La Mappe",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Web, Android, iOS",
+        "inLanguage": ["fr", "en"],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        },
+        "description": "Jeu de cartes tactique multijoueur en temps réel pour 2 à 4 joueurs avec coups spéciaux Kora, Rafale et Carnage, classement par trophées et tournois."
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

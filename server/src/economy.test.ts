@@ -220,14 +220,15 @@ test('canPurchaseShopPack et SqliteStore valident limites boutique, forge aux É
     assert.equal(noMore.ok, false);
 
     // Forge aux Éclats : restaurer un solde d'Éclats plausible et forger un skin Tier 1
+    await store.createGuestUser({ userId: 'u-forge', deviceToken: 'tok-forge', displayName: 'Forge' });
     const royalDef = findCosmetic('skin', 'royal')!;
     const shardCost = effectiveCosmeticPrice(royalDef, 'shards')!;
-    await store.restoreProfileSnapshot('u-econ', {
+    await store.restoreProfileSnapshot('u-forge', {
       gamesPlayed: 20,
       wins: 10,
       shards: shardCost + 20,
     });
-    const forged = await store.purchaseCosmetic('u-econ', 'skin', 'royal', 'shards');
+    const forged = await store.purchaseCosmetic('u-forge', 'skin', 'royal', 'shards');
     assert.equal(forged.ok, true);
     assert.equal(forged.shards, 20);
     assert.ok(forged.purchasedCosmetics.includes('skin:royal'));

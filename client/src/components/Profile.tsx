@@ -17,6 +17,7 @@ import {
   resolveTrickFxMeta,
 } from '../utils/playerCosmetics';
 import { usePrefs } from '../prefs/PrefsContext';
+import { useI18n } from '../i18n';
 import { centerOf, fx } from '../fx/engine';
 import { SkinGallery } from './SkinGallery';
 import { AuthForm } from './AuthForm';
@@ -65,7 +66,8 @@ interface ProfileProps {
   onLoginAccount: (username: string, password: string) => Promise<boolean>;
   onFirebaseAuth: (idToken: string) => Promise<boolean>;
   onLogoutAccount: () => Promise<boolean>;
-  // [MODIF] Action de suppression définitive du compte (RGPD).
+  // [MODIF] Export JSON RGPD et suppression définitive du compte.
+  onExportData?: () => Promise<Record<string, unknown> | null>;
   onDeleteAccount: () => Promise<boolean>;
   matchHistory?: MatchHistoryEntry[];
   onLoadMatchHistory?: () => Promise<void>;
@@ -139,20 +141,24 @@ export function Profile({
   onLoginAccount,
   onFirebaseAuth,
   onLogoutAccount,
+  onExportData,
   onDeleteAccount,
   matchHistory = [],
   onLoadMatchHistory,
 }: ProfileProps) {
   const { fxMult } = usePrefs();
+  const { t } = useI18n();
   const [panel, setPanel] = useState<Panel>('none');
   const [cosmeticTab, setCosmeticTab] = useState<CosmeticTab>('name_styles');
   const [cosmeticBusy, setCosmeticBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [nameInput, setNameInput] = useState(displayName);
   const [notice, setNotice] = useState<string | null>(null);
+  const [idCopied, setIdCopied] = useState(false);
   const [showLadder, setShowLadder] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
@@ -224,6 +230,30 @@ export function Profile({
     if (ok) {
       setNotice('Déconnecté. Session invitée active.');
       setPanel('none');
+    }
+  };
+
+  const handleExportData = async () => {
+    if (!onExportData || exporting) return;
+    setExporting(true);
+    setNotice(null);
+    onClearError();
+    try {
+      const data = await onExportData();
+      if (!data) return;
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const day = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `la-mappe-export-${day}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setNotice(t.profile.exportSuccess);
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -370,6 +400,28 @@ export function Profile({
                     />
                   </h2>
                   <p className="text-xs text-[#B4BECB] mt-1 truncate">{accountLabel}</p>
+                  {account?.playerTag && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <span className="text-[0.7rem] uppercase tracking-wider text-[#8D98A8]">
+                        {t.profile.playerIdLabel} :
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(account.playerTag!).then(() => {
+                            setIdCopied(true);
+                            window.setTimeout(() => setIdCopied(false), 1600);
+                          }).catch(() => {});
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#11131B] hover:bg-white/10 border border-[#00D4FF]/30 font-mono text-xs font-bold text-[#00D4FF] transition"
+                      >
+                        <span>{account.playerTag}</span>
+                        <span className="font-sans text-[0.68rem] font-semibold text-slate-300">
+                          {idCopied ? t.profile.idCopied : t.profile.copyIdBtn}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -535,7 +587,7 @@ export function Profile({
 
             {/* Gestion du compte */}
             <section className="studio-card p-5 flex flex-col gap-3">
-              <h2 className="text-sm font-display font-bold text-slate-50">Compte & appareil</h2>
+              <h2 className="text-sm font-display font-bold text-slate-50">{t.profile.accountSection}</h2>
 
               {notice && (
                 <div className="px-3.5 py-2.5 rounded-xl text-xs bg-emerald-500/12 border border-emerald-400/35 text-emerald-200 animate-pop-in">
@@ -554,7 +606,7 @@ export function Profile({
                     onClick={onClearError}
                     className="shrink-0 underline hover:text-white"
                   >
-                    Fermer
+                    {t.common.close}
                   </button>
                 </div>
               )}
@@ -570,7 +622,7 @@ export function Profile({
                     }}
                     className="btn-secondary min-h-[44px] py-2.5 px-4 rounded-xl text-sm"
                   >
-                    Modifier le pseudo
+                    {t.profile.editNameBtn}
                   </button>
 
                   <button
@@ -589,8 +641,8 @@ export function Profile({
                     <IconMail className="w-4 h-4 shrink-0" />
                     <span>
                       {claimed
-                        ? 'Changer de compte (Google / E-mail)'
-                        : 'Connexion Google / E-mail'}
+                        ? t.profile.authBtnSwitch
+                        : t.profile.authBtnLink}
                     </span>
                   </button>
 
@@ -601,12 +653,22 @@ export function Profile({
                       onClick={() => void handleLogout()}
                       className="btn-secondary min-h-[44px] py-2.5 px-4 rounded-xl text-sm"
                     >
-                      {loading ? 'Déconnexion…' : 'Se déconnecter'}
+                      {loading ? t.profile.loggingOutBtn : t.profile.logoutBtn}
                     </button>
                   )}
 
-                  {/* [MODIF] Droit à l'effacement RGPD */}
-                  <div className="mt-2 pt-3 border-t border-white/8">
+                  {/* [MODIF] Portabilité & effacement RGPD */}
+                  <div className="mt-2 pt-3 border-t border-white/8 flex flex-col gap-2">
+                    {onExportData && (
+                      <button
+                        type="button"
+                        disabled={!connected || exporting || loading}
+                        onClick={() => void handleExportData()}
+                        className="btn-secondary w-full min-h-[42px] py-2 px-4 rounded-xl text-xs font-semibold disabled:opacity-40"
+                      >
+                        {exporting ? t.profile.exportingBtn : t.profile.exportDataBtn}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={!connected || loading}
@@ -617,7 +679,7 @@ export function Profile({
                       }}
                       className="w-full min-h-[42px] py-2 px-4 rounded-xl text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 transition disabled:opacity-40"
                     >
-                      Supprimer mon compte et mes données
+                      {t.profile.deleteAccountBtn}
                     </button>
                   </div>
                 </div>

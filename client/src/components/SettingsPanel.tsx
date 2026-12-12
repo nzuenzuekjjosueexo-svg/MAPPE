@@ -1,12 +1,10 @@
 import { useState } from 'react';
+import { useI18n } from '../i18n';
 import { usePrefs } from '../prefs/PrefsContext';
 import {
   INTENSITIES,
-  INTENSITY_LABELS,
+  LOCALES,
   PACES,
-  PACE_LABELS,
-  type Intensity,
-  type Pace,
 } from '../prefs/prefs';
 import { haptics } from '../utils/haptics';
 import { ambientMusic } from '../audio/ambient';
@@ -19,18 +17,6 @@ export interface SettingsPanelProps {
   open: boolean;
   onClose: () => void;
 }
-
-const PACE_HINT: Record<Pace, string> = {
-  fast: 'Résolution nerveuse, environ 1,5 s par pli.',
-  normal: 'Rythme d’une vraie table, environ 3 s par pli.',
-  cinema: 'Chaque retournement respire, environ 5 s par pli.',
-};
-
-const INTENSITY_HINT: Record<Intensity, string> = {
-  sober: 'Aucune particule ni secousse : lecture calme et épurée.',
-  normal: 'Particules et retours visuels équilibrés.',
-  festive: 'Confettis, secousses et éclats renforcés.',
-};
 
 function Row({
   label,
@@ -89,6 +75,7 @@ function Toggle({
 
 export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const { prefs, setPrefs, resetPrefs, reducedMotion } = usePrefs();
+  const { t } = useI18n();
   const canVibrate = haptics.supported;
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
 
@@ -97,160 +84,174 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       <SidePanel
         open={open}
         onClose={onClose}
-        title="Réglages"
-        subtitle="Appliqués immédiatement"
+        title={t.settings.title}
+        subtitle={t.settings.subtitle}
       >
-      <Row
-        label="Rythme du pli"
-        hint={
-          reducedMotion
-            ? 'Votre système demande de réduire les animations : la chorégraphie est raccourcie au maximum.'
-            : PACE_HINT[prefs.pace]
-        }
-      >
-        <div className="grid grid-cols-3 gap-1 seg-track">
-          {PACES.map((p) => (
-            <button
-              key={p}
-              type="button"
-              data-active={prefs.pace === p}
-              onClick={() => setPrefs({ pace: p })}
-              aria-pressed={prefs.pace === p}
-              className="seg-btn min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs"
-            >
-              {PACE_LABELS[p]}
-            </button>
-          ))}
-        </div>
-      </Row>
+        <Row label={t.settings.languageLabel} hint={t.settings.languageHint}>
+          <div className="grid grid-cols-2 gap-1 seg-track">
+            {LOCALES.map((loc) => (
+              <button
+                key={loc}
+                type="button"
+                data-active={prefs.locale === loc}
+                onClick={() => setPrefs({ locale: loc })}
+                aria-pressed={prefs.locale === loc}
+                className="seg-btn min-h-[38px] px-3 py-1.5 text-xs"
+              >
+                {t.settings.languageNames[loc]}
+              </button>
+            ))}
+          </div>
+        </Row>
 
-      <Row label="Intensité des effets" hint={INTENSITY_HINT[prefs.intensity]}>
-        <div className="grid grid-cols-3 gap-1 seg-track">
-          {INTENSITIES.map((lvl) => (
-            <button
-              key={lvl}
-              type="button"
-              data-active={prefs.intensity === lvl}
-              onClick={() => setPrefs({ intensity: lvl })}
-              aria-pressed={prefs.intensity === lvl}
-              className="seg-btn min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs"
-            >
-              {INTENSITY_LABELS[lvl]}
-            </button>
-          ))}
-        </div>
-      </Row>
+        <Row
+          label={t.settings.paceLabel}
+          hint={
+            reducedMotion
+              ? t.settings.reducedMotionHint
+              : t.settings.paceHints[prefs.pace]
+          }
+        >
+          <div className="grid grid-cols-3 gap-1 seg-track">
+            {PACES.map((p) => (
+              <button
+                key={p}
+                type="button"
+                data-active={prefs.pace === p}
+                onClick={() => setPrefs({ pace: p })}
+                aria-pressed={prefs.pace === p}
+                className="seg-btn min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs"
+              >
+                {t.settings.paceLabels[p]}
+              </button>
+            ))}
+          </div>
+        </Row>
 
-      <Row label="Sons" hint="Cartes posées, retournements, plis remportés.">
-        <Toggle
-          label="Effets sonores"
-          checked={prefs.sound}
-          onChange={(v) => {
-            setPrefs({ sound: v });
-            if (v) {
-              sfx.unlock();
-              sfx.play('card-place');
-            }
-          }}
-        />
-      </Row>
+        <Row label={t.settings.intensityLabel} hint={t.settings.intensityHints[prefs.intensity]}>
+          <div className="grid grid-cols-3 gap-1 seg-track">
+            {INTENSITIES.map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                data-active={prefs.intensity === lvl}
+                onClick={() => setPrefs({ intensity: lvl })}
+                aria-pressed={prefs.intensity === lvl}
+                className="seg-btn min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs"
+              >
+                {t.settings.intensityLabels[lvl]}
+              </button>
+            ))}
+          </div>
+        </Row>
 
-      {prefs.sound && (
-        <Row label="Volume des effets">
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            value={Math.round(prefs.volume * 100)}
-            onChange={(e) => setPrefs({ volume: Number(e.target.value) / 100 })}
-            onPointerUp={() => sfx.play('card-flip')}
-            aria-label="Volume des effets sonores"
-            className="w-40 accent-[#00D4FF]"
+        <Row label={t.settings.soundLabel} hint={t.settings.soundHint}>
+          <Toggle
+            label={t.settings.soundLabel}
+            checked={prefs.sound}
+            onChange={(v) => {
+              setPrefs({ sound: v });
+              if (v) {
+                sfx.unlock();
+                sfx.play('card-place');
+              }
+            }}
           />
         </Row>
-      )}
 
-      <Row label="Musique d’ambiance" hint="Nappe sonore douce générée localement pendant vos parties.">
-        <Toggle
-          label="Musique d’ambiance"
-          checked={prefs.music}
-          onChange={(v) => {
-            setPrefs({ music: v });
-            if (v) ambientMusic.unlock();
-          }}
-        />
-      </Row>
+        {prefs.sound && (
+          <Row label={t.settings.soundVolumeLabel}>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={Math.round(prefs.volume * 100)}
+              onChange={(e) => setPrefs({ volume: Number(e.target.value) / 100 })}
+              onPointerUp={() => sfx.play('card-flip')}
+              aria-label={t.settings.soundVolumeLabel}
+              className="w-40 accent-[#00D4FF]"
+            />
+          </Row>
+        )}
 
-      {prefs.music && (
-        <Row label="Volume de la musique">
-          <input
-            type="range"
-            min={5}
-            max={100}
-            step={5}
-            value={Math.round(prefs.musicVolume * 100)}
-            onChange={(e) => setPrefs({ musicVolume: Number(e.target.value) / 100 })}
-            aria-label="Volume de la musique d’ambiance"
-            className="w-40 accent-[#00D4FF]"
+        <Row label={t.settings.musicLabel} hint={t.settings.musicHint}>
+          <Toggle
+            label={t.settings.musicLabel}
+            checked={prefs.music}
+            onChange={(v) => {
+              setPrefs({ music: v });
+              if (v) ambientMusic.unlock();
+            }}
           />
         </Row>
-      )}
 
-      <Row
-        label="Jeu 4 couleurs (daltonisme)"
-        hint="Affiche le Carreau en bleu et le Trèfle en vert pour distinguer immédiatement chaque couleur."
-      >
-        <Toggle
-          label="Mode 4 couleurs pour daltoniens"
-          checked={prefs.fourColorSuits}
-          onChange={(v) => setPrefs({ fourColorSuits: v })}
-        />
-      </Row>
+        {prefs.music && (
+          <Row label={t.settings.musicVolumeLabel}>
+            <input
+              type="range"
+              min={5}
+              max={100}
+              step={5}
+              value={Math.round(prefs.musicVolume * 100)}
+              onChange={(e) => setPrefs({ musicVolume: Number(e.target.value) / 100 })}
+              aria-label={t.settings.musicVolumeLabel}
+              className="w-40 accent-[#00D4FF]"
+            />
+          </Row>
+        )}
 
-      <Row
-        label="Vibration"
-        hint={
-          canVibrate
-            ? 'Votre tour, chrono urgent, pli remporté.'
-            : 'Non supporté par votre navigateur (iOS notamment).'
-        }
-      >
-        <Toggle
-          label="Retour haptique"
-          checked={prefs.haptics && canVibrate}
-          disabled={!canVibrate}
-          onChange={(v) => {
-            setPrefs({ haptics: v });
-            if (v) haptics.buzz('select');
-          }}
-        />
-      </Row>
+        <Row label={t.settings.colorblindLabel} hint={t.settings.colorblindHint}>
+          <Toggle
+            label={t.settings.colorblindLabel}
+            checked={prefs.fourColorSuits}
+            onChange={(v) => setPrefs({ fourColorSuits: v })}
+          />
+        </Row>
 
-      <div className="mt-5 flex flex-col gap-2.5">
-        <PWAInstallButton />
-        <button
-          type="button"
-          onClick={() => setLegalTab('mentions')}
-          className="btn-secondary w-full min-h-[44px] py-2.5 rounded-xl text-xs"
+        <Row
+          label={t.settings.hapticsLabel}
+          hint={
+            canVibrate
+              ? t.settings.hapticsHint
+              : t.settings.hapticsUnsupported
+          }
         >
-          Informations légales &amp; confidentialité
-        </button>
-        <button
-          type="button"
-          onClick={resetPrefs}
-          className="btn-secondary w-full min-h-[44px] py-2.5 rounded-xl text-xs"
-        >
-          Rétablir les réglages par défaut
-        </button>
-      </div>
-    </SidePanel>
-    <LegalModal
-      open={legalTab !== null}
-      initialTab={legalTab ?? 'mentions'}
-      onChangeTab={(tab) => setLegalTab(tab)}
-      onClose={() => setLegalTab(null)}
-    />
+          <Toggle
+            label={t.settings.hapticsLabel}
+            checked={prefs.haptics && canVibrate}
+            disabled={!canVibrate}
+            onChange={(v) => {
+              setPrefs({ haptics: v });
+              if (v) haptics.buzz('select');
+            }}
+          />
+        </Row>
+
+        <div className="mt-5 flex flex-col gap-2.5">
+          <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => setLegalTab('mentions')}
+            className="btn-secondary w-full min-h-[44px] py-2.5 rounded-xl text-xs"
+          >
+            {t.settings.legalBtn}
+          </button>
+          <button
+            type="button"
+            onClick={resetPrefs}
+            className="btn-secondary w-full min-h-[44px] py-2.5 rounded-xl text-xs"
+          >
+            {t.settings.resetBtn}
+          </button>
+        </div>
+      </SidePanel>
+      <LegalModal
+        open={legalTab !== null}
+        initialTab={legalTab ?? 'mentions'}
+        onChangeTab={(tab) => setLegalTab(tab)}
+        onClose={() => setLegalTab(null)}
+      />
     </>
   );
 }

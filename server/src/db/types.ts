@@ -24,6 +24,7 @@ import type {
 } from '../types/game.js';
 import type { CosmeticDefinition, CosmeticKind, XpProgress } from '../game/xp.js';
 import type { RankInfo } from '../game/trophies.js';
+import type { ServerErrorCode } from '../utils/errors.js';
 import type {
   PackKind,
   PackOpenOutcome,
@@ -34,6 +35,8 @@ import type {
 /** Compte persisté (invité ou enregistré). Miroir de la table `users`. */
 export interface StoredUser {
   userId: string;
+  /** Identifiant public unique et immuable (ex. `#K7M4P9`) pour éviter toute collision d'homonymes. */
+  playerTag: string;
   displayName: string;
   deviceToken: string;
   /** Renseigné dès que le joueur enregistre un identifiant + mot de passe. */
@@ -70,6 +73,40 @@ export interface StoredUser {
   achievements?: AchievementId[];
   /** Cosmétiques achetés en boutique (`"<kind>:<id>"`). */
   purchasedCosmetics?: string[];
+  /** Timestamp (ms) de fin de suspension éventuelle (`null` si non banni). */
+  bannedUntil?: number | null;
+  /** Motif de suspension éventuel. */
+  banReason?: string | null;
+}
+
+/** Export RGPD des données personnelles d'un joueur (sans secrets ni jetons). */
+export interface UserDataExport {
+  exportedAt: string;
+  profile: {
+    userId: string;
+    playerTag: string;
+    displayName: string;
+    username: string | null;
+    email: string | null;
+    createdAt: number;
+    lastSeen: number;
+    cardBack: CardBackId;
+    preferredTableTheme: TableTheme | null;
+    skin: SkinId;
+    nameStyle: NameStyleId;
+    playerTitle: PlayerTitleId;
+    avatarFrame: AvatarFrameId;
+    battleBanner: BattleBannerId;
+    battleStat: BattleStatId;
+    trickFx: TrickFxId;
+    achievements: AchievementId[];
+    purchasedCosmetics: string[];
+    bannedUntil: number | null;
+    banReason: string | null;
+  };
+  stats: StoredStats;
+  recentMatches: MatchHistoryEntry[];
+  friendships: FriendsOverview;
 }
 
 /** Statistiques cumulées d'un joueur. Miroir de la table `stats`. */
@@ -138,6 +175,7 @@ export interface XpAward {
 /** Entrée du classement général (trié par trophées). */
 export interface LeaderboardEntry {
   userId: string;
+  playerTag: string;
   displayName: string;
   elo: number;
   wins: number;
@@ -261,6 +299,7 @@ export type FriendRelationStatus = 'none' | 'pending_out' | 'pending_in' | 'acce
 
 export interface FriendEntry {
   userId: string;
+  playerTag: string;
   displayName: string;
   avatarUrl: string | null;
   nameStyle: NameStyleId;
@@ -271,6 +310,19 @@ export interface FriendEntry {
   createdAt: number;
 }
 
+export interface PlayerSearchEntry {
+  userId: string;
+  playerTag: string;
+  displayName: string;
+  avatarUrl: string | null;
+  nameStyle: NameStyleId;
+  avatarFrame: AvatarFrameId;
+  playerTitle: PlayerTitleId;
+  trophies: number;
+  rank: RankInfo;
+  friendStatus: FriendRelationStatus;
+}
+
 export interface FriendsOverview {
   friends: FriendEntry[];
   incoming: FriendEntry[];
@@ -279,6 +331,7 @@ export interface FriendsOverview {
 
 export interface PublicProfileView {
   userId: string;
+  playerTag: string;
   displayName: string;
   avatarUrl: string | null;
   nameStyle: NameStyleId;
@@ -407,7 +460,7 @@ export interface PersistenceStore {
     displayName?: string;
   }): Promise<StoredUser>;
 
-  upsertUser(user: StoredUser): Promise<StoredUser>;
+  upsertUser(user: Omit<StoredUser, 'playerTag'> & { playerTag?: string }): Promise<StoredUser>;
   setDisplayName(userId: string, displayName: string): Promise<void>;
   touchUser(userId: string, lastSeen?: number): Promise<void>;
   setCredentials(userId: string, username: string, passwordHash: string): Promise<void>;
@@ -419,6 +472,12 @@ export interface PersistenceStore {
 
   // [MODIF] Suppression complète du compte et de ses données (droit RGPD).
   deleteUser(userId: string): Promise<boolean>;
+  // [MODIF] Portabilité RGPD : export JSON sûr (sans mot de passe ni jeton appareil).
+  exportUserData(userId: string): Promise<UserDataExport | null>;
+  // [MODIF] Modération : appliquer ou lever une suspension temporaire.
+  banUser(userId: string, bannedUntil: number | null, reason: string | null): Promise<void>;
+  // [MODIF] Sonde de santé base de données pour /health.
+  ping(): Promise<boolean>;
 
   getStats(userId: string): Promise<StoredStats>;
   recordGameResult(input: GameResultInput): Promise<GameRewards>;
@@ -457,18 +516,26 @@ export interface PersistenceStore {
   getLeaderboard(limit: number): Promise<LeaderboardEntry[]>;
   getMatchHistory(userId: string, limit?: number): Promise<MatchHistoryEntry[]>;
   getPublicProfile(targetUserId: string, viewerUserId?: string): Promise<PublicProfileView | null>;
+  getUserByPlayerTag(playerTag: string): Promise<StoredUser | null>;
+  searchPlayers(
+    query: string,
+    viewerUserId: string,
+    limit?: number,
+  ): Promise<PlayerSearchEntry[]>;
 
   listFriends(userId: string): Promise<FriendsOverview>;
   sendFriendRequest(
     requesterId: string,
     targetIdentifier: string,
-  ): Promise<{ ok: boolean; error?: string; targetUserId?: string }>;
+  ): Promise<{ ok: boolean; code?: ServerErrorCode; error?: string; targetUserId?: string }>;
   respondFriendRequest(
     userId: string,
     otherUserId: string,
     action: 'accept' | 'decline' | 'remove',
   ): Promise<{ ok: boolean; error?: string }>;
-  createReport(input: CreateReportInput): Promise<{ ok: boolean; error?: string }>;
+  createReport(
+    input: CreateReportInput,
+  ): Promise<{ ok: boolean; error?: string; autoSuspended?: boolean }>;
 
   createTournament(input: CreateTournamentInput): Promise<StoredTournament>;
   getTournament(tournamentId: string): Promise<StoredTournament | null>;

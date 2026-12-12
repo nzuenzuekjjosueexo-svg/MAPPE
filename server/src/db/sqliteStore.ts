@@ -20,6 +20,7 @@ import type {
   MysteryPackAward,
   OpenMysteryPackResult,
   PersistenceStore,
+  PlayerSearchEntry,
   ProfileRestoreInput,
   PublicProfileView,
   PurchaseCosmeticResult,
@@ -33,6 +34,7 @@ import type {
   TournamentFormat,
   TournamentStatus,
   TrophyAward,
+  UserDataExport,
   XpAward,
 } from './types.js';
 import { computeEloUpdates, ELO_DEFAULT } from '../game/elo.js';
@@ -74,6 +76,12 @@ import {
   progressForXp,
 } from '../game/xp.js';
 import { validateAvatarUrl } from '../utils/avatar.js';
+import type { ServerErrorCode } from '../utils/errors.js';
+import {
+  generatePlayerTag,
+  normalizePlayerTag,
+  parsePlayerLookupInput,
+} from '../utils/playerTag.js';
 import { sanitizeDisplayText } from '../utils/sanitize.js';
 import {
   computeTrophyChanges,
@@ -121,7 +129,7 @@ export interface SqliteStoreOptions {
 
 // [MODIF] Colonnes explicites pour éviter tout SELECT * inutile.
 const USER_COLS =
-  'user_id, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin, avatar_url, name_style, player_title, avatar_frame, battle_banner, battle_stat, trick_fx, achievements_json, purchased_cosmetics_json';
+  'user_id, player_tag, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin, avatar_url, name_style, player_title, avatar_frame, battle_banner, battle_stat, trick_fx, achievements_json, purchased_cosmetics_json, banned_until, ban_reason';
 const STATS_COLS =
   'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies, win_streak, best_win_streak, kora_wins, daily_quests_json, coins, shards, economy_json';
 const TOURNAMENT_COLS =
@@ -154,6 +162,7 @@ function defaultStats(userId: string): StoredStats {
 
 interface UserRow {
   user_id: string;
+  player_tag?: string | null;
   display_name: string;
   device_token: string;
   username: string | null;
@@ -174,6 +183,8 @@ interface UserRow {
   trick_fx: string | null;
   achievements_json: string | null;
   purchased_cosmetics_json: string | null;
+  banned_until?: number | null;
+  ban_reason?: string | null;
 }
 
 interface StatsRow {
@@ -266,6 +277,7 @@ function mapUser(row: UserRow): StoredUser {
   const parsedPurchased = parsePurchasedCosmetics(row.purchased_cosmetics_json);
   return {
     userId: row.user_id,
+    playerTag: normalizePlayerTag(row.player_tag) ?? '#000000',
     displayName: row.display_name,
     deviceToken: row.device_token,
     username: row.username,
@@ -286,6 +298,8 @@ function mapUser(row: UserRow): StoredUser {
     trickFx: isTrickFxId(row.trick_fx) ? row.trick_fx : DEFAULT_TRICK_FX,
     achievements: parseAchievements(row.achievements_json),
     purchasedCosmetics: ensureEquippedSkinInPurchased(skin, parsedPurchased),
+    bannedUntil: row.banned_until != null ? Number(row.banned_until) : null,
+    banReason: row.ban_reason ?? null,
   };
 }
 
@@ -411,6 +425,7 @@ export class SqliteStore implements PersistenceStore {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS users (
         user_id TEXT PRIMARY KEY,
+        player_tag TEXT,
         display_name TEXT NOT NULL DEFAULT '',
         device_token TEXT NOT NULL UNIQUE,
         username TEXT UNIQUE COLLATE NOCASE,
@@ -430,7 +445,9 @@ export class SqliteStore implements PersistenceStore {
         battle_stat TEXT NOT NULL DEFAULT 'trophies',
         trick_fx TEXT NOT NULL DEFAULT 'classique',
         achievements_json TEXT NOT NULL DEFAULT '[]',
-        purchased_cosmetics_json TEXT NOT NULL DEFAULT '[]'
+        purchased_cosmetics_json TEXT NOT NULL DEFAULT '[]',
+        banned_until INTEGER,
+        ban_reason TEXT
       );
 
       CREATE INDEX IF NOT EXISTS idx_users_device_token ON users(device_token);
@@ -577,6 +594,15 @@ export class SqliteStore implements PersistenceStore {
     if (!cols.some((c) => c.name === 'purchased_cosmetics_json')) {
       this.db.exec("ALTER TABLE users ADD COLUMN purchased_cosmetics_json TEXT NOT NULL DEFAULT '[]';");
     }
+    if (!cols.some((c) => c.name === 'banned_until')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN banned_until INTEGER;');
+    }
+    if (!cols.some((c) => c.name === 'ban_reason')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN ban_reason TEXT;');
+    }
+    if (!cols.some((c) => c.name === 'player_tag')) {
+      this.db.exec('ALTER TABLE users ADD COLUMN player_tag TEXT;');
+    }
 
     const statCols = this.db.prepare('PRAGMA table_info(stats)').all() as Array<{ name: string }>;
     if (!statCols.some((c) => c.name === 'win_streak')) {
@@ -602,6 +628,9 @@ export class SqliteStore implements PersistenceStore {
     }
 
     this.db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_player_tag
+        ON users(player_tag)
+        WHERE player_tag IS NOT NULL;
       CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid
         ON users(firebase_uid)
         WHERE firebase_uid IS NOT NULL;
@@ -609,6 +638,30 @@ export class SqliteStore implements PersistenceStore {
         ON users(LOWER(email))
         WHERE email IS NOT NULL;
     `);
+
+    this.backfillMissingPlayerTagsSync();
+  }
+
+  private allocateUniquePlayerTagSync(): string {
+    const checkStmt = this.db.prepare('SELECT 1 FROM users WHERE player_tag = ? LIMIT 1');
+    for (let i = 0; i < 30; i += 1) {
+      const candidate = generatePlayerTag();
+      if (!checkStmt.get(candidate)) return candidate;
+    }
+    throw new Error('PLAYER_TAG_ALLOCATION_FAILED');
+  }
+
+  private backfillMissingPlayerTagsSync(): void {
+    const rows = this.db
+      .prepare("SELECT user_id FROM users WHERE player_tag IS NULL OR player_tag = ''")
+      .all() as Array<{ user_id: string }>;
+    if (rows.length === 0) return;
+    const upd = this.db.prepare('UPDATE users SET player_tag = ? WHERE user_id = ?');
+    this.runInTransaction(() => {
+      for (const row of rows) {
+        upd.run(this.allocateUniquePlayerTagSync(), row.user_id);
+      }
+    });
   }
 
   private runInTransaction<T>(fn: () => T): T {
@@ -715,8 +768,21 @@ export class SqliteStore implements PersistenceStore {
     return row ? mapUser(row) : null;
   }
 
+  private getUserByPlayerTagSync(playerTag: string): StoredUser | null {
+    const clean = normalizePlayerTag(playerTag);
+    if (!clean) return null;
+    const row = this.db
+      .prepare(`SELECT ${USER_COLS} FROM users WHERE player_tag = ? LIMIT 1`)
+      .get(clean) as UserRow | undefined;
+    return row ? mapUser(row) : null;
+  }
+
   async getUserByUsername(username: string): Promise<StoredUser | null> {
     return this.getUserByUsernameSync(username);
+  }
+
+  async getUserByPlayerTag(playerTag: string): Promise<StoredUser | null> {
+    return this.getUserByPlayerTagSync(playerTag);
   }
 
   async getUserByFirebaseUid(firebaseUid: string): Promise<StoredUser | null> {
@@ -735,17 +801,19 @@ export class SqliteStore implements PersistenceStore {
     const now = Date.now();
     const displayName = input.displayName ?? '';
     return this.runInTransaction(() => {
+      const playerTag = this.allocateUniquePlayerTagSync();
       this.db
         .prepare(
           `INSERT INTO users (
-            user_id, display_name, device_token, username, password_hash,
+            user_id, player_tag, display_name, device_token, username, password_hash,
             firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin,
             avatar_url, name_style, player_title, avatar_frame,
             battle_banner, battle_stat, trick_fx, achievements_json, purchased_cosmetics_json
-          ) VALUES (?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?, ?, ?, '[]', '[]')`,
+          ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?, ?, ?, '[]', '[]')`,
         )
         .run(
           input.userId,
+          playerTag,
           displayName,
           input.deviceToken,
           now,
@@ -771,6 +839,7 @@ export class SqliteStore implements PersistenceStore {
 
       return {
         userId: input.userId,
+        playerTag,
         displayName,
         deviceToken: input.deviceToken,
         username: null,
@@ -795,10 +864,17 @@ export class SqliteStore implements PersistenceStore {
     });
   }
 
-  async upsertUser(user: StoredUser): Promise<StoredUser> {
+  async upsertUser(user: Omit<StoredUser, 'playerTag'> & { playerTag?: string }): Promise<StoredUser> {
     return this.runInTransaction(() => {
       const existing = this.getUserByIdSync(user.userId);
       const createdAt = existing ? existing.createdAt : user.createdAt;
+      const requestedTag = normalizePlayerTag(user.playerTag);
+      const playerTag =
+        existing?.playerTag && existing.playerTag !== '#000000'
+          ? existing.playerTag
+          : requestedTag && !this.getUserByPlayerTagSync(requestedTag)
+            ? requestedTag
+            : this.allocateUniquePlayerTagSync();
       const firebaseUid =
         user.firebaseUid !== undefined ? user.firebaseUid : (existing?.firebaseUid ?? null);
       const normalizedEmail =
@@ -863,11 +939,11 @@ export class SqliteStore implements PersistenceStore {
       this.db
         .prepare(
           `INSERT INTO users (
-            user_id, display_name, device_token, username, password_hash,
+            user_id, player_tag, display_name, device_token, username, password_hash,
             firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin,
             avatar_url, name_style, player_title, avatar_frame,
             battle_banner, battle_stat, trick_fx, achievements_json, purchased_cosmetics_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(user_id) DO UPDATE SET
             display_name = excluded.display_name,
             device_token = excluded.device_token,
@@ -879,6 +955,7 @@ export class SqliteStore implements PersistenceStore {
         )
         .run(
           user.userId,
+          playerTag,
           user.displayName,
           user.deviceToken,
           user.username,
@@ -972,6 +1049,58 @@ export class SqliteStore implements PersistenceStore {
       const info = this.db.prepare('DELETE FROM users WHERE user_id = ?').run(userId);
       return Number(info.changes) > 0;
     });
+  }
+
+  async banUser(userId: string, bannedUntil: number | null, reason: string | null): Promise<void> {
+    this.db
+      .prepare('UPDATE users SET banned_until = ?, ban_reason = ? WHERE user_id = ?')
+      .run(bannedUntil, reason, userId);
+  }
+
+  async exportUserData(userId: string): Promise<UserDataExport | null> {
+    const user = this.getUserByIdSync(userId);
+    if (!user) return null;
+    const stats = this.getStatsSync(userId);
+    const recentMatches = await this.getMatchHistory(userId, 50);
+    const friendships = await this.listFriends(userId);
+    return {
+      exportedAt: new Date().toISOString(),
+      profile: {
+        userId: user.userId,
+        playerTag: user.playerTag,
+        displayName: user.displayName,
+        username: user.username,
+        email: user.email ?? null,
+        createdAt: user.createdAt,
+        lastSeen: user.lastSeen,
+        cardBack: user.cardBack,
+        preferredTableTheme: user.preferredTableTheme,
+        skin: user.skin,
+        nameStyle: user.nameStyle ?? DEFAULT_NAME_STYLE,
+        playerTitle: user.playerTitle ?? DEFAULT_PLAYER_TITLE,
+        avatarFrame: user.avatarFrame ?? DEFAULT_AVATAR_FRAME,
+        battleBanner: user.battleBanner ?? DEFAULT_BATTLE_BANNER,
+        battleStat: user.battleStat ?? DEFAULT_BATTLE_STAT,
+        trickFx: user.trickFx ?? DEFAULT_TRICK_FX,
+        achievements: user.achievements ?? [],
+        purchasedCosmetics: user.purchasedCosmetics ?? [],
+        bannedUntil: user.bannedUntil ?? null,
+        banReason: user.banReason ?? null,
+      },
+      stats,
+      recentMatches,
+      friendships,
+    };
+  }
+
+  async ping(): Promise<boolean> {
+    if (this.closed) return false;
+    try {
+      this.db.prepare('SELECT 1 AS ok').get();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async getStats(userId: string): Promise<StoredStats> {
@@ -2002,6 +2131,7 @@ export class SqliteStore implements PersistenceStore {
       .prepare(
         `SELECT
           u.user_id,
+          u.player_tag,
           u.display_name,
           u.avatar_url,
           u.name_style,
@@ -2018,6 +2148,7 @@ export class SqliteStore implements PersistenceStore {
       )
       .all(n) as Array<{
       user_id: string;
+      player_tag: string | null;
       display_name: string;
       avatar_url: string | null;
       name_style: string | null;
@@ -2033,6 +2164,7 @@ export class SqliteStore implements PersistenceStore {
       const trophies = Number(r.trophies ?? TROPHY_DEFAULT);
       return {
         userId: r.user_id,
+        playerTag: normalizePlayerTag(r.player_tag) ?? '#000000',
         displayName: r.display_name || 'Invité',
         elo: Number(r.elo ?? ELO_DEFAULT),
         wins: Number(r.wins),
@@ -2110,6 +2242,7 @@ export class SqliteStore implements PersistenceStore {
 
     return {
       userId: user.userId,
+      playerTag: user.playerTag,
       displayName: user.displayName || 'Invité',
       avatarUrl: user.avatarUrl ?? null,
       nameStyle: user.nameStyle ?? DEFAULT_NAME_STYLE,
@@ -2125,11 +2258,100 @@ export class SqliteStore implements PersistenceStore {
     };
   }
 
+  async searchPlayers(
+    query: string,
+    viewerUserId: string,
+    limit = 12,
+  ): Promise<PlayerSearchEntry[]> {
+    const clean = query.trim();
+    if (!clean) return [];
+    const safeLimit = Math.max(1, Math.min(20, Math.floor(limit) || 12));
+    const { tag, namePart, hasHash } = parsePlayerLookupInput(clean);
+
+    type SearchRow = {
+      user_id: string;
+      player_tag: string | null;
+      display_name: string;
+      avatar_url: string | null;
+      name_style: string | null;
+      avatar_frame: string | null;
+      player_title: string | null;
+      trophies: number;
+    };
+
+    let rows: SearchRow[] = [];
+    if (hasHash && tag) {
+      rows = this.db
+        .prepare(
+          `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                  COALESCE(s.trophies, 0) AS trophies
+           FROM users u
+           LEFT JOIN stats s ON s.user_id = u.user_id
+           WHERE u.player_tag = ? AND u.user_id != ?
+           LIMIT 1`,
+        )
+        .all(tag, viewerUserId) as SearchRow[];
+    } else if (namePart.length >= 2) {
+      const escaped = namePart.replace(/[\\%_]/g, '\\$&');
+      rows = this.db
+        .prepare(
+          `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                  COALESCE(s.trophies, 0) AS trophies
+           FROM users u
+           LEFT JOIN stats s ON s.user_id = u.user_id
+           WHERE u.user_id != ?
+             AND (
+               (? IS NOT NULL AND u.player_tag = ?)
+               OR LOWER(u.display_name) LIKE LOWER(?) ESCAPE '\\'
+               OR LOWER(u.username) = LOWER(?)
+             )
+           ORDER BY
+             CASE
+               WHEN (? IS NOT NULL AND u.player_tag = ?) THEN 0
+               WHEN LOWER(u.display_name) = LOWER(?) THEN 1
+               ELSE 2
+             END,
+             COALESCE(s.trophies, 0) DESC,
+             u.last_seen DESC
+           LIMIT ?`,
+        )
+        .all(
+          viewerUserId,
+          tag,
+          tag,
+          `%${escaped}%`,
+          namePart,
+          tag,
+          tag,
+          namePart,
+          safeLimit,
+        ) as SearchRow[];
+    } else {
+      return [];
+    }
+
+    return rows.map((r) => {
+      const trophies = Number(r.trophies ?? 0);
+      return {
+        userId: r.user_id,
+        playerTag: normalizePlayerTag(r.player_tag) ?? '#000000',
+        displayName: r.display_name || 'Invité',
+        avatarUrl: r.avatar_url ?? null,
+        nameStyle: isNameStyleId(r.name_style) ? r.name_style : DEFAULT_NAME_STYLE,
+        avatarFrame: isAvatarFrameId(r.avatar_frame) ? r.avatar_frame : DEFAULT_AVATAR_FRAME,
+        playerTitle: isPlayerTitleId(r.player_title) ? r.player_title : DEFAULT_PLAYER_TITLE,
+        trophies,
+        rank: rankForTrophies(trophies),
+        friendStatus: this.getFriendRelationStatusSync(viewerUserId, r.user_id),
+      };
+    });
+  }
+
   async listFriends(userId: string): Promise<FriendsOverview> {
     const rows = this.db
       .prepare(
         `SELECT f.user_low, f.user_high, f.status, f.requested_by, f.created_at,
-                u.user_id, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
                 COALESCE(s.trophies, 0) AS trophies
          FROM friendships f
          JOIN users u ON u.user_id = CASE WHEN f.user_low = ? THEN f.user_high ELSE f.user_low END
@@ -2143,6 +2365,7 @@ export class SqliteStore implements PersistenceStore {
       requested_by: string;
       created_at: number;
       user_id: string;
+      player_tag: string | null;
       display_name: string;
       avatar_url: string | null;
       name_style: string | null;
@@ -2159,6 +2382,7 @@ export class SqliteStore implements PersistenceStore {
       const trophies = Number(r.trophies ?? 0);
       const entry: FriendEntry = {
         userId: r.user_id,
+        playerTag: normalizePlayerTag(r.player_tag) ?? '#000000',
         displayName: r.display_name || 'Invité',
         avatarUrl: r.avatar_url ?? null,
         nameStyle: isNameStyleId(r.name_style) ? r.name_style : DEFAULT_NAME_STYLE,
@@ -2183,21 +2407,42 @@ export class SqliteStore implements PersistenceStore {
   async sendFriendRequest(
     requesterId: string,
     targetIdentifier: string,
-  ): Promise<{ ok: boolean; error?: string; targetUserId?: string }> {
+  ): Promise<{ ok: boolean; code?: ServerErrorCode; error?: string; targetUserId?: string }> {
     const clean = targetIdentifier.trim();
-    if (!clean) return { ok: false, error: 'Pseudo ou identifiant requis.' };
+    if (!clean) return { ok: false, code: 'INVALID_ACTION', error: 'Pseudo ou identifiant requis.' };
 
-    let target = this.getUserByIdSync(clean) ?? this.getUserByUsernameSync(clean);
-    if (!target) {
-      const byDisplay = this.db
-        .prepare(`SELECT ${USER_COLS} FROM users WHERE LOWER(display_name) = LOWER(?) ORDER BY last_seen DESC LIMIT 1`)
-        .get(clean) as UserRow | undefined;
-      if (byDisplay) target = mapUser(byDisplay);
+    const { tag, hasHash } = parsePlayerLookupInput(clean);
+    let target: StoredUser | null = null;
+    if (hasHash && tag) {
+      target = this.getUserByPlayerTagSync(tag);
+    } else {
+      target = this.getUserByIdSync(clean) ?? this.getUserByUsernameSync(clean);
+      if (!target) {
+        const byDisplay = this.db
+          .prepare(
+            `SELECT ${USER_COLS} FROM users WHERE LOWER(display_name) = LOWER(?) AND user_id != ? LIMIT 2`,
+          )
+          .all(clean, requesterId) as unknown as UserRow[];
+        if (byDisplay.length > 1) {
+          return {
+            ok: false,
+            code: 'AMBIGUOUS_PLAYER',
+            error:
+              'Plusieurs joueurs portent ce pseudo. Précisez son identifiant unique (ex. #K7M4P9).',
+          };
+        }
+        if (byDisplay.length === 1) {
+          target = mapUser(byDisplay[0]);
+        }
+      }
+      if (!target && tag) {
+        target = this.getUserByPlayerTagSync(tag);
+      }
     }
 
-    if (!target) return { ok: false, error: 'Joueur introuvable.' };
+    if (!target) return { ok: false, code: 'PLAYER_NOT_FOUND', error: 'Joueur introuvable.' };
     if (target.userId === requesterId) {
-      return { ok: false, error: 'Vous ne pouvez pas vous ajouter vous-même.' };
+      return { ok: false, code: 'INVALID_ACTION', error: 'Vous ne pouvez pas vous ajouter vous-même.' };
     }
 
     const [low, high] =
@@ -2209,7 +2454,7 @@ export class SqliteStore implements PersistenceStore {
     const now = Date.now();
     if (existing) {
       if (existing.status === 'accepted') {
-        return { ok: false, error: 'Vous êtes déjà amis.' };
+        return { ok: false, code: 'INVALID_ACTION', error: 'Vous êtes déjà amis.' };
       }
       if (existing.requested_by !== requesterId) {
         this.db
@@ -2217,7 +2462,7 @@ export class SqliteStore implements PersistenceStore {
           .run(now, low, high);
         return { ok: true, targetUserId: target.userId };
       }
-      return { ok: false, error: 'Demande déjà envoyée.' };
+      return { ok: false, code: 'INVALID_ACTION', error: 'Demande déjà envoyée.' };
     }
 
     this.db
@@ -2260,14 +2505,17 @@ export class SqliteStore implements PersistenceStore {
     return { ok: true };
   }
 
-  async createReport(input: CreateReportInput): Promise<{ ok: boolean; error?: string }> {
+  async createReport(
+    input: CreateReportInput,
+  ): Promise<{ ok: boolean; error?: string; autoSuspended?: boolean }> {
     if (!input.reporterId || !input.targetId || input.reporterId === input.targetId) {
       return { ok: false, error: 'Signalement invalide.' };
     }
     const reason = sanitizeDisplayText(input.reason).slice(0, 120);
     if (!reason) return { ok: false, error: 'Motif requis.' };
 
-    const cutoff = Date.now() - 12 * 60 * 60 * 1000;
+    const now = Date.now();
+    const cutoff = now - 12 * 60 * 60 * 1000;
     const recent = this.db
       .prepare(
         'SELECT id FROM reports WHERE reporter_id = ? AND target_id = ? AND created_at > ? LIMIT 1',
@@ -2287,9 +2535,31 @@ export class SqliteStore implements PersistenceStore {
         input.targetId,
         reason,
         input.roomCode ?? null,
-        Date.now(),
+        now,
       );
-    return { ok: true };
+
+    // Auto-suspension 24h si >= 5 joueurs distincts signalent la même cible en 24h.
+    const dayCutoff = now - 24 * 60 * 60 * 1000;
+    const countRow = this.db
+      .prepare(
+        'SELECT COUNT(DISTINCT reporter_id) AS cnt FROM reports WHERE target_id = ? AND created_at > ?',
+      )
+      .get(input.targetId, dayCutoff) as { cnt: number } | undefined;
+    let autoSuspended = false;
+    if (Number(countRow?.cnt ?? 0) >= 5) {
+      const banUntil = now + 24 * 60 * 60 * 1000;
+      this.db
+        .prepare('UPDATE users SET banned_until = ?, ban_reason = ? WHERE user_id = ? AND (banned_until IS NULL OR banned_until < ?)')
+        .run(
+          banUntil,
+          'Suspension automatique (24h) suite à des signalements répétés.',
+          input.targetId,
+          banUntil,
+        );
+      autoSuspended = true;
+    }
+
+    return { ok: true, autoSuspended };
   }
 
   async createTournament(input: CreateTournamentInput): Promise<StoredTournament> {

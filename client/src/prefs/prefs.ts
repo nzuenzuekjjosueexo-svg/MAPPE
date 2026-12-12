@@ -6,6 +6,9 @@
  * (moteur audio, file d'animation, vibrations).
  */
 
+/** Langue de l'interface. */
+export type Locale = 'fr' | 'en';
+
 /** Rythme de la chorégraphie des plis, choisi par le joueur. */
 export type Pace = 'fast' | 'normal' | 'cinema';
 
@@ -17,6 +20,8 @@ export type Pace = 'fast' | 'normal' | 'cinema';
 export type Intensity = 'sober' | 'normal' | 'festive';
 
 export interface Prefs {
+  /** Langue de l'interface (`fr` ou `en`). */
+  locale: Locale;
   /** Vitesse de la chorégraphie du pli : Rapide / Normal / Cinéma. */
   pace: Pace;
   /** Effets sonores activés. */
@@ -35,7 +40,15 @@ export interface Prefs {
   fourColorSuits: boolean;
 }
 
+export function detectDefaultLocale(): Locale {
+  if (typeof navigator === 'undefined') return 'fr';
+  const lang = (navigator.language || '').toLowerCase();
+  if (!lang || lang.startsWith('fr')) return 'fr';
+  return 'en';
+}
+
 export const DEFAULT_PREFS: Prefs = {
+  locale: 'fr',
   pace: 'normal',
   sound: true,
   music: false,
@@ -45,6 +58,8 @@ export const DEFAULT_PREFS: Prefs = {
   intensity: 'normal',
   fourColorSuits: false,
 };
+
+export const LOCALES: readonly Locale[] = ['fr', 'en'];
 
 /**
  * Multiplicateur de durée appliqué à toutes les animations et à tous les
@@ -85,6 +100,10 @@ export const INTENSITIES: readonly Intensity[] = ['sober', 'normal', 'festive'];
 
 export const PREFS_STORAGE_KEY = 'lamappe_prefs_v1';
 
+function isLocale(value: unknown): value is Locale {
+  return value === 'fr' || value === 'en';
+}
+
 function isPace(value: unknown): value is Pace {
   return value === 'fast' || value === 'normal' || value === 'cinema';
 }
@@ -95,9 +114,11 @@ function isIntensity(value: unknown): value is Intensity {
 
 /** Valide champ par champ : une valeur corrompue retombe sur le défaut, sans jeter. */
 export function sanitizePrefs(raw: unknown): Prefs {
-  if (!raw || typeof raw !== 'object') return { ...DEFAULT_PREFS };
+  const fallbackLocale = detectDefaultLocale();
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_PREFS, locale: fallbackLocale };
   const o = raw as Record<string, unknown>;
   return {
+    locale: isLocale(o.locale) ? o.locale : fallbackLocale,
     pace: isPace(o.pace) ? o.pace : DEFAULT_PREFS.pace,
     sound: typeof o.sound === 'boolean' ? o.sound : DEFAULT_PREFS.sound,
     music: typeof o.music === 'boolean' ? o.music : DEFAULT_PREFS.music,
@@ -118,12 +139,13 @@ export function sanitizePrefs(raw: unknown): Prefs {
 
 /** Lecture tolérante : JSON invalide ou stockage indisponible (navigation privée) ⇒ défauts. */
 export function loadPrefs(): Prefs {
-  if (typeof window === 'undefined') return { ...DEFAULT_PREFS };
+  const fallbackLocale = detectDefaultLocale();
+  if (typeof window === 'undefined') return { ...DEFAULT_PREFS, locale: fallbackLocale };
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
-    return raw ? sanitizePrefs(JSON.parse(raw)) : { ...DEFAULT_PREFS };
+    return raw ? sanitizePrefs(JSON.parse(raw)) : { ...DEFAULT_PREFS, locale: fallbackLocale };
   } catch {
-    return { ...DEFAULT_PREFS };
+    return { ...DEFAULT_PREFS, locale: fallbackLocale };
   }
 }
 

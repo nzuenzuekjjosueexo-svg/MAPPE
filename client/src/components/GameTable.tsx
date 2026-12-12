@@ -814,38 +814,50 @@ export function GameTable({
             <BankPile size={display.banqueSize} ref={bankRef} />
 
             {/* Sièges */}
-            {seats.map((id, k) => {
-              const pos = positions[k];
-              const player = room.players[id];
-              if (!player || !pos || pos.hidden) return null;
-              const mood =
-                display.winnerId === id
-                  ? 'winner'
-                  : isAwaited(id) && player.isBot
-                    ? 'thinking'
-                    : 'idle';
-              return (
-                <SeatBadge
-                  key={id}
-                  player={player}
-                  style={seatStyle(pos)}
-                  isSelf={id === playerId}
-                  isLeader={display.leaderId === id || room.leaderId === id}
-                  awaited={isAwaited(id)}
-                  hasPlayed={turn?.playedPlayerIds.includes(id) ?? false}
-                  handSize={display.handSizes[id] ?? player.handSize}
-                  timerProgress={timerActive ? clock.progress : 0}
-                  urgent={clock.urgent}
-                  mood={mood}
-                  emote={seatEmotes[id] ?? null}
-                  onClick={
-                    !tutorial && !player.isBot && id !== playerId && onInspectPlayer
-                      ? () => onInspectPlayer(id)
-                      : undefined
-                  }
-                />
-              );
-            })}
+            {(() => {
+              const nameCounts = new Map<string, number>();
+              for (const pid of room.playerOrder) {
+                const pl = room.players[pid];
+                if (!pl || pl.isBot) continue;
+                const key = pl.name.trim().toLowerCase();
+                nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+              }
+              return seats.map((id, k) => {
+                const pos = positions[k];
+                const player = room.players[id];
+                if (!player || !pos || pos.hidden) return null;
+                const hasDuplicateName =
+                  !player.isBot && (nameCounts.get(player.name.trim().toLowerCase()) ?? 0) > 1;
+                const mood =
+                  display.winnerId === id
+                    ? 'winner'
+                    : isAwaited(id) && player.isBot
+                      ? 'thinking'
+                      : 'idle';
+                return (
+                  <SeatBadge
+                    key={id}
+                    player={player}
+                    style={seatStyle(pos)}
+                    isSelf={id === playerId}
+                    showTag={hasDuplicateName}
+                    isLeader={display.leaderId === id || room.leaderId === id}
+                    awaited={isAwaited(id)}
+                    hasPlayed={turn?.playedPlayerIds.includes(id) ?? false}
+                    handSize={display.handSizes[id] ?? player.handSize}
+                    timerProgress={timerActive ? clock.progress : 0}
+                    urgent={clock.urgent}
+                    mood={mood}
+                    emote={seatEmotes[id] ?? null}
+                    onClick={
+                      !tutorial && !player.isBot && id !== playerId && onInspectPlayer
+                        ? () => onInspectPlayer(id)
+                        : undefined
+                    }
+                  />
+                );
+              });
+            })()}
 
             {/* Couleur demandée */}
             {demandedSuit && (

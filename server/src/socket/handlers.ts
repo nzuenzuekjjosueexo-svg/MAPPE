@@ -126,10 +126,12 @@ import {
   bindSocket,
   claimAccount,
   deleteAccount,
+  formatBanMessage,
   getAccountStatus,
   getSocketIdByUser,
   getStats,
   getUserIdBySocket,
+  isUserBanned,
   loginAccount,
   loginOrLinkWithFirebase,
   rebindSocket,
@@ -154,6 +156,8 @@ import {
   serializeCards,
 } from './serialize.js';
 import type { SerializedCard } from './serialize.js';
+import { serverError } from '../utils/errors.js';
+import { validateCleanDisplayText } from '../utils/profanity.js';
 import { sanitizeDisplayText } from '../utils/sanitize.js';
 import { validateAvatarUrl } from '../utils/avatar.js';
 import {
@@ -290,6 +294,7 @@ const battleStatCache = new Map<string, BattleStatId>();
 const battleStatLabelCache = new Map<string, string>();
 const trickFxCache = new Map<string, TrickFxId>();
 const achievementsCache = new Map<string, AchievementId[]>();
+const playerTagCache = new Map<string, string>();
 
 function botCardBack(botId: string): CardBackId {
   let hash = 0;
@@ -316,6 +321,7 @@ function warmCosmeticCache(
   battleStatCache.set(user.userId, battleStat);
   trickFxCache.set(user.userId, user.trickFx ?? DEFAULT_TRICK_FX);
   achievementsCache.set(user.userId, user.achievements ?? []);
+  if (user.playerTag) playerTagCache.set(user.userId, user.playerTag);
   if (stats) {
     battleStatLabelCache.set(user.userId, formatBattleStatLabel(battleStat, stats));
   }
@@ -334,7 +340,8 @@ async function ensureCosmeticCache(userId: string): Promise<void> {
     battleStatCache.has(userId) &&
     battleStatLabelCache.has(userId) &&
     trickFxCache.has(userId) &&
-    achievementsCache.has(userId)
+    achievementsCache.has(userId) &&
+    playerTagCache.has(userId)
   ) {
     return;
   }
@@ -392,6 +399,11 @@ function trickFxFor(userId: string): TrickFxId {
   return trickFxCache.get(userId) ?? DEFAULT_TRICK_FX;
 }
 
+function playerTagFor(userId: string): string | null {
+  if (isBotId(userId)) return null;
+  return playerTagCache.get(userId) ?? null;
+}
+
 function invalidateCosmeticCache(userId: string): void {
   cardBackCache.delete(userId);
   skinCache.delete(userId);
@@ -404,6 +416,7 @@ function invalidateCosmeticCache(userId: string): void {
   battleStatLabelCache.delete(userId);
   trickFxCache.delete(userId);
   achievementsCache.delete(userId);
+  playerTagCache.delete(userId);
 }
 
 // [MODIF] Construction asynchrone du catalogue cosmétique (SQLite / PostgreSQL).
@@ -773,6 +786,7 @@ function sanitizeRoomForClient(roomCode: string, viewerUserId?: string) {
         userId,
         {
           id: p.userId,
+          playerTag: playerTagFor(p.userId),
           name: p.name,
           handSize: p.hand.length,
           eliminated: p.eliminated,
@@ -983,6 +997,10 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           : undefined;
       const cookieToken = parseSessionCookie(socket.handshake.headers.cookie);
       const { user, stored, isNew } = await authenticate(handshakeToken, cookieToken);
+      if (isUserBanned(stored)) {
+        next(new Error('account_banned'));
+        return;
+      }
       warmCosmeticCache(stored);
       socket.data.userId = user.userId;
       socket.data.authUser = user;
@@ -1182,7 +1200,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
 
     socket.on('purchase_cosmetic', async (payload: PurchaseCosmeticPayload, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'purchase_cosmetic', 20, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de requêtes. Patientez.'));
         return;
       }
       const currentUserId = uid();
@@ -1201,20 +1219,21 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           kind !== 'trick_fx') ||
         !id
       ) {
-        ack?.({ ok: false, error: 'Cosmétique invalide.' });
+        ack?.(serverError('INVALID_ACTION', 'Cosmétique invalide.'));
         return;
       }
 
       try {
         const result = await getStore().purchaseCosmetic(currentUserId, kind, id, currency);
         if (!result.ok) {
-          ack?.({
-            ok: false,
-            error: result.error ?? 'Achat impossible.',
-            coins: result.coins,
-            shards: result.shards,
-            purchasedCosmetics: result.purchasedCosmetics,
-          });
+          const code = currency === 'shards' ? 'INSUFFICIENT_SHARDS' : 'INSUFFICIENT_COINS';
+          ack?.(
+            serverError(code, result.error ?? 'Achat impossible.', {
+              coins: result.coins,
+              shards: result.shards,
+              purchasedCosmetics: result.purchasedCosmetics,
+            }),
+          );
           return;
         }
         invalidateCosmeticCache(currentUserId);
@@ -1223,19 +1242,19 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         await emitStatsToUser(io, currentUserId);
       } catch (err) {
         console.error('[boutique] échec purchase_cosmetic :', err);
-        ack?.({ ok: false, error: 'Erreur interne lors de l’achat.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Erreur interne lors de l’achat.'));
       }
     });
 
     socket.on('purchase_mystery_pack', async (payload: PurchaseMysteryPackPayload, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'purchase_mystery_pack', 20, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de requêtes. Patientez.'));
         return;
       }
       const currentUserId = uid();
       const rawKind = payload?.kind;
       if (rawKind !== 'standard' && rawKind !== 'epic_plus') {
-        ack?.({ ok: false, error: 'Type de paquet invalide.' });
+        ack?.(serverError('INVALID_ACTION', 'Type de paquet invalide.'));
         return;
       }
       const packKind: PackKind = rawKind;
@@ -1243,13 +1262,13 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       try {
         const result = await getStore().purchaseMysteryPack(currentUserId, packKind);
         if (!result.ok) {
-          ack?.({
-            ok: false,
-            error: result.error ?? 'Achat du paquet impossible.',
-            coins: result.coins,
-            shards: result.shards,
-            economy: result.economy,
-          });
+          ack?.(
+            serverError('INSUFFICIENT_COINS', result.error ?? 'Achat du paquet impossible.', {
+              coins: result.coins,
+              shards: result.shards,
+              economy: result.economy,
+            }),
+          );
           return;
         }
         const catalogue = await buildCosmeticCatalogue(currentUserId);
@@ -1257,13 +1276,13 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         await emitStatsToUser(io, currentUserId);
       } catch (err) {
         console.error('[boutique] échec purchase_mystery_pack :', err);
-        ack?.({ ok: false, error: 'Erreur interne lors de l’achat du paquet.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Erreur interne lors de l’achat du paquet.'));
       }
     });
 
     socket.on('open_mystery_pack', async (payload: OpenMysteryPackPayload | undefined, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'open_mystery_pack', 25, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de requêtes. Patientez.'));
         return;
       }
       const currentUserId = uid();
@@ -1274,13 +1293,13 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       try {
         const result = await getStore().openMysteryPack(currentUserId, packId);
         if (!result.ok || !result.outcome) {
-          ack?.({
-            ok: false,
-            error: result.error ?? 'Aucun paquet à ouvrir.',
-            coins: result.coins,
-            shards: result.shards,
-            economy: result.economy,
-          });
+          ack?.(
+            serverError('NO_PACK_AVAILABLE', result.error ?? 'Aucun paquet à ouvrir.', {
+              coins: result.coins,
+              shards: result.shards,
+              economy: result.economy,
+            }),
+          );
           return;
         }
         invalidateCosmeticCache(currentUserId);
@@ -1293,13 +1312,13 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         await emitStatsToUser(io, currentUserId);
       } catch (err) {
         console.error('[paquets] échec open_mystery_pack :', err);
-        ack?.({ ok: false, error: 'Erreur interne lors de l’ouverture du paquet.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Erreur interne lors de l’ouverture du paquet.'));
       }
     });
 
     socket.on('list_leaderboard', async (payload: { limit?: number } | undefined, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'list_leaderboard', 20, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de requêtes. Patientez.'));
         return;
       }
       const rawLimit = typeof payload?.limit === 'number' && Number.isFinite(payload.limit) ? payload.limit : 10;
@@ -1312,31 +1331,31 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         });
       } catch (err) {
         console.error('[classement] échec de lecture :', err);
-        ack?.({ ok: false, error: 'Classement indisponible.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Classement indisponible.'));
       }
     });
 
     socket.on('set_display_name', async (payload: SetDisplayNamePayload, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'set_display_name', 12, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de modifications. Patientez une minute.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de modifications. Patientez une minute.'));
         return;
       }
       const currentUserId = uid();
-      const displayName = sanitizeDisplayText(payload?.displayName);
-      if (!displayName) {
-        ack?.({ ok: false, error: 'Pseudo requis.' });
-        return;
-      }
-      if (displayName.length > 20) {
-        ack?.({ ok: false, error: 'Pseudo trop long (20 caractères max).' });
+      const check = validateCleanDisplayText(payload?.displayName, { maxLen: 20 });
+      if (!check.ok) {
+        ack?.(serverError(check.code, check.error));
         return;
       }
       try {
-        await setDisplayName(currentUserId, displayName);
+        const saved = await setDisplayName(currentUserId, check.value);
+        if (!saved.ok) {
+          ack?.(serverError(saved.code ?? 'INVALID_ACTION', saved.error ?? 'Pseudo invalide.'));
+          return;
+        }
         ack?.({ ok: true, ...(await buildProfile(currentUserId)) });
       } catch (err) {
         console.error('[profil] échec set_display_name :', err);
-        ack?.({ ok: false, error: 'Erreur interne.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Erreur interne.'));
       }
     });
 
@@ -1380,14 +1399,14 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       try {
         const result = await claimAccount(currentUserId, username, password);
         if (!result.ok) {
-          ack?.({ ok: false, error: result.error });
+          ack?.(serverError(result.code ?? 'INVALID_ACTION', result.error ?? 'Inscription impossible.'));
           return;
         }
         console.log(`[compte] ${currentUserId.slice(0, 8)} a réclamé le pseudo @${result.account?.username}`);
         ack?.({ ok: true, ...(await buildProfile(currentUserId)) });
       } catch (err) {
         console.error('[compte] échec claim_account :', err);
-        ack?.({ ok: false, error: 'Erreur interne.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Erreur interne.'));
       }
     });
 
@@ -1400,7 +1419,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         !checkIpLimit(clientIp, 'login_account', 15, 60_000) ||
         (cleanUser && !ipRateLimiter.check(`user-login:${cleanUser}`, 10, 5 * 60_000).allowed)
       ) {
-        ack?.({ ok: false, error: 'Trop de tentatives. Patientez quelques minutes.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de tentatives. Patientez quelques minutes.'));
         return;
       }
       const prevUserId = uid();
@@ -1409,7 +1428,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       try {
         const result = await loginAccount(username, password);
         if (!result.ok || !result.userId) {
-          ack?.({ ok: false, error: result.error });
+          ack?.(serverError(result.code ?? 'AUTH_FAILED', result.error ?? 'Identifiants incorrects.'));
           return;
         }
 
@@ -1455,7 +1474,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         }
       } catch (err) {
         console.error('[compte] échec login_account :', err);
-        ack?.({ ok: false, error: 'Erreur interne.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Erreur interne.'));
       }
     });
 
@@ -1464,7 +1483,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         !checkSocketLimit(socket.id, 'auth_firebase', 10, 60_000) ||
         !checkIpLimit(clientIp, 'auth_firebase', 20, 60_000)
       ) {
-        ack?.({ ok: false, error: 'Trop de tentatives. Patientez une minute.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de tentatives. Patientez une minute.'));
         return;
       }
       const prevUserId = uid();
@@ -1473,13 +1492,13 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       try {
         const decoded = await verifyFirebaseIdToken(idToken);
         if (!decoded) {
-          ack?.({ ok: false, error: 'Jeton de connexion invalide ou expiré. Réessayez.' });
+          ack?.(serverError('AUTH_FAILED', 'Jeton de connexion invalide ou expiré. Réessayez.'));
           return;
         }
 
         const result = await loginOrLinkWithFirebase(prevUserId, decoded);
         if (!result.ok || !result.userId) {
-          ack?.({ ok: false, error: result.error ?? 'Connexion impossible.' });
+          ack?.(serverError(result.code ?? 'AUTH_FAILED', result.error ?? 'Connexion impossible.'));
           return;
         }
 
@@ -1677,7 +1696,26 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         });
       } catch (err) {
         console.error('[compte] échec delete_account :', err);
-        ack?.({ ok: false, error: 'Impossible de supprimer le compte pour le moment.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Impossible de supprimer le compte pour le moment.'));
+      }
+    });
+
+    socket.on('export_my_data', async (_payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'export_my_data', 5, 60_000)) {
+        ack?.(serverError('RATE_LIMITED', 'Trop de demandes d’export. Patientez une minute.'));
+        return;
+      }
+      const currentUserId = uid();
+      try {
+        const exportData = await getStore().exportUserData(currentUserId);
+        if (!exportData) {
+          ack?.(serverError('EXPORT_FAILED', 'Compte introuvable pour l’export.'));
+          return;
+        }
+        ack?.({ ok: true, exportData });
+      } catch (err) {
+        console.error('[compte] échec export_my_data :', err);
+        ack?.(serverError('EXPORT_FAILED', 'Impossible d’exporter vos données pour le moment.'));
       }
     });
 
@@ -1686,29 +1724,35 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         !checkSocketLimit(socket.id, 'create_room', 10, 60_000) ||
         !checkIpLimit(clientIp, 'create_room', 25, 60_000)
       ) {
-        ack?.({ ok: false, error: 'Trop de créations de salles. Patientez un instant.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de créations de salles. Patientez un instant.'));
         return;
       }
       const currentUserId = uid();
-      const playerName = sanitizeDisplayText(payload?.playerName);
-      if (!playerName) {
-        ack?.({ ok: false, error: 'Pseudo requis.' });
+      const nameCheck = validateCleanDisplayText(payload?.playerName, { maxLen: 20 });
+      if (!nameCheck.ok) {
+        ack?.(serverError(nameCheck.code, nameCheck.error));
         return;
       }
-      if (playerName.length > 20) {
-        ack?.({ ok: false, error: 'Pseudo trop long (20 caractères max).' });
-        return;
-      }
+      const playerName = nameCheck.value;
 
       try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
         await ensureCosmeticCache(currentUserId);
         const visibility: RoomVisibility = payload?.visibility === 'public' ? 'public' : 'private';
         const roomCode = generateUniqueRoomCode(rooms);
         rooms[roomCode] = createEmptyRoom(roomCode, visibility);
         if (payload?.seriesTarget === 2) rooms[roomCode].seriesTarget = 2;
 
-        const hostTheme = await resolveHostTableTheme(currentUserId, payload?.tableTheme);
+        const [hostTheme, hostStats] = await Promise.all([
+          resolveHostTableTheme(currentUserId, payload?.tableTheme),
+          getStats(currentUserId),
+        ]);
         if (hostTheme) rooms[roomCode].tableTheme = hostTheme;
+        rooms[roomCode].hostTrophies = hostStats.trophies;
 
         const result = addPlayerToRoom(rooms[roomCode], currentUserId, playerName, socket.id);
         if (!result.ok) {
@@ -1730,24 +1774,31 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         await emitStatsToUser(io, currentUserId);
       } catch (err) {
         console.error('[room] échec create_room :', err);
-        ack?.({ ok: false, error: 'Impossible de créer la salle.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Impossible de créer la salle.'));
       }
     });
 
     socket.on('play_vs_bots', async (payload: PlayVsBotsPayload, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'play_vs_bots', 10, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de créations de parties. Patientez.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de créations de parties. Patientez.'));
         return;
       }
       const currentUserId = uid();
       const rawName = sanitizeDisplayText(payload?.playerName);
+      if (rawName) {
+        const nameCheck = validateCleanDisplayText(rawName, { maxLen: 20 });
+        if (!nameCheck.ok) {
+          ack?.(serverError(nameCheck.code, nameCheck.error));
+          return;
+        }
+      }
       const botCount = Number(payload?.botCount);
       const difficulty = isBotDifficulty(payload?.difficulty)
         ? payload.difficulty
         : DEFAULT_BOT_DIFFICULTY;
 
       if (![1, 2, 3].includes(botCount)) {
-        ack?.({ ok: false, error: 'Choisissez 1, 2 ou 3 robots.' });
+        ack?.(serverError('INVALID_ACTION', 'Choisissez 1, 2 ou 3 robots.'));
         return;
       }
 
@@ -1775,7 +1826,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           difficulty,
         );
         if (!result.ok || !result.roomCode) {
-          ack?.({ ok: false, error: result.error ?? 'Impossible de créer la partie solo.' });
+          ack?.(serverError('INTERNAL_ERROR', result.error ?? 'Impossible de créer la partie solo.'));
           return;
         }
 
@@ -1800,31 +1851,31 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         await emitStatsToUser(io, currentUserId);
       } catch (err) {
         console.error('[room] échec play_vs_bots :', err);
-        ack?.({ ok: false, error: 'Impossible de lancer la partie solo.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Impossible de lancer la partie solo.'));
       }
     });
 
     socket.on('add_bot_to_room', (payload: AddBotPayload, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'add_bot_to_room', 12, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de requêtes. Patientez.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de requêtes. Patientez.'));
         return;
       }
       const currentUserId = uid();
       const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
       const room = roomCode ? rooms[roomCode] : undefined;
       if (!room) {
-        ack?.({ ok: false, error: 'Salle introuvable.' });
+        ack?.(serverError('ROOM_NOT_FOUND', 'Salle introuvable.'));
         return;
       }
       if (room.hostId !== currentUserId) {
-        ack?.({ ok: false, error: "Seul l'hôte peut ajouter un robot." });
+        ack?.(serverError('NOT_HOST', "Seul l'hôte peut ajouter un robot."));
         return;
       }
 
       const difficulty = isBotDifficulty(payload?.difficulty) ? payload.difficulty : undefined;
       const result = addBotToRoom(roomCode, difficulty);
       if (!result.ok) {
-        ack?.({ ok: false, error: result.error });
+        ack?.(serverError('INVALID_ACTION', result.error ?? 'Impossible d’ajouter un robot.'));
         return;
       }
 
@@ -1835,32 +1886,34 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
 
     socket.on('join_room', async (payload: JoinRoomPayload, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'join_room', 20, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de tentatives. Patientez un instant.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de tentatives. Patientez un instant.'));
         return;
       }
       const currentUserId = uid();
-      const playerName = sanitizeDisplayText(payload?.playerName);
       const roomCode = normalizeRoomCode(payload?.roomCode);
       if (!roomCode) {
-        ack?.({ ok: false, code: 'room_not_found', error: 'Code de salle invalide (4 à 6 lettres).' });
+        ack?.(serverError('ROOM_NOT_FOUND', 'Code de salle invalide (4 à 6 lettres).'));
         return;
       }
-      if (!playerName) {
-        ack?.({ ok: false, error: 'Pseudo requis.' });
+      const nameCheck = validateCleanDisplayText(payload?.playerName, { maxLen: 20 });
+      if (!nameCheck.ok) {
+        ack?.(serverError(nameCheck.code, nameCheck.error));
         return;
       }
-      if (playerName.length > 20) {
-        ack?.({ ok: false, error: 'Pseudo trop long (20 caractères max).' });
-        return;
-      }
+      const playerName = nameCheck.value;
 
       const room = rooms[roomCode];
       if (!room) {
-        ack?.({ ok: false, code: 'room_not_found', error: 'Salle introuvable. Vérifiez le code.' });
+        ack?.(serverError('ROOM_NOT_FOUND', 'Salle introuvable. Vérifiez le code.'));
         return;
       }
 
       try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
         await ensureCosmeticCache(currentUserId);
         const result = addPlayerToRoom(room, currentUserId, playerName, socket.id);
         if (!result.ok) {
@@ -1871,7 +1924,13 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
               maxPlayers: MAX_PLAYERS,
             });
           }
-          ack?.(result);
+          const code =
+            result.code === 'room_full'
+              ? 'ROOM_FULL'
+              : result.code === 'game_started'
+                ? 'GAME_ALREADY_STARTED'
+                : 'INVALID_ACTION';
+          ack?.(serverError(code, result.error ?? 'Impossible de rejoindre la salle.', { roomErrorCode: result.code }));
           return;
         }
 
@@ -1889,21 +1948,36 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         await emitStatsToUser(io, currentUserId);
       } catch (err) {
         console.error('[room] échec join_room :', err);
-        ack?.({ ok: false, error: 'Impossible de rejoindre la salle.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Impossible de rejoindre la salle.'));
       }
     });
 
     socket.on('quick_match', async (payload: QuickMatchPayload, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'quick_match', 15, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de recherches. Patientez.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de recherches. Patientez.'));
         return;
       }
       const currentUserId = uid();
       const rawName = sanitizeDisplayText(payload?.playerName);
+      if (rawName) {
+        const nameCheck = validateCleanDisplayText(rawName, { maxLen: 20 });
+        if (!nameCheck.ok) {
+          ack?.(serverError(nameCheck.code, nameCheck.error));
+          return;
+        }
+      }
 
       try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
         await ensureCosmeticCache(currentUserId);
-        const storedStatus = rawName ? null : await getAccountStatus(currentUserId);
+        const [storedStatus, userStats] = await Promise.all([
+          rawName ? Promise.resolve(null) : getAccountStatus(currentUserId),
+          getStats(currentUserId),
+        ]);
         const playerName = (rawName || storedStatus?.displayName?.trim() || 'Joueur').slice(0, 20);
 
         const existing = findRoomByUserId(currentUserId);
@@ -1918,11 +1992,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           return;
         }
 
-        const best = findBestJoinablePublicRoom(rooms);
+        const best = findBestJoinablePublicRoom(rooms, userStats.trophies);
         if (best) {
           const result = addPlayerToRoom(best, currentUserId, playerName, socket.id);
           if (!result.ok) {
-            ack?.(result);
+            ack?.(serverError('INVALID_ACTION', result.error ?? 'Recherche impossible.'));
             return;
           }
           await setDisplayName(currentUserId, playerName);
@@ -1946,10 +2020,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
 
         const roomCode = generateUniqueRoomCode(rooms);
         rooms[roomCode] = createEmptyRoom(roomCode, 'public');
+        rooms[roomCode].hostTrophies = userStats.trophies;
         const result = addPlayerToRoom(rooms[roomCode], currentUserId, playerName, socket.id);
         if (!result.ok) {
           delete rooms[roomCode];
-          ack?.(result);
+          ack?.(serverError('INVALID_ACTION', result.error ?? 'Recherche impossible.'));
           return;
         }
         await setDisplayName(currentUserId, playerName);
@@ -1970,7 +2045,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         await emitStatsToUser(io, currentUserId);
       } catch (err) {
         console.error('[room] échec quick_match :', err);
-        ack?.({ ok: false, error: 'Recherche de partie impossible.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Recherche de partie impossible.'));
       }
     });
 
@@ -2474,16 +2549,38 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
     });
 
+    socket.on(
+      'search_players',
+      async (payload: { query?: string; limit?: number } | undefined, ack?: (res: unknown) => void) => {
+        if (!checkSocketLimit(socket.id, 'search_players', 25, 60_000)) {
+          ack?.(serverError('RATE_LIMITED', 'Trop de requêtes. Patientez.'));
+          return;
+        }
+        const query = typeof payload?.query === 'string' ? payload.query.trim() : '';
+        if (!query || query.length > 40) {
+          ack?.({ ok: true, results: [] });
+          return;
+        }
+        try {
+          const results = await getStore().searchPlayers(query, uid(), payload?.limit ?? 10);
+          ack?.({ ok: true, results });
+        } catch (err) {
+          console.error('[amis] échec search_players :', err);
+          ack?.(serverError('INTERNAL_ERROR', 'Recherche indisponible.'));
+        }
+      },
+    );
+
     socket.on('send_friend_request', async (payload: { target?: string }, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'send_friend_request', 12, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de demandes envoyées. Patientez.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de demandes envoyées. Patientez.'));
         return;
       }
       const target = typeof payload?.target === 'string' ? payload.target : '';
       try {
         const res = await getStore().sendFriendRequest(uid(), target);
         if (!res.ok) {
-          ack?.({ ok: false, error: res.error });
+          ack?.(serverError(res.code ?? 'INVALID_ACTION', res.error ?? 'Impossible d’envoyer la demande.'));
           return;
         }
         if (res.targetUserId) {
@@ -2493,7 +2590,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         ack?.({ ok: true });
       } catch (err) {
         console.error('[amis] échec send_friend_request :', err);
-        ack?.({ ok: false, error: 'Impossible d’envoyer la demande.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Impossible d’envoyer la demande.'));
       }
     });
 
@@ -2563,13 +2660,13 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
 
     socket.on('report_player', async (payload: { targetUserId?: string; reason?: string; roomCode?: string }, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'report_player', 5, 60_000)) {
-        ack?.({ ok: false, error: 'Trop de signalements envoyés. Patientez.' });
+        ack?.(serverError('RATE_LIMITED', 'Trop de signalements envoyés. Patientez.'));
         return;
       }
       const targetUserId = typeof payload?.targetUserId === 'string' ? payload.targetUserId.trim() : '';
       const reason = typeof payload?.reason === 'string' ? payload.reason : '';
       if (!targetUserId || isBotId(targetUserId)) {
-        ack?.({ ok: false, error: 'Joueur invalide.' });
+        ack?.(serverError('REPORT_INVALID', 'Joueur invalide.'));
         return;
       }
       try {
@@ -2579,10 +2676,14 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           reason,
           roomCode: typeof payload?.roomCode === 'string' ? payload.roomCode.slice(0, 8) : null,
         });
+        if (!res.ok) {
+          ack?.(serverError('REPORT_INVALID', res.error ?? 'Signalement invalide.'));
+          return;
+        }
         ack?.(res);
       } catch (err) {
         console.error('[signalement] échec createReport :', err);
-        ack?.({ ok: false, error: 'Signalement impossible.' });
+        ack?.(serverError('INTERNAL_ERROR', 'Signalement impossible.'));
       }
     });
 

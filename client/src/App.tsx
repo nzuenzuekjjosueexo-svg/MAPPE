@@ -456,6 +456,7 @@ export function App() {
             }
             return ok;
           }}
+          onExportData={game.exportMyData}
           onDeleteAccount={async () => {
             const ok = await game.deleteAccount();
             if (ok) {
@@ -594,10 +595,12 @@ export function App() {
       <FriendsModal
         open={friendsOpen}
         connected={game.connected}
+        playerTag={game.account?.playerTag}
         overview={game.friends}
         currentRoomCode={game.roomCode}
         onClose={() => setFriendsOpen(false)}
         onRefresh={game.listFriends}
+        onSearchPlayers={game.searchPlayers}
         onSendRequest={game.sendFriendRequest}
         onRespondRequest={game.respondFriendRequest}
         onInviteToRoom={game.inviteFriendToRoom}

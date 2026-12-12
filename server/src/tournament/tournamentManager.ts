@@ -16,6 +16,7 @@ import {
   removePlayerFromRoom,
 } from '../game/room.js';
 import { removeRoom, rooms, startGame } from '../game/turnManager.js';
+import { validateCleanDisplayText } from '../utils/profanity.js';
 import { sanitizeDisplayText } from '../utils/sanitize.js';
 
 /**
@@ -298,9 +299,11 @@ export async function createTournament(input: {
   playersPerMatch?: number;
   createdBy: string;
 }): Promise<CreateResult> {
-  const name = sanitizeDisplayText(input.name);
-  if (!name) return { ok: false, error: 'Nom du tournoi requis.' };
-  if (name.length > 40) return { ok: false, error: 'Nom trop long (40 caractères max).' };
+  const nameCheck = validateCleanDisplayText(input.name, { maxLen: 40 });
+  if (!nameCheck.ok) {
+    return { ok: false, error: nameCheck.error };
+  }
+  const name = nameCheck.value;
   if (input.format !== 'single_elim' && input.format !== 'round_robin') {
     return { ok: false, error: 'Format de tournoi invalide.' };
   }
@@ -360,7 +363,8 @@ export async function joinTournament(
     return { ok: false, error: 'Tournoi complet.' };
   }
 
-  const cleanName = sanitizeDisplayText(displayName).slice(0, 20) || 'Joueur';
+  const nameCheck = validateCleanDisplayText(displayName, { maxLen: 20 });
+  const cleanName = nameCheck.ok ? nameCheck.value : 'Joueur';
   const player: StoredTournamentPlayer = {
     tournamentId,
     userId,

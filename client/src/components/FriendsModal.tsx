@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { FriendsOverview } from '../types';
+import type { FriendsOverview, PlayerSearchEntry } from '../types';
 import { rankStyle } from '../utils/rank';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import { IconCheck, IconRefresh, IconTrash, IconUser } from './Icons';
@@ -8,11 +8,13 @@ import { IconCheck, IconRefresh, IconTrash, IconUser } from './Icons';
 interface FriendsModalProps {
   open: boolean;
   connected: boolean;
+  playerTag?: string;
   overview: FriendsOverview | null;
   currentRoomCode: string | null;
   onClose: () => void;
   onRefresh: () => Promise<void>;
-  onSendRequest: (target: string) => Promise<{ ok: boolean; error?: string }>;
+  onSearchPlayers?: (query: string) => Promise<PlayerSearchEntry[]>;
+  onSendRequest: (target: string) => Promise<{ ok: boolean; error?: string; code?: string }>;
   onRespondRequest: (targetUserId: string, action: 'accept' | 'decline' | 'remove') => Promise<boolean>;
   onInviteToRoom: (targetUserId: string) => Promise<{ ok: boolean; error?: string }>;
   onSpectateRoom?: (roomCode: string) => Promise<boolean>;
@@ -22,10 +24,12 @@ interface FriendsModalProps {
 export function FriendsModal({
   open,
   connected,
+  playerTag,
   overview,
   currentRoomCode,
   onClose,
   onRefresh,
+  onSearchPlayers,
   onSendRequest,
   onRespondRequest,
   onInviteToRoom,
@@ -34,13 +38,40 @@ export function FriendsModal({
 }: FriendsModalProps) {
   const [targetInput, setTargetInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<PlayerSearchEntry[]>([]);
+  const [idCopied, setIdCopied] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setFeedback(null);
+    setSearchResults([]);
     if (connected) void onRefresh();
   }, [open, connected, onRefresh]);
+
+  useEffect(() => {
+    if (!open || !connected || !onSearchPlayers) return;
+    const q = targetInput.trim();
+    if (q.length < 2) {
+      setSearchResults([]);
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      const rows = await onSearchPlayers(q);
+      if (!cancelled) {
+        setSearchResults(rows);
+        setSearching(false);
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, connected, targetInput, onSearchPlayers]);
 
   useEffect(() => {
     if (!open) return;
@@ -67,10 +98,37 @@ export function FriendsModal({
     setBusy(true);
     setFeedback(null);
     const res = await onSendRequest(q);
+    if (res.ok) {
+      setBusy(false);
+      setTargetInput('');
+      setSearchResults([]);
+      setFeedback({ text: 'Demande d’ami envoyée.', tone: 'ok' });
+      return;
+    }
+    if (res.code === 'AMBIGUOUS_PLAYER' && onSearchPlayers) {
+      const rows = await onSearchPlayers(q);
+      setSearchResults(rows);
+    }
+    setBusy(false);
+    setFeedback({ text: res.error ?? 'Impossible d’ajouter ce joueur.', tone: 'err' });
+  };
+
+  const handleAddByUserId = async (entry: PlayerSearchEntry) => {
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    const res = await onSendRequest(entry.playerTag || entry.userId);
     setBusy(false);
     if (res.ok) {
-      setTargetInput('');
-      setFeedback({ text: 'Demande d’ami envoyée.', tone: 'ok' });
+      setFeedback({
+        text: `Demande envoyée à ${entry.displayName} ${entry.playerTag}.`,
+        tone: 'ok',
+      });
+      setSearchResults((prev) =>
+        prev.map((row) =>
+          row.userId === entry.userId ? { ...row, friendStatus: 'pending_out' } : row,
+        ),
+      );
     } else {
       setFeedback({ text: res.error ?? 'Impossible d’ajouter ce joueur.', tone: 'err' });
     }
@@ -85,6 +143,14 @@ export function FriendsModal({
     } else {
       setFeedback({ text: res.error ?? 'Invitation impossible.', tone: 'err' });
     }
+  };
+
+  const copyMyId = () => {
+    if (!playerTag) return;
+    void navigator.clipboard?.writeText(playerTag).then(() => {
+      setIdCopied(true);
+      window.setTimeout(() => setIdCopied(false), 1600);
+    }).catch(() => {});
   };
 
   return createPortal(
@@ -134,11 +200,27 @@ export function FriendsModal({
           </div>
         </div>
 
+        {playerTag && (
+          <div className="px-3.5 py-2.5 rounded-xl bg-[#11131B] border border-white/10 flex items-center justify-between gap-2">
+            <div className="text-xs text-[#8D98A8]">
+              Votre ID joueur :{' '}
+              <span className="font-mono font-bold text-slate-100">{playerTag}</span>
+            </div>
+            <button
+              type="button"
+              onClick={copyMyId}
+              className="btn-secondary min-h-[30px] px-2.5 rounded-lg text-[0.7rem] text-[#00D4FF] shrink-0"
+            >
+              {idCopied ? 'ID copié !' : 'Copier l’ID'}
+            </button>
+          </div>
+        )}
+
         <form onSubmit={handleAdd} className="flex gap-2">
           <input
             value={targetInput}
             onChange={(e) => setTargetInput(e.target.value)}
-            placeholder="Pseudo exact du joueur…"
+            placeholder="Pseudo ou #ID (ex. Simon#K7M4P9)"
             maxLength={32}
             className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-sm text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
           />
@@ -165,6 +247,83 @@ export function FriendsModal({
           </div>
         )}
 
+        {targetInput.trim().length >= 2 && (searching || searchResults.length > 0) && (
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#00D4FF] mb-2">
+              {searching ? 'Recherche en cours…' : `Joueurs trouvés (${searchResults.length})`}
+            </h3>
+            {searchResults.length > 0 && (
+              <ul className="flex flex-col gap-1.5">
+                {searchResults.map((entry) => {
+                  const badge = rankStyle(entry.rank);
+                  return (
+                    <li
+                      key={entry.userId}
+                      className="studio-subcard p-2.5 flex items-center justify-between gap-2.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onInspectProfile(entry.userId)}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                      >
+                        <PlayerAvatar
+                          size="sm"
+                          name={entry.displayName}
+                          avatarUrl={entry.avatarUrl}
+                          avatarFrame={entry.avatarFrame}
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <StyledPlayerName
+                              name={entry.displayName}
+                              nameStyle={entry.nameStyle}
+                              nameClassName="text-sm font-semibold text-slate-100 truncate"
+                            />
+                            <span className="font-mono text-[0.68rem] text-[#00D4FF] shrink-0">
+                              {entry.playerTag}
+                            </span>
+                          </div>
+                          <p className="text-[0.68rem] text-[#8D98A8] truncate">
+                            <span className={badge.textClass}>{badge.label}</span>
+                            <span> · {entry.trophies} tr.</span>
+                          </p>
+                        </div>
+                      </button>
+                      <div className="shrink-0">
+                        {entry.friendStatus === 'accepted' ? (
+                          <span className="text-[0.7rem] text-emerald-300 font-semibold px-2">
+                            Déjà ami
+                          </span>
+                        ) : entry.friendStatus === 'pending_out' ? (
+                          <span className="text-[0.7rem] text-[#8D98A8] px-2">En attente</span>
+                        ) : entry.friendStatus === 'pending_in' ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void onRespondRequest(entry.userId, 'accept')}
+                            className="btn-primary min-h-[32px] px-2.5 rounded-lg text-xs"
+                          >
+                            Accepter
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleAddByUserId(entry)}
+                            className="btn-primary min-h-[32px] px-3 rounded-lg text-xs"
+                          >
+                            Ajouter
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
         {incoming.length > 0 && (
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-300 mb-2">
@@ -188,11 +347,18 @@ export function FriendsModal({
                       avatarFrame={req.avatarFrame}
                     />
                     <div className="min-w-0">
-                      <StyledPlayerName
-                        name={req.displayName}
-                        nameStyle={req.nameStyle}
-                        nameClassName="text-sm font-semibold text-slate-100 truncate"
-                      />
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <StyledPlayerName
+                          name={req.displayName}
+                          nameStyle={req.nameStyle}
+                          nameClassName="text-sm font-semibold text-slate-100 truncate"
+                        />
+                        {req.playerTag && (
+                          <span className="font-mono text-[0.68rem] text-[#8D98A8] shrink-0">
+                            {req.playerTag}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[0.68rem] text-[#8D98A8]">{req.trophies} trophées</p>
                     </div>
                   </button>
@@ -227,7 +393,7 @@ export function FriendsModal({
           </h3>
           {friends.length === 0 ? (
             <p className="text-xs text-[#8D98A8] py-4 text-center studio-subcard">
-              Aucun ami pour l’instant. Ajoutez un joueur par son pseudo ou depuis un match.
+              Aucun ami pour l’instant. Ajoutez un joueur par son pseudo, son #ID ou depuis un match.
             </p>
           ) : (
             <ul className="flex flex-col gap-2">
@@ -250,7 +416,7 @@ export function FriendsModal({
                         avatarFrame={f.avatarFrame}
                       />
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <span
                             className={`w-2 h-2 rounded-full shrink-0 ${
                               f.online ? 'bg-emerald-400' : 'bg-slate-600'
@@ -262,6 +428,11 @@ export function FriendsModal({
                             nameStyle={f.nameStyle}
                             nameClassName="text-sm font-semibold text-slate-100 truncate"
                           />
+                          {f.playerTag && (
+                            <span className="font-mono text-[0.68rem] text-[#8D98A8] shrink-0">
+                              {f.playerTag}
+                            </span>
+                          )}
                         </div>
                         <p className="text-[0.68rem] text-[#8D98A8] truncate">
                           <span className={badge.textClass}>{badge.label}</span>
@@ -321,9 +492,16 @@ export function FriendsModal({
               {outgoing.map((o) => (
                 <li
                   key={o.userId}
-                  className="px-3 py-2 rounded-xl bg-[#11131B] border border-white/8 flex items-center justify-between text-xs text-[#8D98A8]"
+                  className="px-3 py-2 rounded-xl bg-[#11131B] border border-white/8 flex items-center justify-between gap-2 text-xs text-[#8D98A8]"
                 >
-                  <span className="truncate text-slate-200">{o.displayName}</span>
+                  <span className="truncate text-slate-200">
+                    {o.displayName}
+                    {o.playerTag && (
+                      <span className="ml-1.5 font-mono text-[0.68rem] text-[#8D98A8]">
+                        {o.playerTag}
+                      </span>
+                    )}
+                  </span>
                   <button
                     type="button"
                     disabled={busy}
