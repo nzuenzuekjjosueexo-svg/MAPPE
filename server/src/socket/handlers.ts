@@ -146,8 +146,10 @@ import {
   createBotRoom,
   handleBotGameEvent,
   initBotManager,
+  refreshRoomAdaptiveProfile,
   scheduleAllPendingBots,
   shouldSkipStatsForRoom,
+  updateAdaptiveProfilesFromResult,
 } from '../bot/botManager.js';
 import { getStore } from '../db/index.js';
 import {
@@ -160,6 +162,7 @@ import { serverError } from '../utils/errors.js';
 import { validateCleanDisplayText } from '../utils/profanity.js';
 import { sanitizeDisplayText } from '../utils/sanitize.js';
 import { validateAvatarUrl } from '../utils/avatar.js';
+import type { PlayerSearchMode } from '../utils/playerTag.js';
 import {
   extractClientIpFromHeaders,
   IpBlocklist,
@@ -917,13 +920,16 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
     scheduleAllPendingBots(roomCode);
   });
 
-  // [MODIF] Persistance asynchrone des résultats de fin de partie.
+  // [MODIF] Persistance asynchrone des résultats de fin de partie + apprentissage IA adaptative.
   setStatsRecorder((result) => {
     void (async () => {
+      const store = getStore();
+      await updateAdaptiveProfilesFromResult(result, store);
       const room = rooms[result.roomCode];
-      if (room && shouldSkipStatsForRoom(room)) {
+      const isBotMatch = result.isBotMatch ?? Boolean(room && shouldSkipStatsForRoom(room));
+      if (isBotMatch) {
         if (result.winnerUserId && !isBotId(result.winnerUserId)) {
-          const botResult = await getStore().recordBotWin(result.winnerUserId, BOT_WIN_COINS);
+          const botResult = await store.recordBotWin(result.winnerUserId, BOT_WIN_COINS);
           if (botResult) {
             await emitStatsToUser(io, result.winnerUserId);
             if (botResult.coinAward) {
@@ -934,7 +940,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         }
         return;
       }
-      const rewards = await getStore().recordGameResult(result);
+      const rewards = await store.recordGameResult(result);
 
       await Promise.all(
         result.participants
@@ -1595,16 +1601,37 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
             emitRoomState(io, activeRoom.code);
           }
 
-          const [profile, cosmetics] = await Promise.all([
+          const [profile, cosmetics, rawFriends] = await Promise.all([
             buildProfile(currentUserId),
             buildCosmeticCatalogue(currentUserId),
+            getStore().listFriends(currentUserId),
           ]);
+          const enrichedFriends = rawFriends.friends.map((entry) => {
+            const online = !entry.pendingCloud && Boolean(getSocketIdByUser(entry.userId));
+            const activeRoom = online ? findRoomByUserId(entry.userId) : undefined;
+            return {
+              ...entry,
+              online,
+              roomCode: activeRoom?.code ?? null,
+            };
+          });
+          for (const friend of enrichedFriends) {
+            if (!friend.pendingCloud && friend.online) {
+              const targetSock = getSocketIdByUser(friend.userId);
+              if (targetSock) io.to(targetSock).emit('friends_updated');
+            }
+          }
           ack?.({
             ok: true,
             userId: currentUserId,
             displayName: restored.user.displayName,
             ...profile,
             cosmetics,
+            friends: {
+              friends: enrichedFriends,
+              incoming: rawFriends.incoming,
+              outgoing: rawFriends.outgoing,
+            },
           });
         } catch (err) {
           console.error('[compte] échec restore_firebase_profile :', err);
@@ -1834,6 +1861,9 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         if (soloTheme && rooms[result.roomCode]) {
           rooms[result.roomCode].tableTheme = soloTheme;
         }
+        await refreshRoomAdaptiveProfile(result.roomCode, (id) =>
+          getStore().getPlayerPlayProfile(id),
+        );
 
         await setDisplayName(currentUserId, playerName);
         socket.join(result.roomCode);
@@ -1880,6 +1910,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
 
       ack?.({ ok: true, room: sanitizeRoomForClient(roomCode, currentUserId) });
+      void refreshRoomAdaptiveProfile(roomCode, (id) => getStore().getPlayerPlayProfile(id));
       logRoomRoster(roomCode, `robot ajouté (${room.botDifficulty})`);
       emitRoomState(io, roomCode);
     });
@@ -2189,6 +2220,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
 
       ensureJoinedAndReattached(roomCode, currentUserId);
+      void refreshRoomAdaptiveProfile(roomCode, (id) => getStore().getPlayerPlayProfile(id));
       const result = startGame(roomCode);
       ack?.(sanitizeActionAck(result));
       if (result.ok) {
@@ -2301,6 +2333,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
 
       ensureJoinedAndReattached(roomCode, currentUserId);
+      void refreshRoomAdaptiveProfile(roomCode, (id) => getStore().getPlayerPlayProfile(id));
       const result = replayGame(roomCode);
       ack?.(sanitizeActionAck(result));
       if (result.ok) {
@@ -2421,6 +2454,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       ack?.({ ok: true, rematchReadyIds: result.room?.rematchReadyIds ?? [] });
       emitRoomState(io, roomCode);
       if (result.allHumansReady && result.room && result.room.playerOrder.length >= MIN_PLAYERS) {
+        void refreshRoomAdaptiveProfile(roomCode, (id) => getStore().getPlayerPlayProfile(id));
         const replayed = replayGame(roomCode);
         if (replayed.ok) {
           logRoomRoster(roomCode, 'revanche unanime lancée');
@@ -2529,7 +2563,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       try {
         const overview = await getStore().listFriends(uid());
         const enrich = (entry: (typeof overview.friends)[number]) => {
-          const online = Boolean(getSocketIdByUser(entry.userId));
+          const online = !entry.pendingCloud && Boolean(getSocketIdByUser(entry.userId));
           const activeRoom = online ? findRoomByUserId(entry.userId) : undefined;
           return {
             ...entry,
@@ -2551,19 +2585,24 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
 
     socket.on(
       'search_players',
-      async (payload: { query?: string; limit?: number } | undefined, ack?: (res: unknown) => void) => {
+      async (
+        payload: { query?: string; limit?: number; mode?: string } | undefined,
+        ack?: (res: unknown) => void,
+      ) => {
         if (!checkSocketLimit(socket.id, 'search_players', 25, 60_000)) {
           ack?.(serverError('RATE_LIMITED', 'Trop de requêtes. Patientez.'));
           return;
         }
         const query = typeof payload?.query === 'string' ? payload.query.trim() : '';
+        const mode: PlayerSearchMode =
+          payload?.mode === 'name' || payload?.mode === 'tag' ? payload.mode : 'auto';
         if (!query || query.length > 40) {
-          ack?.({ ok: true, results: [] });
+          ack?.({ ok: true, results: [], players: [] });
           return;
         }
         try {
-          const results = await getStore().searchPlayers(query, uid(), payload?.limit ?? 10);
-          ack?.({ ok: true, results });
+          const results = await getStore().searchPlayers(query, uid(), payload?.limit ?? 10, mode);
+          ack?.({ ok: true, results, players: results });
         } catch (err) {
           console.error('[amis] échec search_players :', err);
           ack?.(serverError('INTERNAL_ERROR', 'Recherche indisponible.'));
@@ -2571,28 +2610,33 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       },
     );
 
-    socket.on('send_friend_request', async (payload: { target?: string }, ack?: (res: unknown) => void) => {
-      if (!checkSocketLimit(socket.id, 'send_friend_request', 12, 60_000)) {
-        ack?.(serverError('RATE_LIMITED', 'Trop de demandes envoyées. Patientez.'));
-        return;
-      }
-      const target = typeof payload?.target === 'string' ? payload.target : '';
-      try {
-        const res = await getStore().sendFriendRequest(uid(), target);
-        if (!res.ok) {
-          ack?.(serverError(res.code ?? 'INVALID_ACTION', res.error ?? 'Impossible d’envoyer la demande.'));
+    socket.on(
+      'send_friend_request',
+      async (payload: { target?: string; mode?: string }, ack?: (res: unknown) => void) => {
+        if (!checkSocketLimit(socket.id, 'send_friend_request', 12, 60_000)) {
+          ack?.(serverError('RATE_LIMITED', 'Trop de demandes envoyées. Patientez.'));
           return;
         }
-        if (res.targetUserId) {
-          const targetSock = getSocketIdByUser(res.targetUserId);
-          if (targetSock) io.to(targetSock).emit('friends_updated');
+        const target = typeof payload?.target === 'string' ? payload.target : '';
+        const mode: PlayerSearchMode =
+          payload?.mode === 'name' || payload?.mode === 'tag' ? payload.mode : 'auto';
+        try {
+          const res = await getStore().sendFriendRequest(uid(), target, mode);
+          if (!res.ok) {
+            ack?.(serverError(res.code ?? 'INVALID_ACTION', res.error ?? 'Impossible d’envoyer la demande.'));
+            return;
+          }
+          if (res.targetUserId) {
+            const targetSock = getSocketIdByUser(res.targetUserId);
+            if (targetSock) io.to(targetSock).emit('friends_updated');
+          }
+          ack?.({ ok: true });
+        } catch (err) {
+          console.error('[amis] échec send_friend_request :', err);
+          ack?.(serverError('INTERNAL_ERROR', 'Impossible d’envoyer la demande.'));
         }
-        ack?.({ ok: true });
-      } catch (err) {
-        console.error('[amis] échec send_friend_request :', err);
-        ack?.(serverError('INTERNAL_ERROR', 'Impossible d’envoyer la demande.'));
-      }
-    });
+      },
+    );
 
     socket.on('respond_friend_request', async (payload: { targetUserId?: string; action?: string }, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'respond_friend_request', 20, 60_000)) {

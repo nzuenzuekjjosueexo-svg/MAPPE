@@ -588,8 +588,12 @@ if (broom.gamePhase === 'playing') {
     console.assert(humanLead.ok, `human lead in bot room: ${humanLead.error}`);
   }
   runBotsUntilIdle(bcode);
+  const phaseAfterBots: string = broom.gamePhase;
   console.assert(
-    broom.turn === null || (broom.turn.turnNumber ?? 0) >= 2 || broom.banque.length >= 2,
+    phaseAfterBots === 'finished' ||
+      broom.turn === null ||
+      (broom.turn.turnNumber ?? 0) >= 2 ||
+      broom.banque.length >= 2,
     'bots completed at least one trick',
   );
 }

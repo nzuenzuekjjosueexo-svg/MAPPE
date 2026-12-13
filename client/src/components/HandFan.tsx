@@ -4,6 +4,7 @@ import { sfx } from '../audio/sfx';
 import type { Card as CardType } from '../types';
 import { haptics } from '../utils/haptics';
 import { computeFan } from '../utils/fan';
+import { computeMobileHandLayout } from '../utils/handLayout';
 import { useCardDrag, type DropZoneRef } from '../hooks/useCardDrag';
 import { usePrefs } from '../prefs/PrefsContext';
 import { Card } from './Card';
@@ -239,25 +240,36 @@ export function HandFan({
 
   const slots = useMemo(
     () =>
-      computeFan(hand.length, {
-        compact,
-        hoveredIndex: emphasised,
-        selectedIndex: selectedIndex >= 0 ? selectedIndex : null,
-        draggingIndex: draggingIndex >= 0 ? draggingIndex : null,
-        reducedMotion,
-        cardW,
-        maxWidth,
-      }),
+      compact
+        ? []
+        : computeFan(hand.length, {
+            compact: false,
+            hoveredIndex: emphasised,
+            selectedIndex: selectedIndex >= 0 ? selectedIndex : null,
+            draggingIndex: draggingIndex >= 0 ? draggingIndex : null,
+            reducedMotion,
+            cardW,
+            maxWidth,
+          }),
     [hand.length, compact, emphasised, selectedIndex, draggingIndex, reducedMotion, cardW, maxWidth],
   );
 
+  const mobileLayout = useMemo(
+    () => (compact ? computeMobileHandLayout(hand.length, maxWidth) : null),
+    [compact, hand.length, maxWidth],
+  );
+
   const droop = slots.reduce((m, s) => Math.max(m, s.y), 0);
-  const cwVar = compact ? 'var(--cw-xl)' : 'var(--cw-lg)';
+  const cwVar = 'var(--cw-lg)';
   // Sur PC, l'overflow visible laisse le survol dépasser légèrement du bandeau
   // au lieu de figer une bande vide trop haute sous la table.
-  const padFactor = compact ? 0.32 : 0.2;
+  const padFactor = 0.2;
   const topPad = `calc(${cwVar} * ${padFactor})`;
-  const fanHeight = `calc(${cwVar} * (var(--card-ratio) + ${padFactor}) + ${Math.round(droop + (compact ? 10 : 4))}px)`;
+  const fanHeight = mobileLayout
+    ? mobileLayout.mode === 'row'
+      ? `${Math.ceil(mobileLayout.cardHeight + mobileLayout.topLiftPad + 4)}px`
+      : 'auto'
+    : `calc(${cwVar} * (var(--card-ratio) + ${padFactor}) + ${Math.round(droop + 4)}px)`;
 
   /* — Clavier : parcours de la main — */
   const focusIndex = useCallback((index: number) => {
@@ -305,10 +317,80 @@ export function HandFan({
     return (
       <div
         ref={rootRef}
-        className={['hand-fan', className].filter(Boolean).join(' ')}
-        style={{ '--fan-h': fanHeight } as CSSProperties}
+        className={['hand-fan', compact ? 'hand-fan--flat' : '', className].filter(Boolean).join(' ')}
+        style={{ '--fan-h': compact ? '72px' : fanHeight } as CSSProperties}
       >
         <p className="hand-fan__empty">{emptyLabel}</p>
+      </div>
+    );
+  }
+
+  if (compact && mobileLayout) {
+    return (
+      <div
+        ref={rootRef}
+        className={['hand-fan', 'hand-fan--flat', className].filter(Boolean).join(' ')}
+        data-mobile-layout={mobileLayout.mode}
+        style={
+          {
+            '--fan-h': fanHeight,
+            '--mobile-card-w': `${mobileLayout.cardWidth}px`,
+            '--mobile-col-gap': `${mobileLayout.gap}px`,
+            '--mobile-row-gap': `${mobileLayout.rowGap}px`,
+            '--mobile-top-pad': `${mobileLayout.topLiftPad}px`,
+          } as CSSProperties
+        }
+        role="group"
+        aria-label={ariaLabel ?? `Votre main, ${hand.length} carte${hand.length > 1 ? 's' : ''}`}
+      >
+        {hand.map((card, i) => {
+          const cardPlayable = isPlayable(card);
+          const blocked = disabled || !cardPlayable;
+          const dragStyle = getCardStyle(card.id);
+          const pointerProps = getCardProps(card.id);
+          const isCardSelected = activeSelectedId === card.id;
+          const isCardDragging = drag.cardId === card.id && drag.phase !== 'idle';
+
+          return (
+            <div
+              key={card.id}
+              ref={(el) => {
+                slotRefs.current[i] = el;
+              }}
+              style={{
+                position: 'relative',
+                flex: '0 0 auto',
+                width: `${mobileLayout.cardWidth}px`,
+                height: `${mobileLayout.cardHeight}px`,
+                zIndex: isCardDragging ? 120 : isCardSelected ? 20 : i,
+                touchAction: 'none',
+                WebkitTapHighlightColor: 'transparent',
+                ...dragStyle,
+              }}
+            >
+              <Card
+                card={card}
+                size="xl"
+                interactive
+                disabled={blocked}
+                dimmed={blocked}
+                playable={cardPlayable && !disabled}
+                hint={hint && cardPlayable && !disabled}
+                selected={isCardSelected}
+                dragging={isCardDragging}
+                tabIndex={0}
+                onKeyDown={handleKeyDown}
+                onFocus={() => setFocused(i)}
+                onBlur={() => setFocused((f) => (f === i ? null : f))}
+                onPointerDown={pointerProps.onPointerDown}
+                onPointerMove={pointerProps.onPointerMove}
+                onPointerUp={pointerProps.onPointerUp}
+                onPointerCancel={pointerProps.onPointerCancel}
+                onLostPointerCapture={pointerProps.onLostPointerCapture}
+              />
+            </div>
+          );
+        })}
       </div>
     );
   }
@@ -336,7 +418,7 @@ export function HandFan({
             ref={(el) => {
               slotRefs.current[i] = el;
             }}
-            onPointerEnter={compact ? undefined : () => setHovered(i)}
+            onPointerEnter={() => setHovered(i)}
             style={{
               position: 'absolute',
               left: '50%',
@@ -354,7 +436,7 @@ export function HandFan({
           >
             <Card
               card={card}
-              size={compact ? 'xl' : 'lg'}
+              size="lg"
               interactive
               disabled={blocked}
               dimmed={blocked}
@@ -367,7 +449,7 @@ export function HandFan({
               onFocus={() => setFocused(i)}
               onBlur={() => setFocused((f) => (f === i ? null : f))}
               onPointerDown={(e) => {
-                if (!compact) setHovered(i);
+                setHovered(i);
                 pointerProps.onPointerDown(e);
               }}
               onPointerMove={pointerProps.onPointerMove}

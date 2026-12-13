@@ -12,6 +12,12 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$",
           "description": "Firebase Auth UID of the profile owner (must equal request.auth.uid and document ID)."
         },
+        "playerTag": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(#[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6})?$",
+          "description": "Stable unique player identifier (#XXXXXX) or empty string while pending assignment."
+        },
         "displayName": {
           "type": "string",
           "maxLength": 20,
@@ -127,6 +133,10 @@
           "type": "array",
           "description": "Cosmetics purchased with gold coins in shop (format '<kind>:<id>', max 100 entries)."
         },
+        "friends": {
+          "type": "array",
+          "description": "Saved friend identifiers and names (format '#XXXXXX|DisplayName', max 100 entries)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -140,6 +150,7 @@
       },
       "required": [
         "ownerId",
+        "playerTag",
         "displayName",
         "gamesPlayed",
         "wins",
@@ -164,6 +175,7 @@
         "trickFx",
         "achievements",
         "purchasedCosmetics",
+        "friends",
         "createdAt",
         "updatedAt"
       ]

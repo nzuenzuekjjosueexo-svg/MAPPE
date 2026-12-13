@@ -71,6 +71,7 @@ interface ProfileProps {
   onDeleteAccount: () => Promise<boolean>;
   matchHistory?: MatchHistoryEntry[];
   onLoadMatchHistory?: () => Promise<void>;
+  onInspectPlayer?: (userId: string) => void;
 }
 
 const THEME_SWATCH: Record<string, string> = {
@@ -145,6 +146,7 @@ export function Profile({
   onDeleteAccount,
   matchHistory = [],
   onLoadMatchHistory,
+  onInspectPlayer,
 }: ProfileProps) {
   const { fxMult } = usePrefs();
   const { t } = useI18n();
@@ -582,6 +584,8 @@ export function Profile({
               <MatchHistoryList
                 matches={matchHistory}
                 viewerUserId={account?.userId ?? ''}
+                selfUserId={account?.userId ?? null}
+                onInspectPlayer={onInspectPlayer}
               />
             </section>
 

@@ -35,6 +35,10 @@ import type {
   UserDataExport,
   XpAward,
 } from './types.js';
+import {
+  normalizePlayerPlayProfile,
+  type PlayerPlayProfile,
+} from '../bot/playerProfileAnalyzer.js';
 import { computeEloUpdates, ELO_DEFAULT } from '../game/elo.js';
 import {
   buildDefaultDailyQuests,
@@ -78,7 +82,9 @@ import type { ServerErrorCode } from '../utils/errors.js';
 import {
   generatePlayerTag,
   normalizePlayerTag,
+  normalizeTagPrefix,
   parsePlayerLookupInput,
+  type PlayerSearchMode,
 } from '../utils/playerTag.js';
 import { sanitizeDisplayText } from '../utils/sanitize.js';
 import {
@@ -611,6 +617,23 @@ export class PostgresStore implements PersistenceStore {
 
       CREATE INDEX IF NOT EXISTS idx_matches_tournament
         ON matches (tournament_id, round, slot);
+
+      CREATE TABLE IF NOT EXISTS player_ai_profiles (
+        user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+        profile_json TEXT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS cloud_friend_links (
+        owner_user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        friend_tag TEXT NOT NULL,
+        friend_name TEXT NOT NULL DEFAULT '',
+        updated_at BIGINT NOT NULL,
+        PRIMARY KEY (owner_user_id, friend_tag)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_cloud_friend_links_tag
+        ON cloud_friend_links (friend_tag);
     `);
 
     await this.backfillMissingPlayerTags();
@@ -1708,24 +1731,42 @@ export class PostgresStore implements PersistenceStore {
         if (res.ok && res.value) avatarUrl = res.value;
       }
 
+      let nextPlayerTag = existing.playerTag;
+      const requestedTag = normalizePlayerTag(input.playerTag);
+      if (
+        requestedTag &&
+        requestedTag !== existing.playerTag &&
+        (isFreshServerProfile || !existing.playerTag || existing.playerTag === '#000000')
+      ) {
+        const collision = await client.query(
+          'SELECT 1 FROM users WHERE player_tag = $1 AND user_id != $2 LIMIT 1',
+          [requestedTag, userId],
+        );
+        if ((collision.rowCount ?? 0) === 0) {
+          nextPlayerTag = requestedTag;
+        }
+      }
+
       await client.query(
         `UPDATE users SET
-          display_name = $1,
-          card_back = $2,
-          preferred_table_theme = $3,
-          skin = $4,
-          avatar_url = $5,
-          name_style = $6,
-          player_title = $7,
-          avatar_frame = $8,
-          battle_banner = $9,
-          battle_stat = $10,
-          trick_fx = $11,
-          achievements_json = $12,
-          purchased_cosmetics_json = $13,
-          last_seen = $14
-        WHERE user_id = $15`,
+          player_tag = $1,
+          display_name = $2,
+          card_back = $3,
+          preferred_table_theme = $4,
+          skin = $5,
+          avatar_url = $6,
+          name_style = $7,
+          player_title = $8,
+          avatar_frame = $9,
+          battle_banner = $10,
+          battle_stat = $11,
+          trick_fx = $12,
+          achievements_json = $13,
+          purchased_cosmetics_json = $14,
+          last_seen = $15
+        WHERE user_id = $16`,
         [
+          nextPlayerTag,
           displayName,
           cardBack,
           preferredTableTheme,
@@ -1739,7 +1780,7 @@ export class PostgresStore implements PersistenceStore {
           trickFx,
           JSON.stringify(achievements),
           JSON.stringify(purchasedCosmetics),
-          Date.now(),
+          now,
           userId,
         ],
       );
@@ -1781,6 +1822,82 @@ export class PostgresStore implements PersistenceStore {
           userId,
         ],
       );
+
+      const upsertAcceptedFriendship = async (otherUserId: string) => {
+        if (!otherUserId || otherUserId === userId) return;
+        const [low, high] = userId < otherUserId ? [userId, otherUserId] : [otherUserId, userId];
+        const curRel = await client.query<{ status: string }>(
+          'SELECT status FROM friendships WHERE user_low = $1 AND user_high = $2 LIMIT 1',
+          [low, high],
+        );
+        if (curRel.rows.length === 0) {
+          await client.query(
+            `INSERT INTO friendships (user_low, user_high, status, requested_by, created_at, updated_at)
+             VALUES ($1, $2, 'accepted', $3, $4, $5)`,
+            [low, high, userId, now, now],
+          );
+        } else if (curRel.rows[0].status !== 'accepted') {
+          await client.query(
+            "UPDATE friendships SET status = 'accepted', updated_at = $1 WHERE user_low = $2 AND user_high = $3",
+            [now, low, high],
+          );
+        }
+      };
+
+      if (Array.isArray(input.friends)) {
+        const seenTags = new Set<string>();
+        for (const rawEntry of input.friends.slice(0, 100)) {
+          let rawTag = '';
+          let rawFriendName = '';
+          if (typeof rawEntry === 'string') {
+            const sep = rawEntry.indexOf('|');
+            rawTag = sep >= 0 ? rawEntry.slice(0, sep) : rawEntry;
+            rawFriendName = sep >= 0 ? rawEntry.slice(sep + 1) : '';
+          } else if (rawEntry && typeof rawEntry === 'object') {
+            rawTag = typeof rawEntry.playerTag === 'string' ? rawEntry.playerTag : '';
+            rawFriendName = typeof rawEntry.displayName === 'string' ? rawEntry.displayName : '';
+          }
+          const friendTag = normalizePlayerTag(rawTag);
+          if (!friendTag || friendTag === nextPlayerTag || seenTags.has(friendTag)) continue;
+          seenTags.add(friendTag);
+
+          const friendName = sanitizeDisplayText(rawFriendName).slice(0, 20);
+          const friendRes = await client.query<UserRow>(
+            `SELECT ${USER_COLS} FROM users WHERE player_tag = $1 LIMIT 1`,
+            [friendTag],
+          );
+          const friendRow = friendRes.rows[0];
+          if (friendRow && friendRow.user_id !== userId) {
+            await upsertAcceptedFriendship(friendRow.user_id);
+            await client.query(
+              'DELETE FROM cloud_friend_links WHERE owner_user_id = $1 AND friend_tag = $2',
+              [userId, friendTag],
+            );
+          } else {
+            await client.query(
+              `INSERT INTO cloud_friend_links (owner_user_id, friend_tag, friend_name, updated_at)
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT (owner_user_id, friend_tag) DO UPDATE SET
+                 friend_name = CASE WHEN EXCLUDED.friend_name != '' THEN EXCLUDED.friend_name ELSE cloud_friend_links.friend_name END,
+                 updated_at = EXCLUDED.updated_at`,
+              [userId, friendTag, friendName, now],
+            );
+          }
+        }
+      }
+
+      if (nextPlayerTag && nextPlayerTag !== '#000000') {
+        const waitingRes = await client.query<{ owner_user_id: string }>(
+          'SELECT owner_user_id FROM cloud_friend_links WHERE friend_tag = $1',
+          [nextPlayerTag],
+        );
+        for (const row of waitingRes.rows) {
+          if (row.owner_user_id && row.owner_user_id !== userId) {
+            await upsertAcceptedFriendship(row.owner_user_id);
+          }
+        }
+        await client.query('DELETE FROM cloud_friend_links WHERE friend_tag = $1', [nextPlayerTag]);
+      }
 
       const nextUser = (await this.getUserByIdWithClient(client, userId))!;
       const nextStats = await this.getStatsWithClient(client, userId);
@@ -2126,6 +2243,7 @@ export class PostgresStore implements PersistenceStore {
           const ta = trophies.find((t) => t.userId === p.userId);
           historyParticipants.push({
             userId: p.userId,
+            playerTag: u?.playerTag,
             displayName: u?.displayName || 'Invité',
             won: p.userId === winnerUserId,
             eliminated: p.eliminated,
@@ -2333,11 +2451,11 @@ export class PostgresStore implements PersistenceStore {
     query: string,
     viewerUserId: string,
     limit = 12,
+    mode: PlayerSearchMode = 'auto',
   ): Promise<PlayerSearchEntry[]> {
     const clean = query.trim();
     if (!clean) return [];
     const safeLimit = Math.max(1, Math.min(20, Math.floor(limit) || 12));
-    const { tag, namePart, hasHash } = parsePlayerLookupInput(clean);
 
     type SearchRow = {
       user_id: string;
@@ -2351,19 +2469,36 @@ export class PostgresStore implements PersistenceStore {
     };
 
     let rows: SearchRow[] = [];
-    if (hasHash && tag) {
-      const res = await this.pool.query<SearchRow>(
-        `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
-                COALESCE(s.trophies, 0) AS trophies
-         FROM users u
-         LEFT JOIN stats s ON s.user_id = u.user_id
-         WHERE u.player_tag = $1 AND u.user_id != $2
-         LIMIT 1`,
-        [tag, viewerUserId],
-      );
-      rows = res.rows;
-    } else if (namePart.length >= 2) {
-      const escaped = namePart.replace(/[\\%_]/g, '\\$&');
+    if (mode === 'tag') {
+      const prefix = normalizeTagPrefix(clean);
+      if (!prefix || prefix.length < 3) return [];
+      if (prefix.length === 7) {
+        const res = await this.pool.query<SearchRow>(
+          `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                  COALESCE(s.trophies, 0) AS trophies
+           FROM users u
+           LEFT JOIN stats s ON s.user_id = u.user_id
+           WHERE u.player_tag = $1 AND u.user_id != $2
+           LIMIT 1`,
+          [prefix, viewerUserId],
+        );
+        rows = res.rows;
+      } else {
+        const res = await this.pool.query<SearchRow>(
+          `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                  COALESCE(s.trophies, 0) AS trophies
+           FROM users u
+           LEFT JOIN stats s ON s.user_id = u.user_id
+           WHERE u.user_id != $1 AND u.player_tag LIKE $2
+           ORDER BY COALESCE(s.trophies, 0) DESC, u.last_seen DESC
+           LIMIT $3`,
+          [viewerUserId, `${prefix}%`, safeLimit],
+        );
+        rows = res.rows;
+      }
+    } else if (mode === 'name') {
+      if (clean.length < 2) return [];
+      const escaped = clean.replace(/[\\%_]/g, '\\$&');
       const res = await this.pool.query<SearchRow>(
         `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
                 COALESCE(s.trophies, 0) AS trophies
@@ -2371,24 +2506,58 @@ export class PostgresStore implements PersistenceStore {
          LEFT JOIN stats s ON s.user_id = u.user_id
          WHERE u.user_id != $1
            AND (
-             ($2::text IS NOT NULL AND u.player_tag = $2)
-             OR LOWER(u.display_name) LIKE LOWER($3) ESCAPE '\\'
-             OR LOWER(u.username) = LOWER($4)
+             LOWER(u.display_name) LIKE LOWER($2) ESCAPE '\\'
+             OR LOWER(u.username) = LOWER($3)
            )
          ORDER BY
-           CASE
-             WHEN ($2::text IS NOT NULL AND u.player_tag = $2) THEN 0
-             WHEN LOWER(u.display_name) = LOWER($4) THEN 1
-             ELSE 2
-           END,
+           CASE WHEN LOWER(u.display_name) = LOWER($3) THEN 0 ELSE 1 END,
            COALESCE(s.trophies, 0) DESC,
            u.last_seen DESC
-         LIMIT $5`,
-        [viewerUserId, tag, `%${escaped}%`, namePart, safeLimit],
+         LIMIT $4`,
+        [viewerUserId, `%${escaped}%`, clean, safeLimit],
       );
       rows = res.rows;
     } else {
-      return [];
+      const { tag, namePart, hasHash } = parsePlayerLookupInput(clean);
+      if (hasHash && tag) {
+        const res = await this.pool.query<SearchRow>(
+          `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                  COALESCE(s.trophies, 0) AS trophies
+           FROM users u
+           LEFT JOIN stats s ON s.user_id = u.user_id
+           WHERE u.player_tag = $1 AND u.user_id != $2
+           LIMIT 1`,
+          [tag, viewerUserId],
+        );
+        rows = res.rows;
+      } else if (namePart.length >= 2) {
+        const escaped = namePart.replace(/[\\%_]/g, '\\$&');
+        const res = await this.pool.query<SearchRow>(
+          `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                  COALESCE(s.trophies, 0) AS trophies
+           FROM users u
+           LEFT JOIN stats s ON s.user_id = u.user_id
+           WHERE u.user_id != $1
+             AND (
+               ($2::text IS NOT NULL AND u.player_tag = $2)
+               OR LOWER(u.display_name) LIKE LOWER($3) ESCAPE '\\'
+               OR LOWER(u.username) = LOWER($4)
+             )
+           ORDER BY
+             CASE
+               WHEN ($2::text IS NOT NULL AND u.player_tag = $2) THEN 0
+               WHEN LOWER(u.display_name) = LOWER($4) THEN 1
+               ELSE 2
+             END,
+             COALESCE(s.trophies, 0) DESC,
+             u.last_seen DESC
+           LIMIT $5`,
+          [viewerUserId, tag, `%${escaped}%`, namePart, safeLimit],
+        );
+        rows = res.rows;
+      } else {
+        return [];
+      }
     }
 
     const out: PlayerSearchEntry[] = [];
@@ -2439,12 +2608,14 @@ export class PostgresStore implements PersistenceStore {
     const friends: FriendEntry[] = [];
     const incoming: FriendEntry[] = [];
     const outgoing: FriendEntry[] = [];
+    const acceptedTags = new Set<string>();
 
     for (const r of res.rows) {
       const trophies = Number(r.trophies ?? 0);
+      const tag = normalizePlayerTag(r.player_tag) ?? '#000000';
       const entry: FriendEntry = {
         userId: r.user_id,
-        playerTag: normalizePlayerTag(r.player_tag) ?? '#000000',
+        playerTag: tag,
         displayName: r.display_name || 'Invité',
         avatarUrl: r.avatar_url ?? null,
         nameStyle: isNameStyleId(r.name_style) ? r.name_style : DEFAULT_NAME_STYLE,
@@ -2456,11 +2627,44 @@ export class PostgresStore implements PersistenceStore {
       };
       if (r.status === 'accepted') {
         friends.push(entry);
+        if (tag !== '#000000') acceptedTags.add(tag);
       } else if (r.requested_by === userId) {
         outgoing.push(entry);
       } else {
         incoming.push(entry);
       }
+    }
+
+    const cloudRes = await this.pool.query<{
+      friend_tag: string;
+      friend_name: string;
+      updated_at: string | number;
+    }>(
+      `SELECT friend_tag, friend_name, updated_at
+       FROM cloud_friend_links
+       WHERE owner_user_id = $1
+       ORDER BY updated_at DESC
+       LIMIT 100`,
+      [userId],
+    );
+
+    for (const link of cloudRes.rows) {
+      const tag = normalizePlayerTag(link.friend_tag);
+      if (!tag || acceptedTags.has(tag)) continue;
+      acceptedTags.add(tag);
+      friends.push({
+        userId: `cloud:${tag}`,
+        playerTag: tag,
+        displayName: link.friend_name || `Joueur ${tag}`,
+        avatarUrl: null,
+        nameStyle: DEFAULT_NAME_STYLE,
+        avatarFrame: DEFAULT_AVATAR_FRAME,
+        playerTitle: DEFAULT_PLAYER_TITLE,
+        trophies: 0,
+        rank: rankForTrophies(0),
+        createdAt: Number(link.updated_at),
+        pendingCloud: true,
+      });
     }
 
     return { friends, incoming, outgoing };
@@ -2469,15 +2673,23 @@ export class PostgresStore implements PersistenceStore {
   async sendFriendRequest(
     requesterId: string,
     targetIdentifier: string,
+    mode: PlayerSearchMode = 'auto',
   ): Promise<{ ok: boolean; code?: ServerErrorCode; error?: string; targetUserId?: string }> {
     const clean = targetIdentifier.trim();
     if (!clean) return { ok: false, code: 'INVALID_ACTION', error: 'Pseudo ou identifiant requis.' };
 
-    const { tag, hasHash } = parsePlayerLookupInput(clean);
     let target: StoredUser | null = null;
-    if (hasHash && tag) {
-      target = await this.getUserByPlayerTag(tag);
-    } else {
+    if (mode === 'tag') {
+      const exactTag = normalizePlayerTag(clean);
+      if (!exactTag) {
+        return {
+          ok: false,
+          code: 'INVALID_ACTION',
+          error: 'Identifiant invalide (ex. #K7M4P9 ou K7M4P9).',
+        };
+      }
+      target = await this.getUserByPlayerTag(exactTag);
+    } else if (mode === 'name') {
       target = (await this.getUserById(clean)) ?? (await this.getUserByUsername(clean));
       if (!target) {
         const byDisplay = await this.pool.query<UserRow>(
@@ -2489,13 +2701,35 @@ export class PostgresStore implements PersistenceStore {
             ok: false,
             code: 'AMBIGUOUS_PLAYER',
             error:
-              'Plusieurs joueurs portent ce pseudo. Précisez son identifiant unique (ex. #K7M4P9).',
+              'Plusieurs joueurs portent ce pseudo. Choisissez le bon joueur dans la liste ci-dessous.',
           };
         }
         if (byDisplay.rows[0]) target = mapUser(byDisplay.rows[0]);
       }
-      if (!target && tag) {
+    } else {
+      const { tag, hasHash } = parsePlayerLookupInput(clean);
+      if (hasHash && tag) {
         target = await this.getUserByPlayerTag(tag);
+      } else {
+        target = (await this.getUserById(clean)) ?? (await this.getUserByUsername(clean));
+        if (!target) {
+          const byDisplay = await this.pool.query<UserRow>(
+            `SELECT ${USER_COLS} FROM users WHERE LOWER(display_name) = LOWER($1) AND user_id != $2 LIMIT 2`,
+            [clean, requesterId],
+          );
+          if (byDisplay.rows.length > 1) {
+            return {
+              ok: false,
+              code: 'AMBIGUOUS_PLAYER',
+              error:
+                'Plusieurs joueurs portent ce pseudo. Choisissez le joueur dans la liste ou utilisez son identifiant.',
+            };
+          }
+          if (byDisplay.rows[0]) target = mapUser(byDisplay.rows[0]);
+        }
+        if (!target && tag) {
+          target = await this.getUserByPlayerTag(tag);
+        }
       }
     }
 
@@ -2543,12 +2777,41 @@ export class PostgresStore implements PersistenceStore {
     if (!otherUserId || otherUserId === userId) {
       return { ok: false, error: 'Joueur invalide.' };
     }
+    if (otherUserId.startsWith('cloud:')) {
+      if (action !== 'decline' && action !== 'remove') {
+        return { ok: false, error: 'Action invalide.' };
+      }
+      const tag = normalizePlayerTag(otherUserId.slice('cloud:'.length));
+      if (tag) {
+        await this.pool.query(
+          'DELETE FROM cloud_friend_links WHERE owner_user_id = $1 AND friend_tag = $2',
+          [userId, tag],
+        );
+      }
+      return { ok: true };
+    }
     const [low, high] = userId < otherUserId ? [userId, otherUserId] : [otherUserId, userId];
     if (action === 'decline' || action === 'remove') {
       await this.pool.query('DELETE FROM friendships WHERE user_low = $1 AND user_high = $2', [
         low,
         high,
       ]);
+      const [self, other] = await Promise.all([
+        this.getUserById(userId),
+        this.getUserById(otherUserId),
+      ]);
+      if (other?.playerTag) {
+        await this.pool.query(
+          'DELETE FROM cloud_friend_links WHERE owner_user_id = $1 AND friend_tag = $2',
+          [userId, other.playerTag],
+        );
+      }
+      if (self?.playerTag) {
+        await this.pool.query(
+          'DELETE FROM cloud_friend_links WHERE owner_user_id = $1 AND friend_tag = $2',
+          [otherUserId, self.playerTag],
+        );
+      }
       return { ok: true };
     }
 
@@ -2853,6 +3116,34 @@ export class PostgresStore implements PersistenceStore {
       out.push({ tournament, players, matches });
     }
     return out;
+  }
+
+  async getPlayerPlayProfile(userId: string): Promise<PlayerPlayProfile | null> {
+    const res = await this.pool.query<{ profile_json: string; updated_at: string | number }>(
+      'SELECT profile_json, updated_at FROM player_ai_profiles WHERE user_id = $1',
+      [userId],
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    try {
+      const parsed = JSON.parse(row.profile_json);
+      return normalizePlayerPlayProfile(userId, parsed, Number(row.updated_at) || Date.now());
+    } catch {
+      return null;
+    }
+  }
+
+  async upsertPlayerPlayProfile(profile: PlayerPlayProfile): Promise<void> {
+    const normalized = normalizePlayerPlayProfile(profile.userId, profile, profile.updatedAt);
+    await this.pool.query(
+      `INSERT INTO player_ai_profiles (user_id, profile_json, updated_at)
+      SELECT $1, $2, $3
+      WHERE EXISTS (SELECT 1 FROM users WHERE user_id = $1)
+      ON CONFLICT(user_id) DO UPDATE SET
+        profile_json = EXCLUDED.profile_json,
+        updated_at = EXCLUDED.updated_at`,
+      [normalized.userId, JSON.stringify(normalized), normalized.updatedAt],
+    );
   }
 
   async close(): Promise<void> {

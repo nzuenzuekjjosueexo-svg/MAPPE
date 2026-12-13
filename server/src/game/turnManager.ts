@@ -8,9 +8,15 @@ import type {
 } from '../types/game.js';
 import {
   cardsEqual,
+  compareRanks,
   findCardInHand,
   removeCardFromHand,
 } from './cards.js';
+import {
+  createEmptyMatchTelemetry,
+  recordHumanCardDecision,
+  recordHumanDumpAllDecision,
+} from '../bot/playerProfileAnalyzer.js';
 import {
   allHandsEmpty,
   dealHands,
@@ -472,6 +478,7 @@ function recordGameStats(
   // Nothing meaningful to record (no players) — skip silently.
   if (participants.length === 0) return;
 
+  const isBotMatch = room.playerOrder.some((id) => id.startsWith('bot_'));
   const result: GameResultInput = {
     roomCode: room.code,
     startedAt: room.startedAt,
@@ -480,6 +487,8 @@ function recordGameStats(
     winnerUserId: winnerId || null,
     participants,
     specialMove: room.specialMove,
+    isBotMatch,
+    humanTelemetry: room.humanTelemetry ? { ...room.humanTelemetry } : undefined,
   };
 
   try {
@@ -573,6 +582,20 @@ export function playerPlayCard(
       return { ok: false, error: 'Le meneur a déjà joué ce tour.' };
     }
 
+    if (!playerId.startsWith('bot_')) {
+      if (!room.humanTelemetry) room.humanTelemetry = {};
+      if (!room.humanTelemetry[playerId]) {
+        room.humanTelemetry[playerId] = createEmptyMatchTelemetry();
+      }
+      recordHumanCardDecision(room.humanTelemetry[playerId], {
+        card,
+        isLeader: true,
+        turnNumber: turn.turnNumber,
+        canBeatCurrentBest: false,
+        beatsCurrentBest: false,
+      });
+    }
+
     player.hand = removeCardFromHand(player.hand, card);
     turn.plays[playerId] = card;
     turn.demandedSuit = card.suit;
@@ -625,6 +648,38 @@ export function playerPlayCard(
       ok: false,
       error: 'Coup illégal : vous devez suivre la couleur demandée si possible.',
     };
+  }
+
+  if (!playerId.startsWith('bot_')) {
+    let bestInSuit: Card | null = null;
+    for (const played of Object.values(turn.plays)) {
+      if (played.suit !== turn.demandedSuit) continue;
+      if (!bestInSuit || compareRanks(played.rank, bestInSuit.rank) > 0) {
+        bestInSuit = played;
+      }
+    }
+    const canBeatCurrentBest = Boolean(
+      bestInSuit &&
+        validPlays.some(
+          (c) => c.suit === turn.demandedSuit && compareRanks(c.rank, bestInSuit!.rank) > 0,
+        ),
+    );
+    const beatsCurrentBest = Boolean(
+      bestInSuit &&
+        card.suit === turn.demandedSuit &&
+        compareRanks(card.rank, bestInSuit.rank) > 0,
+    );
+    if (!room.humanTelemetry) room.humanTelemetry = {};
+    if (!room.humanTelemetry[playerId]) {
+      room.humanTelemetry[playerId] = createEmptyMatchTelemetry();
+    }
+    recordHumanCardDecision(room.humanTelemetry[playerId], {
+      card,
+      isLeader: false,
+      turnNumber: turn.turnNumber,
+      canBeatCurrentBest,
+      beatsCurrentBest,
+    });
   }
 
   player.hand = removeCardFromHand(player.hand, card);
@@ -862,6 +917,13 @@ export function playerDumpAll(roomCode: string, playerId: string): DumpAllResult
 
   const dumpedCards = [...player.hand];
   const sum = dumpedCards.reduce((s, c) => s + c.rank, 0);
+  if (!playerId.startsWith('bot_')) {
+    if (!room.humanTelemetry) room.humanTelemetry = {};
+    if (!room.humanTelemetry[playerId]) {
+      room.humanTelemetry[playerId] = createEmptyMatchTelemetry();
+    }
+    recordHumanDumpAllDecision(room.humanTelemetry[playerId], sum <= 21);
+  }
   room.banque.push(...dumpedCards);
   player.hand = [];
 

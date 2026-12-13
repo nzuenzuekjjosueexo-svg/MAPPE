@@ -67,6 +67,23 @@ service cloud.firestore {
         ));
     }
 
+    function isValidPlayerTagField(val) {
+      return val is string
+        && val.size() <= 10
+        && (val == '' || val.matches('^#[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$'));
+    }
+
+    function isValidFriendsList(listVal) {
+      return listVal is list
+        && listVal.size() <= 100
+        && (listVal.size() == 0 || (
+          listVal[0] is string
+          && listVal[0].size() >= 7
+          && listVal[0].size() <= 32
+          && listVal[0].matches('^#[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}(\\|[^\\r\\n]{0,20})?$')
+        ));
+    }
+
     function isValidPackMeta(meta) {
       return meta is map
         && meta.keys().hasAll([
@@ -112,6 +129,7 @@ service cloud.firestore {
     function isValidUserProfile(data) {
       return data.keys().hasAll([
           'ownerId',
+          'playerTag',
           'displayName',
           'gamesPlayed',
           'wins',
@@ -136,11 +154,13 @@ service cloud.firestore {
           'trickFx',
           'achievements',
           'purchasedCosmetics',
+          'friends',
           'createdAt',
           'updatedAt'
         ])
         && data.keys().hasOnly([
           'ownerId',
+          'playerTag',
           'displayName',
           'gamesPlayed',
           'wins',
@@ -165,11 +185,13 @@ service cloud.firestore {
           'trickFx',
           'achievements',
           'purchasedCosmetics',
+          'friends',
           'createdAt',
           'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
+        && isValidPlayerTagField(data.playerTag)
         && data.displayName is string
         && data.displayName.size() <= 20
         && data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 1000000
@@ -195,6 +217,7 @@ service cloud.firestore {
         && isShortSlug(data.trickFx, 40)
         && isValidAchievementList(data.achievements)
         && isValidPurchasedCosmeticsList(data.purchasedCosmetics)
+        && isValidFriendsList(data.friends)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -230,6 +253,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
+          'playerTag',
           'displayName',
           'gamesPlayed',
           'wins',
@@ -254,6 +278,7 @@ service cloud.firestore {
           'trickFx',
           'achievements',
           'purchasedCosmetics',
+          'friends',
           'updatedAt'
         ]);
 

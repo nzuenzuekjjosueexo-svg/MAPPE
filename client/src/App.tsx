@@ -429,6 +429,9 @@ export function App() {
           cosmetics={game.cosmetics}
           matchHistory={game.matchHistory}
           onLoadMatchHistory={game.loadMatchHistory}
+          onInspectPlayer={(uid) => {
+            void game.openPublicProfile(uid);
+          }}
           onLoadCosmetics={game.getCosmetics}
           onSelectCardBack={handleSelectCardBack}
           onSelectTableTheme={handleSelectTableTheme}
@@ -619,6 +622,9 @@ export function App() {
         onAddFriend={game.sendFriendRequest}
         onRespondFriend={game.respondFriendRequest}
         onReportPlayer={game.reportPlayer}
+        onInspectPlayer={(uid) => {
+          void game.openPublicProfile(uid);
+        }}
       />
 
       <MysteryPackModal
@@ -626,12 +632,6 @@ export function App() {
         connected={game.connected}
         pendingPacks={
           game.stats?.economy?.pendingPacks ?? game.cosmetics?.economy?.pendingPacks ?? []
-        }
-        pityMythic={
-          game.stats?.economy?.pityMythic ?? game.cosmetics?.economy?.pityMythic ?? 0
-        }
-        pityLegendary={
-          game.stats?.economy?.pityLegendary ?? game.cosmetics?.economy?.pityLegendary ?? 0
         }
         onOpenPack={openMysteryPack}
         onEquipSkin={handleSelectSkin}

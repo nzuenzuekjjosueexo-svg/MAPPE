@@ -437,7 +437,7 @@ export function Home({
             {panel === 'bots' && (
               <div className="mt-3 studio-subcard p-4 flex flex-col gap-3 animate-fade-in">
                 <p className="text-xs text-[#B4BECB] leading-relaxed">
-                  Entraînement hors classement : règles identiques au multijoueur en ligne.
+                  Entraînement hors classement : l’IA s’adapte progressivement à votre style de jeu.
                 </p>
                 <div className="grid grid-cols-3 gap-1 seg-track">
                   {([1, 2, 3] as const).map((n) => (

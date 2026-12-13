@@ -277,7 +277,7 @@ class FxEngine {
     }
 
     // Onglet réveillé après une pause : un dt énorme téléporterait tout.
-    const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (ts - this.lastTs) / 1000));
     this.lastTs = ts;
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -297,7 +297,7 @@ class FxEngine {
       p.y += p.vy * dt;
       p.angle += p.spin * dt;
 
-      const alpha = Math.min(1, p.life / (p.maxLife * 0.45));
+      const alpha = Math.max(0, Math.min(1, p.life / (p.maxLife * 0.45)));
       ctx.globalAlpha = alpha;
       ctx.fillStyle = `hsl(${p.hue} ${p.sat}% ${p.light}%)`;
 
@@ -310,8 +310,9 @@ class FxEngine {
         ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * Math.abs(Math.cos(p.angle * 1.7)) * 1.6);
         ctx.restore();
       } else {
+        const radius = Math.max(0.1, p.size * (0.4 + 0.6 * alpha));
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (0.4 + 0.6 * alpha), 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -323,8 +324,8 @@ class FxEngine {
         this.waves.splice(i, 1);
         continue;
       }
-      const t = 1 - w.life / w.maxLife;
-      w.r = 6 + (w.maxR - 6) * (1 - Math.pow(1 - t, 3));
+      const t = Math.max(0, Math.min(1, 1 - w.life / w.maxLife));
+      w.r = Math.max(0.5, 6 + (w.maxR - 6) * (1 - Math.pow(1 - t, 3)));
       ctx.globalAlpha = (1 - t) * 0.5;
       ctx.strokeStyle = `hsl(${w.hue} 90% 68%)`;
       ctx.lineWidth = Math.max(1, 4 * (1 - t));

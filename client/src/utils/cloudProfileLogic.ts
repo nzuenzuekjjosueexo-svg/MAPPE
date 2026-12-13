@@ -1,6 +1,7 @@
 import type {
   AccountStatus,
   CosmeticCatalogueAck,
+  FriendsOverview,
   PendingPackView,
   PlayerEconomyStateView,
   UserStats,
@@ -16,6 +17,7 @@ export const ALLOWED_ACHIEVEMENTS = [
 
 export interface CloudProfileSnapshot {
   ownerId: string;
+  playerTag: string;
   displayName: string;
   gamesPlayed: number;
   wins: number;
@@ -40,6 +42,7 @@ export interface CloudProfileSnapshot {
   trickFx: string;
   achievements: string[];
   purchasedCosmetics: string[];
+  friends: string[];
 }
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
@@ -59,6 +62,44 @@ function cleanSlug(value: unknown, fallback: string, allowEmpty = false): string
 export function cleanDisplayName(value: unknown): string {
   if (typeof value !== 'string') return '';
   return value.replace(/\s+/g, ' ').trim().slice(0, 20);
+}
+
+export function sanitizePlayerTag(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const compact = value.replace(/\s+/g, '').replace(/^#+/, '').toUpperCase();
+  return /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/.test(compact) ? `#${compact}` : '';
+}
+
+export function extractFriendTagFromCloudEntry(entry: string): string {
+  const sep = entry.indexOf('|');
+  return sanitizePlayerTag(sep >= 0 ? entry.slice(0, sep) : entry);
+}
+
+export function sanitizeFriendsList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const byTag = new Map<string, string>();
+  for (const item of value) {
+    if (byTag.size >= 100) break;
+    let rawTag = '';
+    let rawName = '';
+    if (typeof item === 'string') {
+      const sep = item.indexOf('|');
+      rawTag = sep >= 0 ? item.slice(0, sep) : item;
+      rawName = sep >= 0 ? item.slice(sep + 1) : '';
+    } else if (item && typeof item === 'object') {
+      const obj = item as Record<string, unknown>;
+      rawTag = typeof obj.playerTag === 'string' ? obj.playerTag : '';
+      rawName = typeof obj.displayName === 'string' ? obj.displayName : '';
+    }
+    const tag = sanitizePlayerTag(rawTag);
+    if (!tag) continue;
+    const cleanName = cleanDisplayName(rawName.replace(/\|/g, ' '));
+    const encoded = cleanName ? `${tag}|${cleanName}` : tag;
+    if (!byTag.has(tag) || (cleanName && byTag.get(tag) === tag)) {
+      byTag.set(tag, encoded);
+    }
+  }
+  return Array.from(byTag.values()).sort((a, b) => a.localeCompare(b));
 }
 
 function utcDayKey(nowMs: number = Date.now()): string {
@@ -186,8 +227,11 @@ export function sanitizeCloudProfileInput(
     ),
   ).slice(0, 100);
 
+  const friends = sanitizeFriendsList(raw.friends);
+
   return {
     ownerId: uid,
+    playerTag: sanitizePlayerTag(raw.playerTag),
     displayName: cleanDisplayName(raw.displayName),
     gamesPlayed: clampInt(raw.gamesPlayed, 0, 1_000_000, 0),
     wins: clampInt(raw.wins, 0, 1_000_000, 0),
@@ -212,6 +256,7 @@ export function sanitizeCloudProfileInput(
     trickFx: cleanSlug(raw.trickFx, 'classique').toLowerCase(),
     achievements,
     purchasedCosmetics,
+    friends,
   };
 }
 
@@ -221,8 +266,10 @@ export function buildCloudSnapshotFromState(
   stats: UserStats | null,
   cosmetics: CosmeticCatalogueAck | null,
   fallbackDisplayName = '',
+  friendsOverview: FriendsOverview | null = null,
 ): CloudProfileSnapshot {
   return sanitizeCloudProfileInput(uid, {
+    playerTag: account?.playerTag ?? '',
     displayName: account?.displayName || fallbackDisplayName,
     gamesPlayed: stats?.gamesPlayed ?? 0,
     wins: stats?.wins ?? 0,
@@ -249,6 +296,7 @@ export function buildCloudSnapshotFromState(
     achievements: cosmetics?.achievements ?? account?.achievements ?? [],
     purchasedCosmetics:
       cosmetics?.purchasedCosmetics ?? account?.purchasedCosmetics ?? [],
+    friends: friendsOverview?.friends ?? [],
   });
 }
 
@@ -312,6 +360,20 @@ export function shouldRestoreCloudToServer(
     !hasCustomCosmetics(server)
   ) {
     return true;
+  }
+
+  if (cloud.playerTag && server.gamesPlayed === 0 && server.playerTag !== cloud.playerTag) {
+    return true;
+  }
+
+  if (cloud.friends.length > 0) {
+    const serverFriendTags = new Set(server.friends.map(extractFriendTagFromCloudEntry));
+    for (const entry of cloud.friends) {
+      const tag = extractFriendTagFromCloudEntry(entry);
+      if (tag && !serverFriendTags.has(tag)) {
+        return true;
+      }
+    }
   }
 
   if (cloudAvatarUrl && !serverAvatarUrl) return true;

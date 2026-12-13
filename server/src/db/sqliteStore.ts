@@ -37,6 +37,10 @@ import type {
   UserDataExport,
   XpAward,
 } from './types.js';
+import {
+  normalizePlayerPlayProfile,
+  type PlayerPlayProfile,
+} from '../bot/playerProfileAnalyzer.js';
 import { computeEloUpdates, ELO_DEFAULT } from '../game/elo.js';
 import {
   buildDefaultDailyQuests,
@@ -80,7 +84,9 @@ import type { ServerErrorCode } from '../utils/errors.js';
 import {
   generatePlayerTag,
   normalizePlayerTag,
+  normalizeTagPrefix,
   parsePlayerLookupInput,
+  type PlayerSearchMode,
 } from '../utils/playerTag.js';
 import { sanitizeDisplayText } from '../utils/sanitize.js';
 import {
@@ -558,6 +564,22 @@ export class SqliteStore implements PersistenceStore {
       );
 
       CREATE INDEX IF NOT EXISTS idx_matches_tournament ON matches(tournament_id, round, slot);
+
+      CREATE TABLE IF NOT EXISTS player_ai_profiles (
+        user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+        profile_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS cloud_friend_links (
+        owner_user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        friend_tag TEXT NOT NULL,
+        friend_name TEXT NOT NULL DEFAULT '',
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (owner_user_id, friend_tag)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_cloud_friend_links_tag ON cloud_friend_links(friend_tag);
     `);
 
     const cols = this.db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
@@ -1661,9 +1683,25 @@ export class SqliteStore implements PersistenceStore {
         if (res.ok && res.value) avatarUrl = res.value;
       }
 
+      let nextPlayerTag = existing.playerTag;
+      const requestedTag = normalizePlayerTag(input.playerTag);
+      if (
+        requestedTag &&
+        requestedTag !== existing.playerTag &&
+        (isFreshServerProfile || !existing.playerTag || existing.playerTag === '#000000')
+      ) {
+        const collision = this.db
+          .prepare('SELECT 1 FROM users WHERE player_tag = ? AND user_id != ? LIMIT 1')
+          .get(requestedTag, userId);
+        if (!collision) {
+          nextPlayerTag = requestedTag;
+        }
+      }
+
       this.db
         .prepare(
           `UPDATE users SET
+            player_tag = ?,
             display_name = ?,
             card_back = ?,
             preferred_table_theme = ?,
@@ -1681,6 +1719,7 @@ export class SqliteStore implements PersistenceStore {
           WHERE user_id = ?`,
         )
         .run(
+          nextPlayerTag,
           displayName,
           cardBack,
           preferredTableTheme,
@@ -1694,7 +1733,7 @@ export class SqliteStore implements PersistenceStore {
           trickFx,
           JSON.stringify(achievements),
           JSON.stringify(purchasedCosmetics),
-          Date.now(),
+          now,
           userId,
         );
 
@@ -1736,6 +1775,78 @@ export class SqliteStore implements PersistenceStore {
           JSON.stringify(economy),
           userId,
         );
+
+      const upsertAcceptedFriendship = (otherUserId: string) => {
+        if (!otherUserId || otherUserId === userId) return;
+        const [low, high] = userId < otherUserId ? [userId, otherUserId] : [otherUserId, userId];
+        const curRel = this.db
+          .prepare('SELECT status FROM friendships WHERE user_low = ? AND user_high = ? LIMIT 1')
+          .get(low, high) as { status: string } | undefined;
+        if (!curRel) {
+          this.db
+            .prepare(
+              `INSERT INTO friendships (user_low, user_high, status, requested_by, created_at, updated_at)
+               VALUES (?, ?, 'accepted', ?, ?, ?)`,
+            )
+            .run(low, high, userId, now, now);
+        } else if (curRel.status !== 'accepted') {
+          this.db
+            .prepare(
+              "UPDATE friendships SET status = 'accepted', updated_at = ? WHERE user_low = ? AND user_high = ?",
+            )
+            .run(now, low, high);
+        }
+      };
+
+      if (Array.isArray(input.friends)) {
+        const seenTags = new Set<string>();
+        for (const rawEntry of input.friends.slice(0, 100)) {
+          let rawTag = '';
+          let rawFriendName = '';
+          if (typeof rawEntry === 'string') {
+            const sep = rawEntry.indexOf('|');
+            rawTag = sep >= 0 ? rawEntry.slice(0, sep) : rawEntry;
+            rawFriendName = sep >= 0 ? rawEntry.slice(sep + 1) : '';
+          } else if (rawEntry && typeof rawEntry === 'object') {
+            rawTag = typeof rawEntry.playerTag === 'string' ? rawEntry.playerTag : '';
+            rawFriendName = typeof rawEntry.displayName === 'string' ? rawEntry.displayName : '';
+          }
+          const friendTag = normalizePlayerTag(rawTag);
+          if (!friendTag || friendTag === nextPlayerTag || seenTags.has(friendTag)) continue;
+          seenTags.add(friendTag);
+
+          const friendName = sanitizeDisplayText(rawFriendName).slice(0, 20);
+          const friendUser = this.getUserByPlayerTagSync(friendTag);
+          if (friendUser && friendUser.userId !== userId) {
+            upsertAcceptedFriendship(friendUser.userId);
+            this.db
+              .prepare('DELETE FROM cloud_friend_links WHERE owner_user_id = ? AND friend_tag = ?')
+              .run(userId, friendTag);
+          } else {
+            this.db
+              .prepare(
+                `INSERT INTO cloud_friend_links (owner_user_id, friend_tag, friend_name, updated_at)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT(owner_user_id, friend_tag) DO UPDATE SET
+                   friend_name = CASE WHEN excluded.friend_name != '' THEN excluded.friend_name ELSE cloud_friend_links.friend_name END,
+                   updated_at = excluded.updated_at`,
+              )
+              .run(userId, friendTag, friendName, now);
+          }
+        }
+      }
+
+      if (nextPlayerTag && nextPlayerTag !== '#000000') {
+        const waitingOwners = this.db
+          .prepare('SELECT owner_user_id FROM cloud_friend_links WHERE friend_tag = ?')
+          .all(nextPlayerTag) as Array<{ owner_user_id: string }>;
+        for (const row of waitingOwners) {
+          if (row.owner_user_id && row.owner_user_id !== userId) {
+            upsertAcceptedFriendship(row.owner_user_id);
+          }
+        }
+        this.db.prepare('DELETE FROM cloud_friend_links WHERE friend_tag = ?').run(nextPlayerTag);
+      }
 
       const nextUser = this.getUserByIdSync(userId)!;
       const nextStats = this.getStatsSync(userId);
@@ -1979,6 +2090,7 @@ export class SqliteStore implements PersistenceStore {
           const ta = trophies.find((t) => t.userId === p.userId);
           return {
             userId: p.userId,
+            playerTag: u?.playerTag,
             displayName: u?.displayName || 'Invité',
             won: p.userId === winnerUserId,
             eliminated: p.eliminated,
@@ -2262,11 +2374,11 @@ export class SqliteStore implements PersistenceStore {
     query: string,
     viewerUserId: string,
     limit = 12,
+    mode: PlayerSearchMode = 'auto',
   ): Promise<PlayerSearchEntry[]> {
     const clean = query.trim();
     if (!clean) return [];
     const safeLimit = Math.max(1, Math.min(20, Math.floor(limit) || 12));
-    const { tag, namePart, hasHash } = parsePlayerLookupInput(clean);
 
     type SearchRow = {
       user_id: string;
@@ -2280,19 +2392,36 @@ export class SqliteStore implements PersistenceStore {
     };
 
     let rows: SearchRow[] = [];
-    if (hasHash && tag) {
-      rows = this.db
-        .prepare(
-          `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
-                  COALESCE(s.trophies, 0) AS trophies
-           FROM users u
-           LEFT JOIN stats s ON s.user_id = u.user_id
-           WHERE u.player_tag = ? AND u.user_id != ?
-           LIMIT 1`,
-        )
-        .all(tag, viewerUserId) as SearchRow[];
-    } else if (namePart.length >= 2) {
-      const escaped = namePart.replace(/[\\%_]/g, '\\$&');
+    if (mode === 'tag') {
+      const prefix = normalizeTagPrefix(clean);
+      if (!prefix || prefix.length < 3) return [];
+      if (prefix.length === 7) {
+        rows = this.db
+          .prepare(
+            `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                    COALESCE(s.trophies, 0) AS trophies
+             FROM users u
+             LEFT JOIN stats s ON s.user_id = u.user_id
+             WHERE u.player_tag = ? AND u.user_id != ?
+             LIMIT 1`,
+          )
+          .all(prefix, viewerUserId) as SearchRow[];
+      } else {
+        rows = this.db
+          .prepare(
+            `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                    COALESCE(s.trophies, 0) AS trophies
+             FROM users u
+             LEFT JOIN stats s ON s.user_id = u.user_id
+             WHERE u.user_id != ? AND u.player_tag LIKE ?
+             ORDER BY COALESCE(s.trophies, 0) DESC, u.last_seen DESC
+             LIMIT ?`,
+          )
+          .all(viewerUserId, `${prefix}%`, safeLimit) as SearchRow[];
+      }
+    } else if (mode === 'name') {
+      if (clean.length < 2) return [];
+      const escaped = clean.replace(/[\\%_]/g, '\\$&');
       rows = this.db
         .prepare(
           `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
@@ -2301,33 +2430,67 @@ export class SqliteStore implements PersistenceStore {
            LEFT JOIN stats s ON s.user_id = u.user_id
            WHERE u.user_id != ?
              AND (
-               (? IS NOT NULL AND u.player_tag = ?)
-               OR LOWER(u.display_name) LIKE LOWER(?) ESCAPE '\\'
+               LOWER(u.display_name) LIKE LOWER(?) ESCAPE '\\'
                OR LOWER(u.username) = LOWER(?)
              )
            ORDER BY
-             CASE
-               WHEN (? IS NOT NULL AND u.player_tag = ?) THEN 0
-               WHEN LOWER(u.display_name) = LOWER(?) THEN 1
-               ELSE 2
-             END,
+             CASE WHEN LOWER(u.display_name) = LOWER(?) THEN 0 ELSE 1 END,
              COALESCE(s.trophies, 0) DESC,
              u.last_seen DESC
            LIMIT ?`,
         )
-        .all(
-          viewerUserId,
-          tag,
-          tag,
-          `%${escaped}%`,
-          namePart,
-          tag,
-          tag,
-          namePart,
-          safeLimit,
-        ) as SearchRow[];
+        .all(viewerUserId, `%${escaped}%`, clean, clean, safeLimit) as SearchRow[];
     } else {
-      return [];
+      const { tag, namePart, hasHash } = parsePlayerLookupInput(clean);
+      if (hasHash && tag) {
+        rows = this.db
+          .prepare(
+            `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                    COALESCE(s.trophies, 0) AS trophies
+             FROM users u
+             LEFT JOIN stats s ON s.user_id = u.user_id
+             WHERE u.player_tag = ? AND u.user_id != ?
+             LIMIT 1`,
+          )
+          .all(tag, viewerUserId) as SearchRow[];
+      } else if (namePart.length >= 2) {
+        const escaped = namePart.replace(/[\\%_]/g, '\\$&');
+        rows = this.db
+          .prepare(
+            `SELECT u.user_id, u.player_tag, u.display_name, u.avatar_url, u.name_style, u.avatar_frame, u.player_title,
+                    COALESCE(s.trophies, 0) AS trophies
+             FROM users u
+             LEFT JOIN stats s ON s.user_id = u.user_id
+             WHERE u.user_id != ?
+               AND (
+                 (? IS NOT NULL AND u.player_tag = ?)
+                 OR LOWER(u.display_name) LIKE LOWER(?) ESCAPE '\\'
+                 OR LOWER(u.username) = LOWER(?)
+               )
+             ORDER BY
+               CASE
+                 WHEN (? IS NOT NULL AND u.player_tag = ?) THEN 0
+                 WHEN LOWER(u.display_name) = LOWER(?) THEN 1
+                 ELSE 2
+               END,
+               COALESCE(s.trophies, 0) DESC,
+               u.last_seen DESC
+             LIMIT ?`,
+          )
+          .all(
+            viewerUserId,
+            tag,
+            tag,
+            `%${escaped}%`,
+            namePart,
+            tag,
+            tag,
+            namePart,
+            safeLimit,
+          ) as SearchRow[];
+      } else {
+        return [];
+      }
     }
 
     return rows.map((r) => {
@@ -2377,12 +2540,14 @@ export class SqliteStore implements PersistenceStore {
     const friends: FriendEntry[] = [];
     const incoming: FriendEntry[] = [];
     const outgoing: FriendEntry[] = [];
+    const acceptedTags = new Set<string>();
 
     for (const r of rows) {
       const trophies = Number(r.trophies ?? 0);
+      const tag = normalizePlayerTag(r.player_tag) ?? '#000000';
       const entry: FriendEntry = {
         userId: r.user_id,
-        playerTag: normalizePlayerTag(r.player_tag) ?? '#000000',
+        playerTag: tag,
         displayName: r.display_name || 'Invité',
         avatarUrl: r.avatar_url ?? null,
         nameStyle: isNameStyleId(r.name_style) ? r.name_style : DEFAULT_NAME_STYLE,
@@ -2394,11 +2559,41 @@ export class SqliteStore implements PersistenceStore {
       };
       if (r.status === 'accepted') {
         friends.push(entry);
+        if (tag !== '#000000') acceptedTags.add(tag);
       } else if (r.requested_by === userId) {
         outgoing.push(entry);
       } else {
         incoming.push(entry);
       }
+    }
+
+    const cloudLinks = this.db
+      .prepare(
+        `SELECT friend_tag, friend_name, updated_at
+         FROM cloud_friend_links
+         WHERE owner_user_id = ?
+         ORDER BY updated_at DESC
+         LIMIT 100`,
+      )
+      .all(userId) as Array<{ friend_tag: string; friend_name: string; updated_at: number }>;
+
+    for (const link of cloudLinks) {
+      const tag = normalizePlayerTag(link.friend_tag);
+      if (!tag || acceptedTags.has(tag)) continue;
+      acceptedTags.add(tag);
+      friends.push({
+        userId: `cloud:${tag}`,
+        playerTag: tag,
+        displayName: link.friend_name || `Joueur ${tag}`,
+        avatarUrl: null,
+        nameStyle: DEFAULT_NAME_STYLE,
+        avatarFrame: DEFAULT_AVATAR_FRAME,
+        playerTitle: DEFAULT_PLAYER_TITLE,
+        trophies: 0,
+        rank: rankForTrophies(0),
+        createdAt: Number(link.updated_at),
+        pendingCloud: true,
+      });
     }
 
     return { friends, incoming, outgoing };
@@ -2407,15 +2602,23 @@ export class SqliteStore implements PersistenceStore {
   async sendFriendRequest(
     requesterId: string,
     targetIdentifier: string,
+    mode: PlayerSearchMode = 'auto',
   ): Promise<{ ok: boolean; code?: ServerErrorCode; error?: string; targetUserId?: string }> {
     const clean = targetIdentifier.trim();
     if (!clean) return { ok: false, code: 'INVALID_ACTION', error: 'Pseudo ou identifiant requis.' };
 
-    const { tag, hasHash } = parsePlayerLookupInput(clean);
     let target: StoredUser | null = null;
-    if (hasHash && tag) {
-      target = this.getUserByPlayerTagSync(tag);
-    } else {
+    if (mode === 'tag') {
+      const exactTag = normalizePlayerTag(clean);
+      if (!exactTag) {
+        return {
+          ok: false,
+          code: 'INVALID_ACTION',
+          error: 'Identifiant invalide (ex. #K7M4P9 ou K7M4P9).',
+        };
+      }
+      target = this.getUserByPlayerTagSync(exactTag);
+    } else if (mode === 'name') {
       target = this.getUserByIdSync(clean) ?? this.getUserByUsernameSync(clean);
       if (!target) {
         const byDisplay = this.db
@@ -2428,15 +2631,40 @@ export class SqliteStore implements PersistenceStore {
             ok: false,
             code: 'AMBIGUOUS_PLAYER',
             error:
-              'Plusieurs joueurs portent ce pseudo. Précisez son identifiant unique (ex. #K7M4P9).',
+              'Plusieurs joueurs portent ce pseudo. Choisissez le bon joueur dans la liste ci-dessous.',
           };
         }
         if (byDisplay.length === 1) {
           target = mapUser(byDisplay[0]);
         }
       }
-      if (!target && tag) {
+    } else {
+      const { tag, hasHash } = parsePlayerLookupInput(clean);
+      if (hasHash && tag) {
         target = this.getUserByPlayerTagSync(tag);
+      } else {
+        target = this.getUserByIdSync(clean) ?? this.getUserByUsernameSync(clean);
+        if (!target) {
+          const byDisplay = this.db
+            .prepare(
+              `SELECT ${USER_COLS} FROM users WHERE LOWER(display_name) = LOWER(?) AND user_id != ? LIMIT 2`,
+            )
+            .all(clean, requesterId) as unknown as UserRow[];
+          if (byDisplay.length > 1) {
+            return {
+              ok: false,
+              code: 'AMBIGUOUS_PLAYER',
+              error:
+                'Plusieurs joueurs portent ce pseudo. Choisissez le joueur dans la liste ou utilisez son identifiant.',
+            };
+          }
+          if (byDisplay.length === 1) {
+            target = mapUser(byDisplay[0]);
+          }
+        }
+        if (!target && tag) {
+          target = this.getUserByPlayerTagSync(tag);
+        }
       }
     }
 
@@ -2483,11 +2711,35 @@ export class SqliteStore implements PersistenceStore {
     if (!otherUserId || otherUserId === userId) {
       return { ok: false, error: 'Joueur invalide.' };
     }
+    if (otherUserId.startsWith('cloud:')) {
+      if (action !== 'decline' && action !== 'remove') {
+        return { ok: false, error: 'Action invalide.' };
+      }
+      const tag = normalizePlayerTag(otherUserId.slice('cloud:'.length));
+      if (tag) {
+        this.db
+          .prepare('DELETE FROM cloud_friend_links WHERE owner_user_id = ? AND friend_tag = ?')
+          .run(userId, tag);
+      }
+      return { ok: true };
+    }
     const [low, high] = userId < otherUserId ? [userId, otherUserId] : [otherUserId, userId];
     if (action === 'decline' || action === 'remove') {
       this.db
         .prepare('DELETE FROM friendships WHERE user_low = ? AND user_high = ?')
         .run(low, high);
+      const self = this.getUserByIdSync(userId);
+      const other = this.getUserByIdSync(otherUserId);
+      if (other?.playerTag) {
+        this.db
+          .prepare('DELETE FROM cloud_friend_links WHERE owner_user_id = ? AND friend_tag = ?')
+          .run(userId, other.playerTag);
+      }
+      if (self?.playerTag) {
+        this.db
+          .prepare('DELETE FROM cloud_friend_links WHERE owner_user_id = ? AND friend_tag = ?')
+          .run(otherUserId, self.playerTag);
+      }
       return { ok: true };
     }
 
@@ -2805,6 +3057,34 @@ export class SqliteStore implements PersistenceStore {
       });
     }
     return result;
+  }
+
+  async getPlayerPlayProfile(userId: string): Promise<PlayerPlayProfile | null> {
+    const row = this.db
+      .prepare('SELECT profile_json, updated_at FROM player_ai_profiles WHERE user_id = ?')
+      .get(userId) as { profile_json: string; updated_at: number } | undefined;
+    if (!row) return null;
+    try {
+      const parsed = JSON.parse(row.profile_json);
+      return normalizePlayerPlayProfile(userId, parsed, Number(row.updated_at) || Date.now());
+    } catch {
+      return null;
+    }
+  }
+
+  async upsertPlayerPlayProfile(profile: PlayerPlayProfile): Promise<void> {
+    const normalized = normalizePlayerPlayProfile(profile.userId, profile, profile.updatedAt);
+    const exists = this.getUserByIdSync(normalized.userId);
+    if (!exists) return;
+    this.db
+      .prepare(
+        `INSERT INTO player_ai_profiles (user_id, profile_json, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          profile_json = excluded.profile_json,
+          updated_at = excluded.updated_at`,
+      )
+      .run(normalized.userId, JSON.stringify(normalized), normalized.updatedAt);
   }
 
   async close(): Promise<void> {

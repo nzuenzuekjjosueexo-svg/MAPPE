@@ -752,6 +752,30 @@
     transform-origin: bottom center;
   }
 
+  /* Disposition plate mobile (aucun chevauchement ni rotation). */
+  .hand-fan--flat {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-end;
+    align-content: center;
+    gap: var(--mobile-row-gap, 6px) var(--mobile-col-gap, 6px);
+    padding-top: var(--mobile-top-pad, 12px);
+    padding-bottom: 2px;
+    height: auto;
+    min-height: var(--fan-h, auto);
+  }
+  .hand-fan--flat .card[data-size] {
+    --card-w: var(--mobile-card-w, var(--cw-xl));
+  }
+  .hand-fan--flat .card[data-interactive='true']:hover .card__lift,
+  .hand-fan--flat .card[data-interactive='true']:focus-within .card__lift {
+    --lift: 0px;
+  }
+  .hand-fan--flat .card[data-selected='true'] .card__lift {
+    --lift: calc(var(--card-w) * -0.18);
+  }
+
   .hand-fan__empty {
     display: grid;
     place-items: center;

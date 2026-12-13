@@ -408,33 +408,35 @@ function rollFromTable(weights: ReadonlyArray<[PackRarity, number]>, r: number):
 }
 
 function rarityRank(rarity: PackRarity): number {
-  return RARITY_ORDER.indexOf(rarity);
+  return Math.max(0, RARITY_ORDER.indexOf(rarity));
 }
 
-function buildUpgradeSteps(
+export const TAPS_PER_TIER = 4;
+
+export function buildUpgradeSteps(
   startRarity: PackRarity,
   finalRarity: PackRarity,
-  tapCount: number,
-  rng: () => number,
+  tapsPerTier: number = TAPS_PER_TIER,
+  rng: () => number = Math.random,
 ): PackRarity[] {
+  const safeTaps = Math.max(1, Math.floor(tapsPerTier));
   const startIdx = rarityRank(startRarity);
   const finalIdx = Math.max(startIdx, rarityRank(finalRarity));
-  const delta = finalIdx - startIdx;
-  if (delta === 0) {
-    return Array.from({ length: tapCount }, () => startRarity);
-  }
-  const increments = Array.from({ length: tapCount }, () => 0);
-  for (let i = 0; i < delta; i += 1) {
-    const slot = Math.min(tapCount - 1, Math.floor(rng() * tapCount));
-    increments[slot] += 1;
-  }
   const steps: PackRarity[] = [];
-  let cursor = startIdx;
-  for (let i = 0; i < tapCount; i += 1) {
-    cursor = Math.min(finalIdx, cursor + increments[i]!);
-    steps.push(RARITY_ORDER[cursor]!);
+
+  for (let idx = startIdx; idx < finalIdx; idx += 1) {
+    const tierRarity = RARITY_ORDER[idx]!;
+    const tapsBeforeUpgrade = 1 + Math.min(safeTaps - 1, Math.floor(rng() * safeTaps));
+    for (let t = 0; t < tapsBeforeUpgrade; t += 1) {
+      steps.push(tierRarity);
+    }
   }
-  steps[tapCount - 1] = finalRarity;
+
+  const finalTierRarity = RARITY_ORDER[finalIdx]!;
+  for (let t = 0; t < safeTaps; t += 1) {
+    steps.push(finalTierRarity);
+  }
+
   return steps;
 }
 
@@ -503,7 +505,6 @@ export function rollMysteryPackOutcome(params: {
   const current = normalizeEconomyState(params.economy, nowMs);
 
   const startRarity: PackRarity = params.pack.kind === 'epic_plus' ? 'epic' : 'rare';
-  const tapCount = params.pack.kind === 'epic_plus' ? 2 : 4;
 
   let rarity: PackRarity =
     params.pack.kind === 'epic_plus'
@@ -543,7 +544,7 @@ export function rollMysteryPackOutcome(params: {
   const nextPityLegendary =
     rarity === 'legendary' ? 0 : Math.min(PITY_LEGENDARY_THRESHOLD, nextLegendaryCount);
 
-  const steps = buildUpgradeSteps(startRarity, rarity, tapCount, rng);
+  const steps = buildUpgradeSteps(startRarity, rarity, TAPS_PER_TIER, rng);
 
   let coinsGained = 0;
   let xpGained = 0;

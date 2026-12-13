@@ -132,9 +132,13 @@ test('firestore.rules enforces all Eight Pillars and blueprint boundaries', () =
   assert.ok(rules.includes(`data.displayName.size() <= ${maxDisplayName}`));
   assert.ok(rules.includes(`data.avatarUrl.size() <= ${maxAvatarUrl}`));
   assert.match(rules, /function isValidPurchasedCosmeticsList\(listVal\)/);
+  assert.match(rules, /function isValidPlayerTagField\(val\)/);
+  assert.match(rules, /function isValidFriendsList\(listVal\)/);
   assert.match(rules, /function isValidPackMeta\(meta\)/);
   assert.match(rules, /data\.coins is int && data\.coins >= 0 && data\.coins <= 100000000/);
   assert.match(rules, /data\.shards is int && data\.shards >= 0 && data\.shards <= 10000000/);
+  assert.ok(blueprint.entities.UserProfile.properties.playerTag);
+  assert.ok(blueprint.entities.UserProfile.properties.friends);
   assert.ok(blueprint.entities.UserProfile.properties.coins);
   assert.ok(blueprint.entities.UserProfile.properties.shards);
   assert.ok(blueprint.entities.UserProfile.properties.packMeta);

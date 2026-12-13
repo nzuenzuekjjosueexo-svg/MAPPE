@@ -110,3 +110,113 @@ test('PlayerTag DB: unique tags for homonyms, collision rejection, exact #TAG fr
     await store.close();
   }
 });
+
+test('PlayerTag search modes (name vs tag), cloud friend restore, and match history tags', async () => {
+  const store = initStore({ filename: ':memory:' });
+  try {
+    const viewer = await store.createGuestUser({
+      userId: 'u-viewer',
+      deviceToken: 'tok-v',
+      displayName: 'Ghost Player',
+    });
+    const unicodePlayer = await store.createGuestUser({
+      userId: 'u-unicode',
+      deviceToken: 'tok-u',
+      displayName: '★Ｓｙｎｔａｘ★',
+    });
+    const tagPrefix = unicodePlayer.playerTag.slice(1, 4); // without leading '#'
+
+    // Mode 'name' searches purely by displayName/username without needing #TAG
+    const byName = await store.searchPlayers('Ghost', unicodePlayer.userId, 10, 'name');
+    assert.equal(byName.length, 1);
+    assert.equal(byName[0].userId, viewer.userId);
+
+    // Mode 'name' must NOT match tag strings
+    const tagInNameMode = await store.searchPlayers(unicodePlayer.playerTag, viewer.userId, 10, 'name');
+    assert.equal(tagInNameMode.length, 0);
+
+    // Mode 'tag' works with partial prefix without '#' (helpful for foreign/unicode pseudos)
+    const byTagNoHash = await store.searchPlayers(tagPrefix, viewer.userId, 10, 'tag');
+    assert.ok(byTagNoHash.some((p) => p.userId === unicodePlayer.userId));
+
+    // Mode 'tag' direct friend request accepts ID with or without '#'
+    const bareTag = unicodePlayer.playerTag.slice(1);
+    const reqByTag = await store.sendFriendRequest(viewer.userId, bareTag, 'tag');
+    assert.equal(reqByTag.ok, true);
+    assert.equal(reqByTag.targetUserId, unicodePlayer.userId);
+
+    // Match history records playerTag for opponents
+    const nowMs = Date.now();
+    await store.recordGameResult({
+      roomCode: 'ABCD',
+      winReason: 'last_trick',
+      winnerUserId: viewer.userId,
+      specialMove: null,
+      participants: [
+        { userId: viewer.userId, eliminated: false, placement: 1 },
+        { userId: unicodePlayer.userId, eliminated: true, placement: 2 },
+      ],
+      startedAt: nowMs - 60_000,
+      endedAt: nowMs,
+    });
+    const history = await store.getMatchHistory(viewer.userId, 10);
+    assert.equal(history.length, 1);
+    const opp = history[0].participants.find((p) => p.userId === unicodePlayer.userId);
+    assert.equal(opp?.playerTag, unicodePlayer.playerTag);
+
+    // Simulated server reset: Friend A restores BEFORE Friend B logs in
+    const freshA = await store.createGuestUser({
+      userId: 'u-ghost-restarted',
+      deviceToken: 'tok-ga',
+      displayName: 'Ghost Player',
+    });
+    await store.setFirebaseIdentity(freshA.userId, 'fb-ghost', 'ghost@example.com');
+    await store.restoreProfileSnapshot(freshA.userId, {
+      playerTag: '#GH2ST7',
+      displayName: 'Ghost Player',
+      friends: ['#SYNTX7|Syntax Blade'],
+    });
+
+    // Friend A immediately sees Syntax Blade as a pendingCloud friend
+    const listBeforeB = await store.listFriends(freshA.userId);
+    assert.equal(listBeforeB.friends.length, 1);
+    assert.equal(listBeforeB.friends[0].playerTag, '#SYNTX7');
+    assert.equal(listBeforeB.friends[0].displayName, 'Syntax Blade');
+    assert.equal(listBeforeB.friends[0].pendingCloud, true);
+
+    // Friend B logs in later and restores their playerTag (even with empty cloud friends list)
+    const freshB = await store.createGuestUser({
+      userId: 'u-syntax-restarted',
+      deviceToken: 'tok-sb',
+      displayName: 'Syntax Blade',
+    });
+    await store.setFirebaseIdentity(freshB.userId, 'fb-syntax', 'syntax@example.com');
+    await store.restoreProfileSnapshot(freshB.userId, {
+      playerTag: '#SYNTX7',
+      displayName: 'Syntax Blade',
+      friends: [],
+    });
+
+    // Bidirectional accepted friendship is now live for both!
+    const listAfterB_forA = await store.listFriends(freshA.userId);
+    const listAfterB_forB = await store.listFriends(freshB.userId);
+    assert.equal(listAfterB_forA.friends.length, 1);
+    assert.equal(listAfterB_forA.friends[0].userId, freshB.userId);
+    assert.equal(listAfterB_forA.friends[0].pendingCloud, undefined);
+    assert.equal(listAfterB_forB.friends.length, 1);
+    assert.equal(listAfterB_forB.friends[0].userId, freshA.userId);
+
+    // Removing a pendingCloud entry works cleanly
+    await store.restoreProfileSnapshot(freshA.userId, {
+      friends: ['#ZZZZZ9|TempGhost'],
+    });
+    const withTemp = await store.listFriends(freshA.userId);
+    assert.equal(withTemp.friends.some((f) => f.userId === 'cloud:#ZZZZZ9'), true);
+    const removedTemp = await store.respondFriendRequest(freshA.userId, 'cloud:#ZZZZZ9', 'remove');
+    assert.equal(removedTemp.ok, true);
+    const afterTempRemove = await store.listFriends(freshA.userId);
+    assert.equal(afterTempRemove.friends.some((f) => f.userId === 'cloud:#ZZZZZ9'), false);
+  } finally {
+    await store.close();
+  }
+});

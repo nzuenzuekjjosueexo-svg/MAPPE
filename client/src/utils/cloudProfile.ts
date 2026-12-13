@@ -53,6 +53,7 @@ export async function saveCloudProfile(
       });
     } else {
       await updateDoc(ref, {
+        playerTag: clean.playerTag,
         displayName: clean.displayName,
         gamesPlayed: clean.gamesPlayed,
         wins: clean.wins,
@@ -77,6 +78,7 @@ export async function saveCloudProfile(
         trickFx: clean.trickFx,
         achievements: clean.achievements,
         purchasedCosmetics: clean.purchasedCosmetics,
+        friends: clean.friends,
         updatedAt: serverTimestamp(),
       });
     }

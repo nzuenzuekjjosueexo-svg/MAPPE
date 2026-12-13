@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pickFollowerCard, pickLeaderCard } from './bot/botBrain.js';
 import {
+  createEmptyMatchTelemetry,
+  createEmptyPlayerPlayProfile,
+  deriveAdaptiveBotTuning,
+  mergeMatchTelemetry,
+  recordHumanCardDecision,
+} from './bot/playerProfileAnalyzer.js';
+import {
   buildDefaultDailyQuests,
   evaluateDailyQuestsForGame,
   FIRST_WIN_OF_DAY_TROPHIES,
@@ -250,6 +257,101 @@ test('Skins isolés en boutique/prestige et titres débloqués par exploits', as
     assert.ok(award);
     assert.ok(award.unlocked.some((u) => u.kind === 'player_title' && u.id === 'dompteur-kora'));
     assert.equal(award.unlocked.some((u) => u.kind === 'skin'), false);
+  } finally {
+    store.close();
+  }
+});
+
+test('IA adaptative ajuste facile, normal et expert selon le style observé du joueur', async () => {
+  const struggling = {
+    ...createEmptyPlayerPlayProfile('p_low'),
+    gamesAnalyzed: 5,
+    recentResults: [0, 0, 0, 0, 0],
+  };
+  const easySoft = deriveAdaptiveBotTuning(struggling, 'easy');
+  const normalSoft = deriveAdaptiveBotTuning(struggling, 'normal');
+  const hardStaticZeroError = deriveAdaptiveBotTuning(struggling, 'hard');
+  assert.ok(easySoft.effectiveMistakeRate > 0.55);
+  assert.ok(normalSoft.effectiveMistakeRate > 0.2);
+  assert.equal(hardStaticZeroError.effectiveMistakeRate, 0);
+
+  const aggressiveKoraHunter = {
+    ...createEmptyPlayerPlayProfile('p_pro'),
+    gamesAnalyzed: 8,
+    leadCount: 20,
+    leadHighCount: 15,
+    leadRankSum: 162,
+    followOpportunities: 16,
+    followWinCount: 15,
+    threePlaysCount: 8,
+    threeLateCount: 7,
+    threeLeadLateCount: 6,
+    koraCount: 5,
+    recentResults: [1, 1, 1, 1, 1, 1],
+  };
+
+  const easyTight = deriveAdaptiveBotTuning(aggressiveKoraHunter, 'easy');
+  const normalAdaptive = deriveAdaptiveBotTuning(aggressiveKoraHunter, 'normal');
+  const expertAdaptive = deriveAdaptiveBotTuning(aggressiveKoraHunter, 'hard');
+
+  assert.ok(easyTight.effectiveMistakeRate < easySoft.effectiveMistakeRate);
+  assert.ok(normalAdaptive.counterKoraWeight > 0.6);
+  assert.ok(expertAdaptive.counterKoraWeight >= 0.85);
+  assert.ok(expertAdaptive.baitHighCardWeight >= 0.75);
+
+  // Expert appâte au tour 1 avec 6♥ au lieu de sacrifier 9♥ contre un joueur qui surjoue ses grosses cartes
+  const baitHand: Card[] = [c('heart', 9), c('heart', 6), c('club', 4)];
+  const baitLead = pickLeaderCard(baitHand, 'hard', [], 1, expertAdaptive);
+  assert.equal(baitLead.id, 'heart_6');
+
+  // Expert préserve un stoppeur 7♠ plutôt qu'un 4♣ en défausse hors-couleur face à un chasseur de Kora
+  const discardHand: Card[] = [c('club', 4), c('spade', 7)];
+  const discard = pickFollowerCard(
+    discardHand,
+    'heart',
+    { human: c('heart', 9) },
+    'hard',
+    [],
+    1,
+    expertAdaptive,
+  );
+  assert.equal(discard.id, 'club_4');
+
+  // Persistance SQLite : enregistre la télémétrie d'une partie et la recharge
+  const store = new SqliteStore({ filename: ':memory:' });
+  try {
+    await store.createGuestUser({ userId: 'ai_u1', deviceToken: 'tok_ai_u1', displayName: 'Tacticien' });
+    const telemetry = createEmptyMatchTelemetry();
+    recordHumanCardDecision(telemetry, {
+      card: c('heart', 9),
+      isLeader: true,
+      turnNumber: 1,
+      canBeatCurrentBest: false,
+      beatsCurrentBest: false,
+    });
+    recordHumanCardDecision(telemetry, {
+      card: c('spade', 3),
+      isLeader: true,
+      turnNumber: 5,
+      canBeatCurrentBest: false,
+      beatsCurrentBest: false,
+    });
+    const merged = mergeMatchTelemetry(null, telemetry, {
+      userId: 'ai_u1',
+      won: true,
+      isBotMatch: true,
+      didSpecialMove: true,
+      nowMs: 1_700_000_000_000,
+    });
+    await store.upsertPlayerPlayProfile(merged);
+    const loaded = await store.getPlayerPlayProfile('ai_u1');
+    assert.ok(loaded);
+    assert.equal(loaded.gamesAnalyzed, 1);
+    assert.equal(loaded.botGamesPlayed, 1);
+    assert.equal(loaded.botWins, 1);
+    assert.equal(loaded.leadHighCount, 1);
+    assert.equal(loaded.threeLeadLateCount, 1);
+    assert.equal(loaded.koraCount, 1);
   } finally {
     store.close();
   }

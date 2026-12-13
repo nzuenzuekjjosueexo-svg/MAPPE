@@ -5,7 +5,9 @@ import { IconTrophy } from './Icons';
 interface MatchHistoryListProps {
   matches: MatchHistoryEntry[];
   viewerUserId: string;
+  selfUserId?: string | null;
   emptyLabel?: string;
+  onInspectPlayer?: (userId: string) => void;
 }
 
 const SPECIAL_LABELS: Record<string, string> = {
@@ -30,7 +32,9 @@ function formatMatchDate(ts: number): string {
 export function MatchHistoryList({
   matches,
   viewerUserId,
+  selfUserId,
   emptyLabel = 'Aucune partie terminée récemment.',
+  onInspectPlayer,
 }: MatchHistoryListProps) {
   if (matches.length === 0) {
     return <p className="text-xs text-[#8D98A8] py-4 text-center">{emptyLabel}</p>;
@@ -42,9 +46,7 @@ export function MatchHistoryList({
         const self = m.participants.find((p) => p.userId === viewerUserId);
         const won = self ? self.won : m.winnerUserId === viewerUserId;
         const delta = self?.trophyDelta ?? 0;
-        const opponents = m.participants
-          .filter((p) => p.userId !== viewerUserId)
-          .map((p) => p.displayName);
+        const opponents = m.participants.filter((p) => p.userId !== viewerUserId);
 
         return (
           <li
@@ -75,10 +77,50 @@ export function MatchHistoryList({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-200 truncate mt-1">
-                {opponents.length > 0 ? `vs ${opponents.join(', ')}` : `Salon ${m.roomCode}`}
-              </p>
-              <p className="text-[0.65rem] text-[#8D98A8] mt-0.5">
+              {opponents.length > 0 ? (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-200">
+                  <span className="text-[#8D98A8]">vs</span>
+                  {opponents.map((opp) => {
+                    const canInspect = Boolean(
+                      onInspectPlayer &&
+                        opp.userId &&
+                        !opp.userId.startsWith('bot_') &&
+                        opp.userId !== selfUserId,
+                    );
+                    if (!canInspect) {
+                      return (
+                        <span key={opp.userId} className="font-medium text-slate-200">
+                          {opp.displayName}
+                          {opp.playerTag && (
+                            <span className="ml-1 font-mono text-[0.65rem] text-[#8D98A8]">
+                              {opp.playerTag}
+                            </span>
+                          )}
+                        </span>
+                      );
+                    }
+                    return (
+                      <button
+                        key={opp.userId}
+                        type="button"
+                        onClick={() => onInspectPlayer?.(opp.userId)}
+                        title="Voir le profil et l'identifiant du joueur"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/6 hover:bg-[#00D4FF]/15 border border-white/10 hover:border-[#00D4FF]/40 text-slate-100 hover:text-[#00D4FF] transition"
+                      >
+                        <span className="font-semibold">{opp.displayName}</span>
+                        {opp.playerTag && (
+                          <span className="font-mono text-[0.65rem] text-[#00D4FF]/90">
+                            {opp.playerTag}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-200 truncate mt-1">Salon {m.roomCode}</p>
+              )}
+              <p className="text-[0.65rem] text-[#8D98A8] mt-1">
                 {formatMatchDate(m.playedAt)} · Salon {m.roomCode}
               </p>
             </div>

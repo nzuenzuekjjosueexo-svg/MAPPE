@@ -263,12 +263,7 @@ export function CosmeticShop({
                 <span>Paquets Mystères</span>
               </h2>
               <p className="text-xs text-[#B4BECB] mt-0.5 tabular-nums">
-                4 améliorations de rareté · Rare 50% · Super Rare 28% · Épique 15% · Mythique 5% · Légendaire 2%
-                {packShop && (
-                  <span className="text-[#8D98A8]">
-                    {' · '}Garantie Mythique {packShop.pityMythic}/{packShop.pityMythicThreshold} · Légendaire {packShop.pityLegendary}/{packShop.pityLegendaryThreshold}
-                  </span>
-                )}
+                4 taps par palier (réinitialisés à chaque montée) · Rare 50% · Super Rare 28% · Épique 15% · Mythique 5% · Légendaire 2%
               </p>
             </div>
 
@@ -299,7 +294,7 @@ export function CosmeticShop({
                   Paquet Mystère Standard
                 </div>
                 <p className="text-xs text-[#8D98A8] leading-snug">
-                  4 paliers d’amélioration · Contient pièces, XP, Éclats et cosmétiques/skins.
+                  De Rare à Légendaire · Contient pièces, XP, Éclats et cosmétiques/skins.
                 </p>
                 <div className="text-[0.7rem] text-[#7CEBFF] font-semibold tabular-nums">
                   Limite quotidienne : {standardRemaining}/{packShop?.maxDailyShopPacks ?? 2} restant aujourd’hui

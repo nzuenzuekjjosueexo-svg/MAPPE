@@ -480,6 +480,10 @@ export interface RoomState {
   createdAt?: number;
   /** Trophées de l'hôte pour appariement par tranche (matchmaking). */
   hostTrophies?: number;
+  /** Télémétrie interne de la manche en cours pour calibrer l'IA adaptative (jamais exposée aux clients). */
+  humanTelemetry?: Record<string, import('../bot/playerProfileAnalyzer.js').MatchPlayerTelemetry>;
+  /** Profil tactique agrégé des humains de la table pour adapter les robots (jamais exposé aux clients). */
+  adaptiveBotProfile?: import('../bot/playerProfileAnalyzer.js').PlayerPlayProfile | null;
 }
 
 /** Coup spécial abouti, tel qu'il est diffusé au client et persisté. */

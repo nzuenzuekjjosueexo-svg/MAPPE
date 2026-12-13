@@ -24,6 +24,8 @@ import {
   PITY_MYTHIC_THRESHOLD,
   RARITY_LABELS,
   RARITY_PROBABILITIES,
+  TAPS_PER_TIER,
+  buildUpgradeSteps,
   canPurchaseShopPack,
   createEmptyEconomyState,
   evaluateBotWinEconomy,
@@ -175,6 +177,33 @@ test('tirage Mystery Pack, paliers d’amélioration et pity Mythique (15) / Lé
   assert.equal(legPityDup.reward.duplicateConverted, true);
   assert.ok(legPityDup.reward.coinsGained >= 250);
   assert.ok(legPityDup.reward.shardsGained >= 90);
+
+  // Vérifier la mécanique 4 taps par palier avec réinitialisation à chaque montée de rareté
+  assert.equal(TAPS_PER_TIER, 4);
+  // rng = 0.6 -> Math.floor(0.6 * 4) = 2 -> 3 taps avant montée (1..4)
+  assert.deepEqual(
+    buildUpgradeSteps('rare', 'super_rare', TAPS_PER_TIER, () => 0.6),
+    ['rare', 'rare', 'rare', 'super_rare', 'super_rare', 'super_rare', 'super_rare'],
+  );
+  // Chaîne complète rare -> legendary : chaque palier intermédiaire prend 1..4 taps, légendaire reste plafonné à 4 taps
+  const seqRng = (() => {
+    const vals = [0.5, 0.25, 0.99, 0.0]; // 3, 2, 4, 1 taps avant montée
+    let i = 0;
+    return () => vals[i++ % vals.length]!;
+  })();
+  const fullClimb = buildUpgradeSteps('rare', 'legendary', TAPS_PER_TIER, seqRng);
+  assert.deepEqual(fullClimb, [
+    'rare', 'rare', 'rare',
+    'super_rare', 'super_rare',
+    'epic', 'epic', 'epic', 'epic',
+    'mythic',
+    'legendary', 'legendary', 'legendary', 'legendary',
+  ]);
+  // Épique+ jusqu'à Légendaire
+  assert.deepEqual(
+    buildUpgradeSteps('epic', 'legendary', TAPS_PER_TIER, () => 0.25),
+    ['epic', 'epic', 'mythic', 'mythic', 'legendary', 'legendary', 'legendary', 'legendary'],
+  );
 });
 
 test('canPurchaseShopPack et SqliteStore valident limites boutique, forge aux Éclats et ouverture atomique', async () => {

@@ -12,9 +12,16 @@ import {
   removeRoom,
   rooms,
 } from '../game/turnManager.js';
+import type { GameResultInput } from '../db/types.js';
 import type { BotDifficulty, RoomState } from '../types/game.js';
 import { DEFAULT_BOT_DIFFICULTY, isBotDifficulty } from '../types/game.js';
 import { decideBotAction } from './botBrain.js';
+import {
+  createEmptyPlayerPlayProfile,
+  mergeMatchTelemetry,
+  mergePlayerProfiles,
+  type PlayerPlayProfile,
+} from './playerProfileAnalyzer.js';
 import {
   createBotDisplayName,
   createBotPlayer,
@@ -23,6 +30,87 @@ import {
 } from './botPlayer.js';
 
 export { isBotUserId } from './botPlayer.js';
+
+const MAX_PROFILE_CACHE = 2_000;
+const profileCache = new Map<string, PlayerPlayProfile>();
+
+function setCachedProfile(profile: PlayerPlayProfile): void {
+  if (profileCache.size >= MAX_PROFILE_CACHE && !profileCache.has(profile.userId)) {
+    const oldest = profileCache.keys().next().value;
+    if (oldest) profileCache.delete(oldest);
+  }
+  profileCache.set(profile.userId, profile);
+}
+
+export async function refreshRoomAdaptiveProfile(
+  roomCode: string,
+  loadProfile: (userId: string) => Promise<PlayerPlayProfile | null>,
+): Promise<void> {
+  const room = rooms[roomCode];
+  if (!room) return;
+  const humanIds = room.playerOrder.filter((id) => !isBotUserId(id));
+  if (humanIds.length === 0) {
+    room.adaptiveBotProfile = null;
+    return;
+  }
+
+  // Applique d'abord ce qui est déjà en cache pour une réactivité immédiate.
+  const cached = humanIds
+    .map((id) => profileCache.get(id))
+    .filter((p): p is PlayerPlayProfile => Boolean(p));
+  if (cached.length > 0) {
+    room.adaptiveBotProfile = mergePlayerProfiles(cached);
+  }
+
+  const loaded = await Promise.all(
+    humanIds.map(async (id) => {
+      const hit = profileCache.get(id);
+      if (hit) return hit;
+      const fromDb = await loadProfile(id).catch(() => null);
+      const resolved = fromDb ?? createEmptyPlayerPlayProfile(id);
+      setCachedProfile(resolved);
+      return resolved;
+    }),
+  );
+
+  if (rooms[roomCode]) {
+    rooms[roomCode].adaptiveBotProfile = mergePlayerProfiles(loaded);
+  }
+}
+
+export async function updateAdaptiveProfilesFromResult(
+  result: GameResultInput,
+  store: {
+    getPlayerPlayProfile: (userId: string) => Promise<PlayerPlayProfile | null>;
+    upsertPlayerPlayProfile: (profile: PlayerPlayProfile) => Promise<void>;
+  },
+): Promise<void> {
+  const humans = result.participants.filter((p) => !isBotUserId(p.userId));
+  if (humans.length === 0) return;
+
+  await Promise.all(
+    humans.map(async (p) => {
+      const existing =
+        profileCache.get(p.userId) ??
+        (await store.getPlayerPlayProfile(p.userId).catch(() => null));
+      const updated = mergeMatchTelemetry(existing, result.humanTelemetry?.[p.userId], {
+        userId: p.userId,
+        won: result.winnerUserId === p.userId,
+        isBotMatch: Boolean(result.isBotMatch),
+        didSpecialMove: result.specialMove?.authorUserId === p.userId,
+        nowMs: result.endedAt,
+      });
+      setCachedProfile(updated);
+      await store.upsertPlayerPlayProfile(updated).catch((err) => {
+        console.warn('[ia] échec de persistance du profil tactique :', err);
+      });
+    }),
+  );
+
+  if (rooms[result.roomCode]) {
+    await refreshRoomAdaptiveProfile(result.roomCode, (id) => store.getPlayerPlayProfile(id));
+  }
+}
 
 const pendingTimers = new Map<string, NodeJS.Timeout>();
 

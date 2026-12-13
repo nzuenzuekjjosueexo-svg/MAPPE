@@ -31,6 +31,10 @@ import type {
   PendingPack,
   PlayerEconomyState,
 } from '../game/economy.js';
+import type {
+  MatchPlayerTelemetry,
+  PlayerPlayProfile,
+} from '../bot/playerProfileAnalyzer.js';
 
 /** Compte persisté (invité ou enregistré). Miroir de la table `users`. */
 export interface StoredUser {
@@ -204,6 +208,8 @@ export interface GameResultInput {
   winnerUserId: string | null;
   participants: GameParticipantInput[];
   specialMove: SpecialMoveSummary | null;
+  isBotMatch?: boolean;
+  humanTelemetry?: Record<string, MatchPlayerTelemetry>;
 }
 
 export interface DailyQuestAward {
@@ -279,6 +285,7 @@ export interface GameRewards {
 
 export interface MatchHistoryParticipant {
   userId: string;
+  playerTag?: string;
   displayName: string;
   won: boolean;
   eliminated: boolean;
@@ -308,6 +315,8 @@ export interface FriendEntry {
   trophies: number;
   rank: RankInfo;
   createdAt: number;
+  /** Vrai lorsque l'ami vient d'une sauvegarde cloud en attente de sa reconnexion après redémarrage. */
+  pendingCloud?: boolean;
 }
 
 export interface PlayerSearchEntry {
@@ -444,6 +453,8 @@ export interface ProfileRestoreInput {
   shards?: number;
   purchasedCosmetics?: string[];
   packMeta?: Partial<PlayerEconomyState>;
+  playerTag?: string;
+  friends?: Array<string | { playerTag: string; displayName?: string }>;
 }
 
 // [MODIF] Toutes les méthodes passent en Promise<...> pour unifier SQLite local et PostgreSQL (pg.Pool) sans bloquer la boucle événementielle.
@@ -521,18 +532,21 @@ export interface PersistenceStore {
     query: string,
     viewerUserId: string,
     limit?: number,
+    mode?: 'auto' | 'name' | 'tag',
   ): Promise<PlayerSearchEntry[]>;
 
   listFriends(userId: string): Promise<FriendsOverview>;
   sendFriendRequest(
     requesterId: string,
     targetIdentifier: string,
+    mode?: 'auto' | 'name' | 'tag',
   ): Promise<{ ok: boolean; code?: ServerErrorCode; error?: string; targetUserId?: string }>;
   respondFriendRequest(
     userId: string,
     otherUserId: string,
     action: 'accept' | 'decline' | 'remove',
   ): Promise<{ ok: boolean; error?: string }>;
+  getLinkedFriendUserIdsForTag?(playerTag: string): Promise<string[]>;
   createReport(
     input: CreateReportInput,
   ): Promise<{ ok: boolean; error?: string; autoSuspended?: boolean }>;
@@ -559,6 +573,9 @@ export interface PersistenceStore {
   ): Promise<void>;
   loadActiveTournaments(): Promise<StoredTournamentFull[]>;
   loadRecentCompletedTournaments?(limit?: number): Promise<StoredTournamentFull[]>;
+
+  getPlayerPlayProfile(userId: string): Promise<PlayerPlayProfile | null>;
+  upsertPlayerPlayProfile(profile: PlayerPlayProfile): Promise<void>;
 
   close(): Promise<void>;
 }

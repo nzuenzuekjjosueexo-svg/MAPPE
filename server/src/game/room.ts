@@ -177,6 +177,8 @@ export function createEmptyRoom(
     playedCardsHistory: [],
     kickVotes: {},
     createdAt: Date.now(),
+    humanTelemetry: {},
+    adaptiveBotProfile: null,
   };
 }
 
@@ -290,6 +292,7 @@ export function dealHands(room: RoomState): { ok: boolean; error?: string } {
   room.rematchReadyIds = [];
   room.playedCardsHistory = [];
   room.kickVotes = {};
+  room.humanTelemetry = {};
 
   return { ok: true };
 }

@@ -133,4 +133,28 @@ test('shouldRestoreCloudToServer restaure stats, pseudo personnalisé, cosmétiq
   assert.equal(packsCloud.packMeta.pityLegendary, 40);
   assert.equal(packsCloud.packMeta.pendingPacks.length, 1);
   assert.equal(shouldRestoreCloudToServer(emptyServer, packsCloud, null, null), true);
+
+  // Restauration de playerTag et amis sauvegardés dans le cloud
+  const friendsCloud = sanitizeCloudProfileInput('uid-1', {
+    displayName: 'alice.dupont',
+    playerTag: ' g7h8j9 ',
+    friends: ['#k7m4p9|Syntax Blade', '#K7M4P9|Syntax Blade', 'invalid_tag'],
+  });
+  assert.equal(friendsCloud.playerTag, '#G7H8J9');
+  assert.deepEqual(friendsCloud.friends, ['#K7M4P9|Syntax Blade']);
+  assert.equal(shouldRestoreCloudToServer(emptyServer, friendsCloud, null, null), true);
+  assert.equal(shouldRestoreCloudToServer(friendsCloud, friendsCloud, null, null), false);
+
+  // Même si l'utilisateur a déjà joué des parties sur un nouveau serveur, des amis cloud manquants déclenchent la restauration
+  const activeServerWithoutFriend = sanitizeCloudProfileInput('uid-1', {
+    displayName: 'alice.dupont',
+    playerTag: '#G7H8J9',
+    gamesPlayed: 12,
+    wins: 8,
+    xp: 2000,
+    level: 5,
+    trophies: 120,
+    friends: [],
+  });
+  assert.equal(shouldRestoreCloudToServer(activeServerWithoutFriend, friendsCloud, null, null), true);
 });

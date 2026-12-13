@@ -7,6 +7,7 @@ import type {
   PendingPackView,
 } from '../types';
 import { resolveSkin, skinProps } from '../utils/skins';
+import { computePackTapProgress } from '../utils/packTapLogic';
 import { sfx } from '../audio/sfx';
 import {
   IconCheck,
@@ -21,8 +22,6 @@ export interface MysteryPackModalProps {
   open: boolean;
   connected: boolean;
   pendingPacks: PendingPackView[];
-  pityMythic?: number;
-  pityLegendary?: number;
   onOpenPack: (packId?: string) => Promise<PackOpenOutcomeView | null>;
   onEquipSkin: (skinId: string) => Promise<boolean>;
   onOpenShop?: () => void;
@@ -38,6 +37,7 @@ const RARITY_STYLES: Record<
     glow: string;
     text: string;
     surface: string;
+    pipFill: string;
   }
 > = {
   rare: {
@@ -47,6 +47,7 @@ const RARITY_STYLES: Record<
     glow: 'shadow-[0_0_28px_rgba(56,189,248,0.22)]',
     text: 'text-sky-200',
     surface: 'bg-sky-500/14',
+    pipFill: 'bg-sky-400 border-sky-200 shadow-[0_0_10px_rgba(56,189,248,0.55)]',
   },
   super_rare: {
     label: 'Super Rare',
@@ -55,6 +56,7 @@ const RARITY_STYLES: Record<
     glow: 'shadow-[0_0_32px_rgba(0,212,255,0.28)]',
     text: 'text-[#7CEBFF]',
     surface: 'bg-[#00D4FF]/15',
+    pipFill: 'bg-[#00D4FF] border-cyan-100 shadow-[0_0_10px_rgba(0,212,255,0.6)]',
   },
   epic: {
     label: 'Épique',
@@ -63,6 +65,7 @@ const RARITY_STYLES: Record<
     glow: 'shadow-[0_0_36px_rgba(167,139,250,0.34)]',
     text: 'text-violet-200',
     surface: 'bg-violet-500/18',
+    pipFill: 'bg-violet-400 border-violet-200 shadow-[0_0_10px_rgba(167,139,250,0.6)]',
   },
   mythic: {
     label: 'Mythique',
@@ -71,6 +74,7 @@ const RARITY_STYLES: Record<
     glow: 'shadow-[0_0_40px_rgba(251,113,133,0.38)]',
     text: 'text-rose-200',
     surface: 'bg-rose-500/20',
+    pipFill: 'bg-rose-400 border-rose-200 shadow-[0_0_10px_rgba(251,113,133,0.6)]',
   },
   legendary: {
     label: 'Légendaire',
@@ -79,6 +83,7 @@ const RARITY_STYLES: Record<
     glow: 'shadow-[0_0_48px_rgba(251,191,36,0.45)]',
     text: 'text-amber-200',
     surface: 'bg-amber-400/20',
+    pipFill: 'bg-amber-300 border-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.7)]',
   },
 };
 
@@ -101,8 +106,6 @@ export function MysteryPackModal({
   open,
   connected,
   pendingPacks,
-  pityMythic = 0,
-  pityLegendary = 0,
   onOpenPack,
   onEquipSkin,
   onOpenShop,
@@ -204,17 +207,28 @@ export function MysteryPackModal({
     }
   };
 
+  const baseRarity: PackRarity = activePack?.kind === 'epic_plus' ? 'epic' : 'rare';
+  const tapProgress = computePackTapProgress(
+    outcome?.steps ?? [],
+    stepIndex,
+    outcome?.rarity ?? baseRarity,
+  );
   const currentRarity: PackRarity =
     phase === 'revealed' && outcome
       ? outcome.rarity
       : phase === 'tapping' && outcome
-        ? (outcome.steps[stepIndex] ?? outcome.rarity)
-        : activePack?.kind === 'epic_plus'
-          ? 'epic'
-          : 'rare';
+        ? tapProgress.currentRarity
+        : baseRarity;
   const style = RARITY_STYLES[currentRarity];
-  const steps = outcome?.steps && outcome.steps.length > 0 ? outcome.steps : [currentRarity];
-  const tapsRemaining = Math.max(0, steps.length - stepIndex);
+
+  const tapPromptLabel =
+    tapProgress.currentRarity === 'legendary' && tapProgress.tapsRemainingInTier === 1
+      ? 'Dernier tap : ouvrir la récompense Légendaire !'
+      : tapProgress.tapsRemainingInTier === 1
+        ? 'Dernier tap de ce palier !'
+        : tapProgress.justUpgraded
+          ? 'Palier supérieur ! Compteur remis à 4 taps'
+          : 'Tapez sur le paquet !';
 
   return createPortal(
     <div
@@ -238,11 +252,15 @@ export function MysteryPackModal({
               Paquets Mystères
             </h2>
             <p className="text-xs text-[#8D98A8] mt-0.5 tabular-nums">
-              {pendingPacks.length > 0
-                ? `${pendingPacks.length} paquet${pendingPacks.length > 1 ? 's' : ''} en attente`
-                : phase === 'revealed'
-                  ? 'Ouverture terminée'
-                  : 'Aucun paquet en attente'}
+              {phase === 'tapping'
+                ? pendingPacks.length > 0
+                  ? `Ouverture en cours · ${pendingPacks.length} en attente`
+                  : 'Ouverture en cours'
+                : pendingPacks.length > 0
+                  ? `${pendingPacks.length} paquet${pendingPacks.length > 1 ? 's' : ''} en attente`
+                  : phase === 'revealed'
+                    ? 'Ouverture terminée'
+                    : 'Aucun paquet en attente'}
             </p>
           </div>
           <button
@@ -288,13 +306,9 @@ export function MysteryPackModal({
                   </div>
                   <p className="text-[0.72rem] text-[#8D98A8] leading-relaxed max-w-xs">
                     {activePack.kind === 'epic_plus'
-                      ? 'Rareté Épique garantie dès le départ · 2 paliers d’amélioration.'
-                      : 'Tapez 4 fois sur le paquet pour tenter de faire monter sa rareté jusqu’à Légendaire.'}
+                      ? 'Rareté Épique garantie dès le départ · 4 taps par palier jusqu’à Légendaire.'
+                      : '4 taps par palier : chaque amélioration de rareté réinitialise le compteur à 4.'}
                   </p>
-                </div>
-
-                <div className="text-[0.7rem] text-[#8D98A8] tabular-nums">
-                  Garantie anti-malchance : Mythique {pityMythic}/15 · Légendaire {pityLegendary}/40
                 </div>
 
                 <button
@@ -333,22 +347,48 @@ export function MysteryPackModal({
 
         {phase === 'tapping' && outcome && (
           <div className="space-y-4 text-center">
-            <div className="flex items-center justify-center gap-1.5" aria-hidden="true">
-              {steps.map((s, idx) => {
-                const st = RARITY_STYLES[s];
-                const reached = idx <= stepIndex;
+            {/* Échelle des raretés atteintes (sans spoiler sur le palier final) */}
+            <div className="flex items-center justify-center gap-1" aria-hidden="true">
+              {tapProgress.tierLadder.map((tier, idx) => {
+                const st = RARITY_STYLES[tier];
+                const reached = idx <= tapProgress.currentTierIndex;
                 return (
                   <span
-                    key={`${s}-${idx}`}
+                    key={tier}
                     className={[
-                      'h-2 w-8 rounded-full transition-colors duration-200 border',
+                      'px-2 py-1 rounded-lg text-[0.62rem] font-bold tracking-wide border transition-colors duration-200',
                       reached
-                        ? `${st.surface} ${st.border}`
-                        : 'bg-white/5 border-white/10',
+                        ? `${st.surface} ${st.border} ${st.text}`
+                        : 'bg-white/[0.03] border-white/10 text-[#687385]',
                     ].join(' ')}
-                  />
+                  >
+                    {st.label}
+                  </span>
                 );
               })}
+            </div>
+
+            {/* Compteur 4 taps du palier actif (réinitialisé à 0/4 à chaque montée de rareté) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-center gap-2" aria-hidden="true">
+                {Array.from({ length: tapProgress.tapsPerTier }).map((_, idx) => {
+                  const filled = idx < tapProgress.tapsInCurrentTier;
+                  return (
+                    <span
+                      key={idx}
+                      className={[
+                        'h-2.5 w-10 rounded-full border transition-all duration-200',
+                        filled ? style.pipFill : 'bg-white/5 border-white/15',
+                      ].join(' ')}
+                    />
+                  );
+                })}
+              </div>
+              <div className="text-[0.72rem] text-[#B4BECB] font-semibold tabular-nums">
+                {tapProgress.tapsInCurrentTier}/{tapProgress.tapsPerTier} taps sur ce palier ·{' '}
+                {tapProgress.tapsRemainingInTier} restant
+                {tapProgress.tapsRemainingInTier > 1 ? 's' : ''}
+              </div>
             </div>
 
             <button
@@ -361,6 +401,18 @@ export function MysteryPackModal({
                 style.surface,
               ].join(' ')}
             >
+              {tapProgress.justUpgraded && (
+                <span
+                  className={[
+                    'px-2.5 py-0.5 rounded-md border text-[0.68rem] font-extrabold uppercase tracking-wider',
+                    style.border,
+                    style.text,
+                    'bg-[#0F121A]/80',
+                  ].join(' ')}
+                >
+                  Amélioration ! Compteur réinitialisé
+                </span>
+              )}
               <IconPack className={`w-14 h-14 ${style.text}`} />
               <div className={`text-xl font-display font-extrabold tracking-wide ${style.text}`}>
                 {style.label}
@@ -368,10 +420,8 @@ export function MysteryPackModal({
               <div className={`text-xs tracking-[0.2em] ${style.text}`} aria-hidden="true">
                 {style.stars}
               </div>
-              <span className="text-xs font-semibold text-slate-100 mt-1">
-                {stepIndex < steps.length - 1
-                  ? `Taper pour améliorer (${tapsRemaining} étape${tapsRemaining > 1 ? 's' : ''})`
-                  : 'Dernier appui : révéler la récompense !'}
+              <span className="text-xs font-semibold text-slate-100 mt-1 tabular-nums">
+                {tapPromptLabel}
               </span>
             </button>
 
@@ -404,11 +454,6 @@ export function MysteryPackModal({
                   Paquet {style.label} · {style.stars}
                 </span>
               </div>
-              {outcome.pityTriggered && (
-                <p className="text-[0.7rem] text-amber-200 font-semibold">
-                  Protection anti-malchance déclenchée ({outcome.pityTriggered === 'legendary' ? 'Légendaire' : 'Mythique'}) !
-                </p>
-              )}
             </div>
 
             {outcome.reward.unlockedCosmetic && (

@@ -26,6 +26,23 @@ export function normalizePlayerTag(raw: unknown): string | null {
   return `#${body}`;
 }
 
+export type PlayerSearchMode = 'auto' | 'name' | 'tag';
+
+/**
+ * Normalise un préfixe ou tag partiel pour la recherche par identifiant
+ * (`#k7m`, `k7m4`, `K7M4P9` -> `#K7M4`). Retourne `null` si vide ou caractères hors alphabet.
+ */
+export function normalizeTagPrefix(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/\s+/g, '').toUpperCase();
+  const body = cleaned.startsWith('#') ? cleaned.slice(1) : cleaned;
+  if (!body || body.length > TAG_LENGTH) return null;
+  for (const ch of body) {
+    if (!TAG_ALPHABET.includes(ch)) return null;
+  }
+  return `#${body}`;
+}
+
 /**
  * Extrait un identifiant `#TAG` depuis une recherche de type `Simon#K7M4P9`,
  * `#K7M4P9` ou `K7M4P9`. Sinon renvoie `tag: null` et le pseudo saisi.

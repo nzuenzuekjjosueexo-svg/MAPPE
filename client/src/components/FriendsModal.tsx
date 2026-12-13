@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { FriendsOverview, PlayerSearchEntry } from '../types';
+import type { FriendSearchMode, FriendsOverview, PlayerSearchEntry } from '../types';
 import { rankStyle } from '../utils/rank';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import { IconCheck, IconRefresh, IconTrash, IconUser } from './Icons';
@@ -13,8 +13,8 @@ interface FriendsModalProps {
   currentRoomCode: string | null;
   onClose: () => void;
   onRefresh: () => Promise<void>;
-  onSearchPlayers?: (query: string) => Promise<PlayerSearchEntry[]>;
-  onSendRequest: (target: string) => Promise<{ ok: boolean; error?: string; code?: string }>;
+  onSearchPlayers?: (query: string, mode?: FriendSearchMode) => Promise<PlayerSearchEntry[]>;
+  onSendRequest: (target: string, mode?: FriendSearchMode) => Promise<{ ok: boolean; error?: string; code?: string }>;
   onRespondRequest: (targetUserId: string, action: 'accept' | 'decline' | 'remove') => Promise<boolean>;
   onInviteToRoom: (targetUserId: string) => Promise<{ ok: boolean; error?: string }>;
   onSpectateRoom?: (roomCode: string) => Promise<boolean>;
@@ -36,6 +36,7 @@ export function FriendsModal({
   onSpectateRoom,
   onInspectProfile,
 }: FriendsModalProps) {
+  const [searchMode, setSearchMode] = useState<'name' | 'tag'>('name');
   const [targetInput, setTargetInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -61,7 +62,7 @@ export function FriendsModal({
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       setSearching(true);
-      const rows = await onSearchPlayers(q);
+      const rows = await onSearchPlayers(q, searchMode);
       if (!cancelled) {
         setSearchResults(rows);
         setSearching(false);
@@ -71,7 +72,7 @@ export function FriendsModal({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, connected, targetInput, onSearchPlayers]);
+  }, [open, connected, targetInput, searchMode, onSearchPlayers]);
 
   useEffect(() => {
     if (!open) return;
@@ -91,13 +92,21 @@ export function FriendsModal({
   const incoming = overview?.incoming ?? [];
   const outgoing = overview?.outgoing ?? [];
 
+  const switchSearchMode = (next: 'name' | 'tag') => {
+    if (next === searchMode) return;
+    setSearchMode(next);
+    setTargetInput('');
+    setSearchResults([]);
+    setFeedback(null);
+  };
+
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
     const q = targetInput.trim();
     if (!q || busy) return;
     setBusy(true);
     setFeedback(null);
-    const res = await onSendRequest(q);
+    const res = await onSendRequest(q, searchMode);
     if (res.ok) {
       setBusy(false);
       setTargetInput('');
@@ -106,7 +115,7 @@ export function FriendsModal({
       return;
     }
     if (res.code === 'AMBIGUOUS_PLAYER' && onSearchPlayers) {
-      const rows = await onSearchPlayers(q);
+      const rows = await onSearchPlayers(q, searchMode);
       setSearchResults(rows);
     }
     setBusy(false);
@@ -117,7 +126,10 @@ export function FriendsModal({
     if (busy) return;
     setBusy(true);
     setFeedback(null);
-    const res = await onSendRequest(entry.playerTag || entry.userId);
+    const res = await onSendRequest(
+      entry.playerTag || entry.userId,
+      entry.playerTag ? 'tag' : 'auto',
+    );
     setBusy(false);
     if (res.ok) {
       setFeedback({
@@ -216,22 +228,56 @@ export function FriendsModal({
           </div>
         )}
 
-        <form onSubmit={handleAdd} className="flex gap-2">
-          <input
-            value={targetInput}
-            onChange={(e) => setTargetInput(e.target.value)}
-            placeholder="Pseudo ou #ID (ex. Simon#K7M4P9)"
-            maxLength={32}
-            className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-sm text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
-          />
-          <button
-            type="submit"
-            disabled={!connected || !targetInput.trim() || busy}
-            className="btn-primary min-h-[42px] px-4 rounded-xl text-xs shrink-0"
-          >
-            Ajouter
-          </button>
-        </form>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-1 seg-track" role="tablist" aria-label="Mode de recherche d'ami">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={searchMode === 'name'}
+              data-active={searchMode === 'name'}
+              onClick={() => switchSearchMode('name')}
+              className="seg-btn min-h-[36px] py-1.5 px-3 text-xs"
+            >
+              Par pseudo
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={searchMode === 'tag'}
+              data-active={searchMode === 'tag'}
+              onClick={() => switchSearchMode('tag')}
+              className="seg-btn min-h-[36px] py-1.5 px-3 text-xs"
+            >
+              Par identifiant (#ID)
+            </button>
+          </div>
+
+          <form onSubmit={handleAdd} className="flex gap-2">
+            <input
+              value={targetInput}
+              onChange={(e) => setTargetInput(e.target.value)}
+              placeholder={
+                searchMode === 'name'
+                  ? 'Pseudo du joueur (ex. Syntax Blade)'
+                  : 'Identifiant seul (ex. #K7M4P9 ou K7M4P9)'
+              }
+              maxLength={searchMode === 'tag' ? 12 : 28}
+              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-sm text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
+            />
+            <button
+              type="submit"
+              disabled={!connected || !targetInput.trim() || busy}
+              className="btn-primary min-h-[42px] px-4 rounded-xl text-xs shrink-0"
+            >
+              Ajouter
+            </button>
+          </form>
+          <p className="text-[0.68rem] text-[#8D98A8]">
+            {searchMode === 'name'
+              ? 'Recherchez directement par pseudo sans connaître son identifiant.'
+              : 'Saisissez uniquement l’identifiant (avec ou sans #), utile si le pseudo est difficile à écrire.'}
+          </p>
+        </div>
 
         {feedback && (
           <div
@@ -247,10 +293,14 @@ export function FriendsModal({
           </div>
         )}
 
-        {targetInput.trim().length >= 2 && (searching || searchResults.length > 0) && (
+        {targetInput.trim().length >= 2 && (
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[#00D4FF] mb-2">
-              {searching ? 'Recherche en cours…' : `Joueurs trouvés (${searchResults.length})`}
+              {searching
+                ? 'Recherche en cours…'
+                : searchResults.length > 0
+                  ? `Joueurs trouvés (${searchResults.length})`
+                  : 'Aucun joueur trouvé'}
             </h3>
             {searchResults.length > 0 && (
               <ul className="flex flex-col gap-1.5">
@@ -399,48 +449,65 @@ export function FriendsModal({
             <ul className="flex flex-col gap-2">
               {friends.map((f) => {
                 const badge = rankStyle(f.rank);
+                const identityBody = (
+                  <>
+                    <PlayerAvatar
+                      size="sm"
+                      name={f.displayName}
+                      avatarUrl={f.avatarUrl}
+                      avatarFrame={f.avatarFrame}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            f.online ? 'bg-emerald-400' : 'bg-slate-600'
+                          }`}
+                          aria-label={f.online ? 'En ligne' : 'Hors ligne'}
+                        />
+                        <StyledPlayerName
+                          name={f.displayName}
+                          nameStyle={f.nameStyle}
+                          nameClassName="text-sm font-semibold text-slate-100 truncate"
+                        />
+                        {f.playerTag && (
+                          <span className="font-mono text-[0.68rem] text-[#8D98A8] shrink-0">
+                            {f.playerTag}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[0.68rem] text-[#8D98A8] truncate">
+                        {f.pendingCloud ? (
+                          <span>Hors ligne · Synchronisation en attente</span>
+                        ) : (
+                          <>
+                            <span className={badge.textClass}>{badge.label}</span>
+                            <span> · {f.trophies} tr.</span>
+                            {f.roomCode && <span> · En partie ({f.roomCode})</span>}
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  </>
+                );
                 return (
                   <li
                     key={f.userId}
                     className="studio-subcard p-3 flex items-center justify-between gap-2.5"
                   >
-                    <button
-                      type="button"
-                      onClick={() => onInspectProfile(f.userId)}
-                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
-                    >
-                      <PlayerAvatar
-                        size="sm"
-                        name={f.displayName}
-                        avatarUrl={f.avatarUrl}
-                        avatarFrame={f.avatarFrame}
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              f.online ? 'bg-emerald-400' : 'bg-slate-600'
-                            }`}
-                            aria-label={f.online ? 'En ligne' : 'Hors ligne'}
-                          />
-                          <StyledPlayerName
-                            name={f.displayName}
-                            nameStyle={f.nameStyle}
-                            nameClassName="text-sm font-semibold text-slate-100 truncate"
-                          />
-                          {f.playerTag && (
-                            <span className="font-mono text-[0.68rem] text-[#8D98A8] shrink-0">
-                              {f.playerTag}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[0.68rem] text-[#8D98A8] truncate">
-                          <span className={badge.textClass}>{badge.label}</span>
-                          <span> · {f.trophies} tr.</span>
-                          {f.roomCode && <span> · En partie ({f.roomCode})</span>}
-                        </p>
+                    {f.pendingCloud ? (
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+                        {identityBody}
                       </div>
-                    </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onInspectProfile(f.userId)}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                      >
+                        {identityBody}
+                      </button>
+                    )}
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {currentRoomCode && f.online && (

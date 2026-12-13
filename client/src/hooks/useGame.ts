@@ -50,6 +50,7 @@ import type {
   XpProgress,
   BotDifficulty,
   DailyQuestAward,
+  FriendSearchMode,
   FriendsOverview,
   LobbyChatBroadcast,
   LobbyChatPresetId,
@@ -1475,6 +1476,17 @@ export function useGame() {
         rank: payload.rank ?? s.rank,
         rankLadder: payload.rankLadder ?? s.rankLadder,
       }));
+      socket.emit('list_friends', {}, (res: { ok?: boolean } & Partial<FriendsOverview>) => {
+        if (!res?.ok) return;
+        applyState((s) => ({
+          ...s,
+          friends: {
+            friends: res.friends ?? [],
+            incoming: res.incoming ?? [],
+            outgoing: res.outgoing ?? [],
+          },
+        }));
+      });
     });
 
     socket.on('stats_updated', (payload: StatsUpdatedEvent) => {
@@ -3078,8 +3090,20 @@ export function useGame() {
         rank: res.rank ?? s.rank,
         rankLadder: res.rankLadder ?? s.rankLadder,
         cosmetics: null,
+        friends: null,
         error: null,
       }));
+      void emit<{ ok?: boolean } & Partial<FriendsOverview>>('list_friends', {}).then((fRes) => {
+        if (!fRes?.ok) return;
+        applyState((s) => ({
+          ...s,
+          friends: {
+            friends: fRes.friends ?? [],
+            incoming: fRes.incoming ?? [],
+            outgoing: fRes.outgoing ?? [],
+          },
+        }));
+      });
       return true;
     },
     [applyState, emit],
@@ -3129,9 +3153,21 @@ export function useGame() {
         rank: res.rank ?? s.rank,
         rankLadder: res.rankLadder ?? s.rankLadder,
         cosmetics: null,
+        friends: null,
         error: null,
         statusMessage: silent ? s.statusMessage : 'Compte connecté.',
       }));
+      void emit<{ ok?: boolean } & Partial<FriendsOverview>>('list_friends', {}).then((fRes) => {
+        if (!fRes?.ok) return;
+        applyState((s) => ({
+          ...s,
+          friends: {
+            friends: fRes.friends ?? [],
+            incoming: fRes.incoming ?? [],
+            outgoing: fRes.outgoing ?? [],
+          },
+        }));
+      });
       return true;
     },
     [applyState, emit],
@@ -3413,12 +3449,28 @@ export function useGame() {
         ]);
         if (cancelled || loggingOutRef.current) return;
 
+        let friendsOverview = stateRef.current.friends;
+        if (!friendsOverview) {
+          const fRes = await emit<{ ok?: boolean } & Partial<FriendsOverview>>('list_friends', {});
+          if (cancelled || loggingOutRef.current) return;
+          if (fRes?.ok) {
+            friendsOverview = {
+              friends: fRes.friends ?? [],
+              incoming: fRes.incoming ?? [],
+              outgoing: fRes.outgoing ?? [],
+            };
+            applyState((s) => ({ ...s, friends: s.friends ?? friendsOverview }));
+          }
+        }
+
         const curState = stateRef.current;
         const serverSnapshot = buildCloudSnapshotFromState(
           firebaseUid,
           curState.account,
           curState.stats,
           curState.cosmetics,
+          '',
+          friendsOverview,
         );
         const serverAvatar = curState.account?.avatarUrl ?? null;
 
@@ -3447,6 +3499,7 @@ export function useGame() {
             rank?: RankInfo;
             rankLadder?: RankTierSummary[];
             cosmetics?: CosmeticCatalogueAck | null;
+            friends?: FriendsOverview | null;
           }>('restore_firebase_profile', {
             idToken,
             profile: cloudProfile,
@@ -3458,6 +3511,7 @@ export function useGame() {
             if (res.account?.displayName) {
               persistLocalPlayerName(res.account.displayName);
             }
+            const resolvedFriends = res.friends ?? friendsOverview ?? null;
             applyState((s) => ({
               ...s,
               account: res.account ?? s.account,
@@ -3466,6 +3520,7 @@ export function useGame() {
               rank: res.rank ?? s.rank,
               rankLadder: res.rankLadder ?? s.rankLadder,
               cosmetics: res.cosmetics ?? s.cosmetics,
+              friends: resolvedFriends ?? s.friends,
             }));
 
             const mergedSnapshot = buildCloudSnapshotFromState(
@@ -3473,6 +3528,8 @@ export function useGame() {
               res.account ?? curState.account,
               res.stats ?? curState.stats,
               res.cosmetics ?? curState.cosmetics,
+              '',
+              resolvedFriends,
             );
             const cloudHash = computeCloudSnapshotHash(cloudProfile);
             const mergedHash = computeCloudSnapshotHash(mergedSnapshot);
@@ -3521,7 +3578,8 @@ export function useGame() {
       !state.account?.hasFirebase ||
       !firebaseUid ||
       loggingOutRef.current ||
-      cloudHydratedUidRef.current !== firebaseUid
+      cloudHydratedUidRef.current !== firebaseUid ||
+      !state.friends
     ) {
       return;
     }
@@ -3531,6 +3589,8 @@ export function useGame() {
       state.account,
       state.stats,
       state.cosmetics,
+      '',
+      state.friends,
     );
     const nextHash = computeCloudSnapshotHash(nextSnapshot);
     const nextAvatar = state.account.avatarUrl ?? null;
@@ -3574,7 +3634,7 @@ export function useGame() {
     return () => {
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [firebaseUid, state.account, state.connected, state.cosmetics, state.stats]);
+  }, [firebaseUid, state.account, state.connected, state.cosmetics, state.friends, state.stats]);
 
   const replayGame = useCallback(async () => {
     const roomCode = roomCodeRef.current;
@@ -3968,23 +4028,28 @@ export function useGame() {
   }, [applyState, emit]);
 
   const searchPlayers = useCallback(
-    async (query: string): Promise<PlayerSearchEntry[]> => {
+    async (query: string, mode: FriendSearchMode = 'auto'): Promise<PlayerSearchEntry[]> => {
       const q = query.trim();
       if (!q) return [];
-      const res = await emit<{ ok: boolean; players?: PlayerSearchEntry[]; error?: string }>(
-        'search_players',
-        { query: q },
-      );
-      return res.ok ? (res.players ?? []) : [];
+      const res = await emit<{
+        ok: boolean;
+        results?: PlayerSearchEntry[];
+        players?: PlayerSearchEntry[];
+        error?: string;
+      }>('search_players', { query: q, mode });
+      return res.ok ? (res.results ?? res.players ?? []) : [];
     },
     [emit],
   );
 
   const sendFriendRequest = useCallback(
-    async (target: string): Promise<{ ok: boolean; error?: string; code?: string }> => {
+    async (
+      target: string,
+      mode: FriendSearchMode = 'auto',
+    ): Promise<{ ok: boolean; error?: string; code?: string }> => {
       const res = await emit<{ ok: boolean; error?: string; code?: string }>(
         'send_friend_request',
-        { target },
+        { target, mode },
       );
       if (res.ok) {
         void listFriends();

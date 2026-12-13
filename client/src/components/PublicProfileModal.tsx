@@ -15,6 +15,7 @@ interface PublicProfileModalProps {
   onAddFriend: (targetUserId: string) => Promise<{ ok: boolean; error?: string }>;
   onRespondFriend: (targetUserId: string, action: 'accept' | 'decline' | 'remove') => Promise<boolean>;
   onReportPlayer: (targetUserId: string, reason: string) => Promise<{ ok: boolean; error?: string }>;
+  onInspectPlayer?: (userId: string) => void;
 }
 
 const REPORT_REASONS = [
@@ -31,6 +32,7 @@ export function PublicProfileModal({
   onAddFriend,
   onRespondFriend,
   onReportPlayer,
+  onInspectPlayer,
 }: PublicProfileModalProps) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -293,6 +295,8 @@ export function PublicProfileModal({
               <MatchHistoryList
                 matches={profile.recentMatches}
                 viewerUserId={profile.userId}
+                selfUserId={selfUserId}
+                onInspectPlayer={onInspectPlayer}
                 emptyLabel="Aucune partie publique enregistrée."
               />
             </div>

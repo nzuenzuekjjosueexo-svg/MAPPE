@@ -421,6 +421,7 @@ export interface SeasonSummary {
 
 export interface MatchHistoryParticipant {
   userId: string;
+  playerTag?: string;
   displayName: string;
   won: boolean;
   eliminated: boolean;
@@ -438,6 +439,7 @@ export interface MatchHistoryEntry {
 }
 
 export type FriendRelationStatus = 'none' | 'pending_in' | 'pending_out' | 'accepted';
+export type FriendSearchMode = 'auto' | 'name' | 'tag';
 
 export interface FriendEntry {
   userId: string;
@@ -452,6 +454,7 @@ export interface FriendEntry {
   createdAt: number;
   online?: boolean;
   roomCode?: string | null;
+  pendingCloud?: boolean;
 }
 
 export interface PlayerSearchEntry {
