@@ -2,7 +2,11 @@ import { FormEvent, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import type {
   AccountStatus,
   CosmeticCatalogueAck,
+  DailyGiftStatusSummary,
+  FriendSearchMode,
+  FriendsOverview,
   MatchHistoryEntry,
+  PlayerSearchEntry,
   RankInfo,
   RankTierSummary,
   UserStats,
@@ -23,12 +27,14 @@ import { SkinGallery } from './SkinGallery';
 import { AuthForm } from './AuthForm';
 import { DailyQuestsCard } from './DailyQuestsCard';
 import { MatchHistoryList } from './MatchHistoryList';
+import { FriendsPanel } from './FriendsPanel';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import {
   IconArrowLeft,
   IconBolt,
   IconCamera,
   IconCheck,
+  IconGift,
   IconLock,
   IconMail,
   IconShop,
@@ -46,11 +52,15 @@ interface ProfileProps {
   rank: RankInfo | null;
   rankLadder: RankTierSummary[];
   cosmetics: CosmeticCatalogueAck | null;
+  dailyGiftStatus?: DailyGiftStatusSummary | null;
+  friendsOverview?: FriendsOverview | null;
+  currentRoomCode?: string | null;
   onLoadCosmetics: () => Promise<void>;
   onSelectCardBack: (id: string) => Promise<boolean>;
   onSelectTableTheme: (id: string | null) => Promise<boolean>;
   onSelectSkin: (id: string) => Promise<boolean>;
   onOpenShop?: () => void;
+  onOpenDailyGift?: () => void;
   onSelectNameStyle: (id: string) => Promise<boolean>;
   onSelectPlayerTitle: (id: string) => Promise<boolean>;
   onSelectAvatarFrame: (id: string) => Promise<boolean>;
@@ -66,12 +76,23 @@ interface ProfileProps {
   onLoginAccount: (username: string, password: string) => Promise<boolean>;
   onFirebaseAuth: (idToken: string) => Promise<boolean>;
   onLogoutAccount: () => Promise<boolean>;
-  // [MODIF] Export JSON RGPD et suppression définitive du compte.
   onExportData?: () => Promise<Record<string, unknown> | null>;
   onDeleteAccount: () => Promise<boolean>;
   matchHistory?: MatchHistoryEntry[];
   onLoadMatchHistory?: () => Promise<void>;
   onInspectPlayer?: (userId: string) => void;
+  onRefreshFriends?: () => Promise<void>;
+  onSearchPlayers?: (query: string, mode?: FriendSearchMode) => Promise<PlayerSearchEntry[]>;
+  onSendFriendRequest?: (
+    target: string,
+    mode?: FriendSearchMode,
+  ) => Promise<{ ok: boolean; error?: string; code?: string }>;
+  onRespondFriendRequest?: (
+    targetUserId: string,
+    action: 'accept' | 'decline' | 'remove',
+  ) => Promise<boolean>;
+  onInviteFriendToRoom?: (targetUserId: string) => Promise<{ ok: boolean; error?: string }>;
+  onSpectateRoom?: (roomCode: string) => Promise<boolean>;
 }
 
 const THEME_SWATCH: Record<string, string> = {
@@ -85,6 +106,12 @@ const THEME_SWATCH: Record<string, string> = {
   'velours-nuit': '#3f2259',
 };
 
+const STREAK_MILESTONES = [
+  { days: 3, skin: 'Aurore Boréale', color: 'text-teal-300' },
+  { days: 7, skin: 'Cosmos Doré', color: 'text-amber-300' },
+  { days: 14, skin: 'Phénix Impérial', color: 'text-orange-300' },
+] as const;
+
 function StatCard({
   label,
   value,
@@ -95,14 +122,17 @@ function StatCard({
   tone?: string;
 }) {
   return (
-    <div className="studio-subcard p-3.5 text-left">
-      <div className={`text-2xl font-display font-extrabold tabular-nums ${tone}`}>{value}</div>
-      <div className="mt-0.5 text-[0.72rem] text-[#8D98A8]">{label}</div>
+    <div className="studio-subcard p-3 text-left">
+      <div className={`text-xl sm:text-2xl font-display font-extrabold tabular-nums ${tone}`}>
+        {value}
+      </div>
+      <div className="mt-0.5 text-[0.7rem] text-[#8D98A8]">{label}</div>
     </div>
   );
 }
 
 type Panel = 'none' | 'name' | 'auth';
+type MainProfileTab = 'overview' | 'cosmetics' | 'history' | 'friends';
 type CosmeticTab =
   | 'name_styles'
   | 'player_titles'
@@ -122,11 +152,15 @@ export function Profile({
   rank,
   rankLadder,
   cosmetics,
+  dailyGiftStatus,
+  friendsOverview,
+  currentRoomCode = null,
   onLoadCosmetics,
   onSelectCardBack,
   onSelectTableTheme,
   onSelectSkin,
   onOpenShop,
+  onOpenDailyGift,
   onSelectNameStyle,
   onSelectPlayerTitle,
   onSelectAvatarFrame,
@@ -147,9 +181,16 @@ export function Profile({
   matchHistory = [],
   onLoadMatchHistory,
   onInspectPlayer,
+  onRefreshFriends,
+  onSearchPlayers,
+  onSendFriendRequest,
+  onRespondFriendRequest,
+  onInviteFriendToRoom,
+  onSpectateRoom,
 }: ProfileProps) {
   const { fxMult } = usePrefs();
   const { t } = useI18n();
+  const [mainTab, setMainTab] = useState<MainProfileTab>('overview');
   const [panel, setPanel] = useState<Panel>('none');
   const [cosmeticTab, setCosmeticTab] = useState<CosmeticTab>('name_styles');
   const [cosmeticBusy, setCosmeticBusy] = useState<string | null>(null);
@@ -186,6 +227,10 @@ export function Profile({
   const activeProg = progression ?? cosmetics?.progression ?? null;
   const level = activeProg?.level ?? cosmetics?.level ?? stats?.level ?? 1;
   const xpFraction = activeProg ? Math.round(activeProg.fraction * 100) : 0;
+
+  const playStreakDays = dailyGiftStatus?.playStreakDays ?? stats?.dailyRewards?.playStreakDays ?? 0;
+  const activePlayDays = dailyGiftStatus?.activePlayDays ?? stats?.dailyRewards?.activePlayDays ?? 0;
+  const incomingFriendsCount = friendsOverview?.incoming.length ?? 0;
 
   useEffect(() => {
     if (connected && !cosmetics) void onLoadCosmetics();
@@ -259,7 +304,6 @@ export function Profile({
     }
   };
 
-  // [MODIF] Confirmation et exécution de la suppression du compte.
   const handleConfirmDelete = async () => {
     if (loading) return;
     setLoading(true);
@@ -359,75 +403,78 @@ export function Profile({
 
   return (
     <div className="app-shell">
-      <div className="w-full max-w-5xl mx-auto px-1 sm:px-4 py-3 sm:py-6 animate-fade-in min-w-0">
-        <header className="flex items-center justify-between gap-3 mb-5">
+      <div className="w-full max-w-4xl mx-auto px-2 sm:px-5 py-3.5 sm:py-6 animate-fade-in min-w-0 space-y-4">
+        <header className="flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm"
+            className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs sm:text-sm"
           >
             <IconArrowLeft className="w-4 h-4" />
             <span>Accueil</span>
           </button>
-          <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 truncate">
+          <h1 className="text-base sm:text-xl font-display font-bold text-slate-50 truncate">
             Mon profil
           </h1>
-          <span className="w-20 hidden sm:block" aria-hidden />
+          {onOpenShop ? (
+            <button
+              type="button"
+              onClick={onOpenShop}
+              className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs whitespace-nowrap"
+            >
+              <IconShop className="w-3.5 h-3.5 text-amber-300" />
+              <span className="hidden sm:inline">Boutique</span>
+              <span className="font-bold text-amber-300 tabular-nums">{coins}</span>
+            </button>
+          ) : (
+            <span className="w-16" aria-hidden />
+          )}
         </header>
 
         {!connected && (
-          <div className="mb-4 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
+          <div className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
             Hors ligne — reconnexion en cours…
           </div>
         )}
 
-        <div className="grid gap-4 lg:grid-cols-[0.95fr_1.05fr] items-start">
-          {/* Colonne gauche : Identité, progression, stats, compte */}
-          <div className="flex flex-col gap-4 min-w-0">
-            <section className="studio-hero p-5 sm:p-6">
-              <div className="flex items-center gap-4">
-                <PlayerAvatar
-                  size="lg"
+        {/* Carte d'identité compacte */}
+        <section className="studio-hero p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-3.5">
+            <PlayerAvatar
+              size="lg"
+              name={shownName}
+              avatarUrl={account?.avatarUrl}
+              avatarFrame={activeAvatarFrame}
+            />
+            <div className="min-w-0 flex-1">
+              <h2 className="text-lg sm:text-xl font-display font-extrabold text-slate-50 leading-tight truncate">
+                <StyledPlayerName
                   name={shownName}
-                  avatarUrl={account?.avatarUrl}
-                  avatarFrame={activeAvatarFrame}
+                  nameStyle={activeNameStyle}
+                  playerTitle={activePlayerTitle}
+                  showTitle
                 />
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-xl font-display font-extrabold text-slate-50 leading-tight">
-                    <StyledPlayerName
-                      name={shownName}
-                      nameStyle={activeNameStyle}
-                      playerTitle={activePlayerTitle}
-                      showTitle
-                    />
-                  </h2>
-                  <p className="text-xs text-[#B4BECB] mt-1 truncate">{accountLabel}</p>
-                  {account?.playerTag && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="text-[0.7rem] uppercase tracking-wider text-[#8D98A8]">
-                        {t.profile.playerIdLabel} :
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(account.playerTag!).then(() => {
-                            setIdCopied(true);
-                            window.setTimeout(() => setIdCopied(false), 1600);
-                          }).catch(() => {});
-                        }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#11131B] hover:bg-white/10 border border-[#00D4FF]/30 font-mono text-xs font-bold text-[#00D4FF] transition"
-                      >
-                        <span>{account.playerTag}</span>
-                        <span className="font-sans text-[0.68rem] font-semibold text-slate-300">
-                          {idCopied ? t.profile.idCopied : t.profile.copyIdBtn}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
+              </h2>
+              <p className="text-xs text-[#B4BECB] mt-0.5 truncate">{accountLabel}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {account?.playerTag && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(account.playerTag!).then(() => {
+                        setIdCopied(true);
+                        window.setTimeout(() => setIdCopied(false), 1600);
+                      }).catch(() => {});
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#11131B] hover:bg-white/10 border border-[#00D4FF]/30 font-mono text-xs font-bold text-[#00D4FF] transition"
+                  >
+                    <span>{account.playerTag}</span>
+                    <span className="font-sans text-[0.65rem] font-semibold text-slate-300">
+                      {idCopied ? t.profile.idCopied : t.profile.copyIdBtn}
+                    </span>
+                  </button>
+                )}
 
-              <div className="mt-4 flex flex-wrap items-center gap-2">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -440,15 +487,11 @@ export function Profile({
                   type="button"
                   disabled={!connected || avatarBusy}
                   onClick={() => fileInputRef.current?.click()}
-                  className="btn-secondary min-h-[38px] px-3 py-1.5 rounded-xl text-xs"
+                  className="btn-secondary min-h-[32px] px-2.5 py-1 rounded-lg text-[0.72rem]"
                 >
                   <IconCamera className="w-3.5 h-3.5 text-[#00D4FF]" />
                   <span>
-                    {avatarBusy
-                      ? 'Enregistrement…'
-                      : account?.avatarUrl
-                        ? 'Changer la photo'
-                        : 'Ajouter une photo'}
+                    {avatarBusy ? '…' : account?.avatarUrl ? 'Photo' : 'Ajouter photo'}
                   </span>
                 </button>
                 {account?.avatarUrl && (
@@ -456,116 +499,154 @@ export function Profile({
                     type="button"
                     disabled={!connected || avatarBusy}
                     onClick={() => void handlePhotoRemove()}
-                    className="btn-secondary min-h-[38px] px-3 py-1.5 rounded-xl text-xs text-rose-300"
+                    aria-label="Retirer la photo"
+                    className="btn-secondary min-h-[32px] px-2 py-1 rounded-lg text-[0.72rem] text-rose-300"
                   >
                     <IconTrash className="w-3.5 h-3.5" />
-                    <span>Retirer</span>
                   </button>
                 )}
               </div>
-
               {avatarError && (
-                <p role="alert" className="mt-2 text-xs text-rose-300">
+                <p role="alert" className="mt-1.5 text-xs text-rose-300">
                   {avatarError}
                 </p>
               )}
+            </div>
+          </div>
 
-              {/* Niveau XP */}
-              <div className="mt-5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#00D4FF]">Niveau {level}</span>
-                  <span className="text-[#B4BECB] font-mono tabular-nums">
-                    {activeProg
-                      ? activeProg.isMaxLevel
-                        ? `${activeProg.xp} XP · Max`
-                        : `${activeProg.xpIntoLevel} / ${activeProg.xpForNextLevel} XP`
-                      : `${stats?.xp ?? 0} XP`}
-                  </span>
-                </div>
-                <div className="mt-2 h-2 rounded-full bg-black/40 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#00D4FF] to-[#3B82F6] transition-[width] duration-500"
-                    style={{ width: `${xpFraction}%` }}
-                  />
-                </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-white/10">
+            <div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[#00D4FF]">Niveau {level}</span>
+                <span className="text-[#B4BECB] font-mono tabular-nums text-[0.72rem]">
+                  {activeProg
+                    ? activeProg.isMaxLevel
+                      ? `${activeProg.xp} XP · Max`
+                      : `${activeProg.xpIntoLevel} / ${activeProg.xpForNextLevel} XP`
+                    : `${stats?.xp ?? 0} XP`}
+                </span>
               </div>
+              <div className="mt-1.5 h-1.5 rounded-full bg-black/40 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#00D4FF] to-[#3B82F6] transition-[width] duration-500"
+                  style={{ width: `${xpFraction}%` }}
+                />
+              </div>
+            </div>
 
-              {/* Rang & trophées */}
-              <div className="mt-5 pt-4 border-t border-white/10">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <IconTrophy className="w-5 h-5 shrink-0" style={{ color: badge.accentColor }} />
-                    <div>
-                      <div className="text-[0.7rem] uppercase tracking-wider text-[#8D98A8]">Rang</div>
-                      <div className={`text-sm font-bold ${badge.textClass}`}>{badge.label}</div>
-                    </div>
+            <div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold">
+                  <IconTrophy className="w-4 h-4 shrink-0" style={{ color: badge.accentColor }} />
+                  <span className={badge.textClass}>{badge.label}</span>
+                </span>
+                <span className="font-display font-extrabold text-amber-300 tabular-nums">
+                  {trophies} tr. <span className="text-[0.68rem] text-[#8D98A8] font-mono">· ELO {elo}</span>
+                </span>
+              </div>
+              {rank && (
+                <div className="mt-1.5 flex items-center gap-2">
+                  <div className="flex-1 h-1.5 rounded-full bg-black/40 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-amber-400 transition-[width] duration-500"
+                      style={{ width: `${Math.round(rank.fraction * 100)}%` }}
+                    />
                   </div>
-                  <div className="text-right">
-                    <div className="text-2xl font-display font-extrabold text-amber-300 tabular-nums">
-                      {trophies}
-                    </div>
-                    <div className="text-[0.7rem] text-[#8D98A8] font-mono">ELO {elo}</div>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowLadder((v) => !v)}
+                    className="text-[0.68rem] text-[#00D4FF] hover:underline shrink-0"
+                  >
+                    {showLadder ? 'Masquer barème' : 'Barème'}
+                  </button>
                 </div>
+              )}
+            </div>
+          </div>
 
-                {rank && (
-                  <>
-                    <div className="mt-3 h-1.5 rounded-full bg-black/40 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-amber-400 transition-[width] duration-500"
-                        style={{ width: `${Math.round(rank.fraction * 100)}%` }}
-                      />
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[0.7rem] text-[#8D98A8]">
-                      <span>
-                        {rank.lossPenalty === 0
-                          ? 'Aucune perte en défaite'
-                          : `Défaite : ${rank.lossPenalty} trophées`}
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        {rank.intoTier} / {rank.tierSpan}
-                      </span>
-                    </div>
-                  </>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowLadder((v) => !v)}
-                  className="mt-2.5 text-xs text-[#00D4FF] hover:underline"
+          {showLadder && rankLadder.length > 0 && (
+            <ul className="pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-1 animate-fade-in">
+              {rankLadder.map((tier) => (
+                <li
+                  key={tier.label}
+                  className={[
+                    'flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs',
+                    rank?.label === tier.label
+                      ? 'bg-white/10 text-slate-50 font-semibold'
+                      : 'text-[#8D98A8]',
+                  ].join(' ')}
                 >
-                  {showLadder ? 'Masquer le barème' : 'Voir le barème des rangs'}
-                </button>
+                  <span>{tier.label}</span>
+                  <span className="font-mono">
+                    {tier.min}
+                    {tier.max === null ? '+' : `–${tier.max}`}
+                  </span>
+                  <span className="text-right">{tier.lossLabel}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
-                {showLadder && rankLadder.length > 0 && (
-                  <ul className="mt-2.5 flex flex-col gap-1 animate-fade-in">
-                    {rankLadder.map((tier) => (
-                      <li
-                        key={tier.label}
-                        className={[
-                          'flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs',
-                          rank?.label === tier.label
-                            ? 'bg-white/10 text-slate-50 font-semibold'
-                            : 'text-[#8D98A8]',
-                        ].join(' ')}
-                      >
-                        <span>{tier.label}</span>
-                        <span className="font-mono">
-                          {tier.min}
-                          {tier.max === null ? '+' : `–${tier.max}`}
-                        </span>
-                        <span className="w-24 text-right">{tier.lossLabel}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </section>
+        {/* Onglets principaux du Profil (4 onglets) */}
+        <div
+          className="grid grid-cols-4 gap-1 seg-track"
+          role="tablist"
+          aria-label="Sections du profil"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mainTab === 'overview'}
+            data-active={mainTab === 'overview'}
+            onClick={() => setMainTab('overview')}
+            className="seg-btn min-h-[40px] py-2 px-1 text-[0.72rem] sm:text-xs"
+          >
+            Aperçu
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mainTab === 'cosmetics'}
+            data-active={mainTab === 'cosmetics'}
+            onClick={() => setMainTab('cosmetics')}
+            className="seg-btn min-h-[40px] py-2 px-1 text-[0.72rem] sm:text-xs truncate"
+          >
+            Personnalisation
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mainTab === 'history'}
+            data-active={mainTab === 'history'}
+            onClick={() => setMainTab('history')}
+            className="seg-btn min-h-[40px] py-2 px-1 text-[0.72rem] sm:text-xs"
+          >
+            Historique
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mainTab === 'friends'}
+            data-active={mainTab === 'friends'}
+            onClick={() => setMainTab('friends')}
+            className="seg-btn min-h-[40px] py-2 px-1 text-[0.72rem] sm:text-xs flex items-center justify-center gap-1"
+          >
+            <span>Amis</span>
+            {incomingFriendsCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-[#09121B] text-[0.62rem] font-extrabold leading-none">
+                {incomingFriendsCount}
+              </span>
+            )}
+          </button>
+        </div>
 
+        {mainTab === 'overview' && (
+          <div className="space-y-4">
             {/* Statistiques */}
-            <section className="studio-card p-5">
+            <section className="studio-card p-4 sm:p-5">
               <h2 className="text-sm font-display font-bold text-slate-50 mb-3">Statistiques</h2>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-3 gap-2">
                 <StatCard label="Parties" value={stats?.gamesPlayed ?? 0} />
                 <StatCard label="Victoires" value={stats?.wins ?? 0} tone="text-emerald-400" />
                 <StatCard label="Défaites" value={stats?.losses ?? 0} tone="text-rose-400" />
@@ -575,22 +656,72 @@ export function Profile({
               </div>
             </section>
 
-            <DailyQuestsCard stats={stats} />
+            {/* Série de jeu active + Cadeau quotidien */}
+            <section className="studio-card p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-display font-bold text-slate-50">
+                    Série de jeu active &amp; Fidélité
+                  </h2>
+                  <p className="text-xs text-[#8D98A8] tabular-nums">
+                    {playStreakDays} jour{playStreakDays > 1 ? 's' : ''} consécutif{playStreakDays > 1 ? 's' : ''} · {activePlayDays} jour{activePlayDays > 1 ? 's' : ''} actif{activePlayDays > 1 ? 's' : ''} au total
+                  </p>
+                </div>
+                {onOpenDailyGift && (
+                  <button
+                    type="button"
+                    onClick={onOpenDailyGift}
+                    className={
+                      dailyGiftStatus?.canClaimToday !== false
+                        ? 'btn-primary min-h-[36px] px-3 rounded-xl text-xs font-bold whitespace-nowrap'
+                        : 'btn-secondary min-h-[36px] px-3 rounded-xl text-xs whitespace-nowrap'
+                    }
+                  >
+                    <IconGift className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {dailyGiftStatus?.canClaimToday === false
+                        ? 'Cadeau du jour ✓'
+                        : 'Cadeau du jour'}
+                    </span>
+                  </button>
+                )}
+              </div>
 
-            <section className="studio-card p-5">
-              <h2 className="text-sm font-display font-bold text-slate-50 mb-3">
-                Historique récent
-              </h2>
-              <MatchHistoryList
-                matches={matchHistory}
-                viewerUserId={account?.userId ?? ''}
-                selfUserId={account?.userId ?? null}
-                onInspectPlayer={onInspectPlayer}
-              />
+              <div className="grid grid-cols-3 gap-2">
+                {STREAK_MILESTONES.map((m) => {
+                  const unlocked = activePlayDays >= m.days || playStreakDays >= m.days;
+                  const pct = Math.min(100, Math.round((Math.max(activePlayDays, playStreakDays) / m.days) * 100));
+                  return (
+                    <div
+                      key={m.days}
+                      className={[
+                        'studio-subcard p-2.5 space-y-1',
+                        unlocked ? 'border-emerald-400/40 bg-emerald-500/8' : '',
+                      ].join(' ')}
+                    >
+                      <div className="flex items-center justify-between gap-1 text-[0.7rem] font-bold">
+                        <span className={unlocked ? 'text-emerald-300' : m.color}>{m.days} j</span>
+                        <span className="text-[#8D98A8] font-mono tabular-nums">
+                          {unlocked ? '✓' : `${pct}%`}
+                        </span>
+                      </div>
+                      <div className="text-xs font-semibold text-slate-100 truncate">{m.skin}</div>
+                      <div className="h-1 rounded-full bg-black/45 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${unlocked ? 'bg-emerald-400' : 'bg-[#00D4FF]'}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </section>
 
+            <DailyQuestsCard stats={stats} />
+
             {/* Gestion du compte */}
-            <section className="studio-card p-5 flex flex-col gap-3">
+            <section className="studio-card p-4 sm:p-5 flex flex-col gap-3">
               <h2 className="text-sm font-display font-bold text-slate-50">{t.profile.accountSection}</h2>
 
               {notice && (
@@ -617,58 +748,57 @@ export function Profile({
 
               {panel === 'none' && (
                 <div className="flex flex-col gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNotice(null);
-                      setNameInput(shownName === 'Invité' ? '' : shownName);
-                      setPanel('name');
-                    }}
-                    className="btn-secondary min-h-[44px] py-2.5 px-4 rounded-xl text-sm"
-                  >
-                    {t.profile.editNameBtn}
-                  </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotice(null);
+                        setNameInput(shownName === 'Invité' ? '' : shownName);
+                        setPanel('name');
+                      }}
+                      className="btn-secondary min-h-[42px] py-2 px-4 rounded-xl text-xs sm:text-sm"
+                    >
+                      {t.profile.editNameBtn}
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNotice(null);
-                      onClearError();
-                      setPanel('auth');
-                    }}
-                    className={
-                      claimed
-                        ? 'btn-secondary min-h-[44px] py-2.5 px-4 rounded-xl text-sm'
-                        : 'btn-primary min-h-[46px] py-2.5 px-4 rounded-xl text-sm'
-                    }
-                  >
-                    <IconMail className="w-4 h-4 shrink-0" />
-                    <span>
-                      {claimed
-                        ? t.profile.authBtnSwitch
-                        : t.profile.authBtnLink}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotice(null);
+                        onClearError();
+                        setPanel('auth');
+                      }}
+                      className={
+                        claimed
+                          ? 'btn-secondary min-h-[42px] py-2 px-4 rounded-xl text-xs sm:text-sm'
+                          : 'btn-primary min-h-[42px] py-2 px-4 rounded-xl text-xs sm:text-sm'
+                      }
+                    >
+                      <IconMail className="w-4 h-4 shrink-0" />
+                      <span>
+                        {claimed ? t.profile.authBtnSwitch : t.profile.authBtnLink}
+                      </span>
+                    </button>
+                  </div>
 
                   {claimed && (
                     <button
                       type="button"
                       disabled={!connected || loading}
                       onClick={() => void handleLogout()}
-                      className="btn-secondary min-h-[44px] py-2.5 px-4 rounded-xl text-sm"
+                      className="btn-secondary min-h-[40px] py-2 px-4 rounded-xl text-xs sm:text-sm"
                     >
                       {loading ? t.profile.loggingOutBtn : t.profile.logoutBtn}
                     </button>
                   )}
 
-                  {/* [MODIF] Portabilité & effacement RGPD */}
-                  <div className="mt-2 pt-3 border-t border-white/8 flex flex-col gap-2">
+                  <div className="pt-2 border-t border-white/8 grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {onExportData && (
                       <button
                         type="button"
                         disabled={!connected || exporting || loading}
                         onClick={() => void handleExportData()}
-                        className="btn-secondary w-full min-h-[42px] py-2 px-4 rounded-xl text-xs font-semibold disabled:opacity-40"
+                        className="btn-secondary w-full min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold disabled:opacity-40"
                       >
                         {exporting ? t.profile.exportingBtn : t.profile.exportDataBtn}
                       </button>
@@ -681,7 +811,7 @@ export function Profile({
                         onClearError();
                         setConfirmDeleteOpen(true);
                       }}
-                      className="w-full min-h-[42px] py-2 px-4 rounded-xl text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 transition disabled:opacity-40"
+                      className="w-full min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 transition disabled:opacity-40"
                     >
                       {t.profile.deleteAccountBtn}
                     </button>
@@ -703,14 +833,14 @@ export function Profile({
                     <button
                       type="button"
                       onClick={closePanel}
-                      className="btn-secondary min-h-[44px] px-4 rounded-xl text-sm"
+                      className="btn-secondary min-h-[42px] px-4 rounded-xl text-sm"
                     >
                       Annuler
                     </button>
                     <button
                       type="submit"
                       disabled={!nameInput.trim() || loading}
-                      className="btn-primary flex-1 min-h-[44px] rounded-xl text-sm"
+                      className="btn-primary flex-1 min-h-[42px] rounded-xl text-sm"
                     >
                       {loading ? 'Enregistrement…' : 'Enregistrer'}
                     </button>
@@ -736,10 +866,11 @@ export function Profile({
               )}
             </section>
           </div>
+        )}
 
-          {/* Colonne droite : Cosmétiques */}
-          <section className="studio-card p-5 sm:p-6 min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        {mainTab === 'cosmetics' && (
+          <section className="studio-card p-4 sm:p-5 min-w-0 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-display font-bold text-slate-50">Personnalisation</h2>
                 <span className="text-xs text-[#8D98A8] tabular-nums">
@@ -758,7 +889,7 @@ export function Profile({
               )}
             </div>
 
-            <div className="grid grid-cols-4 gap-1 seg-track mb-4">
+            <div className="grid grid-cols-4 gap-1 seg-track">
               {(
                 [
                   ['name_styles', 'Pseudo'],
@@ -885,7 +1016,6 @@ export function Profile({
 
             {cosmeticTab === 'battle_cards' && (
               <div className="flex flex-col gap-4">
-                {/* Aperçu en direct de la carte affichée avant chaque match */}
                 <div className="rounded-xl bg-[#11131B] border border-white/10 p-4 flex flex-col items-center gap-2">
                   <div className="text-[0.65rem] uppercase tracking-wider text-[#8D98A8] font-semibold">
                     Aperçu avant match
@@ -1252,15 +1382,64 @@ export function Profile({
                 selectedId={cosmetics?.selectedSkin ?? 'aucun'}
                 level={level}
                 coins={coins}
+                ownedOnly
                 onSelect={onSelectSkin}
                 onOpenShop={onOpenShop}
               />
             )}
           </section>
-        </div>
+        )}
+
+        {mainTab === 'history' && (
+          <section className="studio-card p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-display font-bold text-slate-50">
+                Historique récent
+              </h2>
+              <span className="text-xs text-[#8D98A8]">
+                Touchez un joueur pour voir son profil ou son #ID
+              </span>
+            </div>
+            <MatchHistoryList
+              matches={matchHistory}
+              viewerUserId={account?.userId ?? ''}
+              selfUserId={account?.userId ?? null}
+              onInspectPlayer={onInspectPlayer}
+            />
+          </section>
+        )}
+
+        {mainTab === 'friends' && (
+          <section className="studio-card p-4 sm:p-5 space-y-3">
+            {onRefreshFriends &&
+            onSendFriendRequest &&
+            onRespondFriendRequest &&
+            onInviteFriendToRoom &&
+            onInspectPlayer ? (
+              <FriendsPanel
+                active={mainTab === 'friends'}
+                connected={connected}
+                playerTag={account?.playerTag}
+                overview={friendsOverview ?? null}
+                currentRoomCode={currentRoomCode}
+                onRefresh={onRefreshFriends}
+                onSearchPlayers={onSearchPlayers}
+                onSendRequest={onSendFriendRequest}
+                onRespondRequest={onRespondFriendRequest}
+                onInviteToRoom={onInviteFriendToRoom}
+                onSpectateRoom={onSpectateRoom}
+                onInspectProfile={onInspectPlayer}
+                showInlineRefresh
+              />
+            ) : (
+              <p className="text-xs text-[#8D98A8]">
+                Gestion des amis disponible depuis le bouton Amis en haut de l’accueil.
+              </p>
+            )}
+          </section>
+        )}
       </div>
 
-      {/* [MODIF] Modale accessible de confirmation avant suppression définitive */}
       {confirmDeleteOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in"

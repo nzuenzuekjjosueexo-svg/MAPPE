@@ -12,12 +12,14 @@ import {
   type CloudProfileSnapshot,
 } from './cloudProfileLogic';
 
-export type { CloudProfileSnapshot } from './cloudProfileLogic';
+export type { CloudProfileSnapshot, CloudSeasonMeta } from './cloudProfileLogic';
 export {
   buildCloudSnapshotFromState,
   computeCloudSnapshotHash,
+  expandCloudSeasonMetaToServer,
   hasCustomCosmetics,
   sanitizeCloudProfileInput,
+  sanitizeDailyMeta,
   shouldRestoreCloudToServer,
 } from './cloudProfileLogic';
 
@@ -67,6 +69,8 @@ export async function saveCloudProfile(
         coins: clean.coins,
         shards: clean.shards,
         packMeta: clean.packMeta,
+        seasonMeta: clean.seasonMeta,
+        dailyMeta: clean.dailyMeta,
         cardBack: clean.cardBack,
         preferredTableTheme: clean.preferredTableTheme,
         skin: clean.skin,

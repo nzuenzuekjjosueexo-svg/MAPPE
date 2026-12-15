@@ -132,6 +132,9 @@ export const SKINS = [
   'neon-arcade',
   'noir-victorien',
   'pharaon',
+  'aurore-boreale',
+  'cosmos-dore',
+  'phoenix-imperial',
 ] as const;
 export type SkinId = (typeof SKINS)[number];
 
@@ -375,6 +378,25 @@ export interface SeasonSummary {
   daysLeft: number;
 }
 
+export type FriendPresenceStatus = 'offline' | 'online' | 'in_lobby' | 'in_game';
+
+export type TurnDurationSec = 15 | 40 | 60;
+
+export interface PlayedTrickSummary {
+  turnNumber: number;
+  leaderId: string;
+  demandedSuit: Suit;
+  winnerId: string;
+  winningCard: Card;
+  plays: Record<string, Card>;
+}
+
+export interface PostMatchInsight {
+  category: 'triple7' | 'dump_all' | 'special_move' | 'last_trick' | 'tactic';
+  headline: string;
+  tip: string;
+}
+
 export interface SpectatorEntry {
   userId: string;
   name: string;
@@ -470,10 +492,22 @@ export interface RoomState {
   rematchReadyIds: string[];
   /** Format de série : 1 = manche simple, 2 = premier à 2 manches gagnantes (Bo3). */
   seriesTarget: 1 | 2;
+  /** Numéro de la manche courante dans la série (1..3 en BO3, 1 en manche simple). */
+  seriesRound: number;
   /** Manches gagnées dans la série courante par userId. */
   seriesScores: Record<string, number>;
+  /** Cadence par tour en secondes (variante de salon privé : 15s Blitz, 40s Standard, 60s Détente). */
+  turnDurationSec: TurnDurationSec;
+  /** Active ou désactive les victoires rapides (Tout déposer <= 21 / Triple 7). */
+  allowQuickWins: boolean;
   /** Historique complet des cartes déjà tombées dans la donne courante (mémoire IA). */
   playedCardsHistory: Card[];
+  /** Snapshot des mains initiales (interne serveur, utilisé pour le coach post-match). */
+  initialHands?: Record<string, Card[]>;
+  /** Résumé structuré des plis joués dans la manche courante (interne serveur). */
+  trickHistory?: PlayedTrickSummary[];
+  /** Conseils tactiques générés en fin de manche par joueur (exposés uniquement en phase 'finished'). */
+  postMatchInsights?: Record<string, PostMatchInsight>;
   /** Votes d'expulsion en salon (cible -> liste des votants). */
   kickVotes: Record<string, string[]>;
   /** Horodatage de création de la salle (matchmaking progressif). */

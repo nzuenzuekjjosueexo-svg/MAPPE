@@ -350,6 +350,8 @@ export function Card({
     onClick?.(card);
   };
 
+  const hasHoloFoil = effectiveSkin.tier === 2 || effectiveSkin.tier === 3;
+
   const faces = (
     <div className="card__inner">
       <div className="card__face card__face--front">
@@ -372,8 +374,11 @@ export function Card({
             <CornerIndex rank={card.rank} suit={card.suit} corner="br" />
           </>
         ) : null}
+        {hasHoloFoil && <span className="card__holo" aria-hidden="true" />}
       </div>
-      <div className="card__face card__face--back" />
+      <div className="card__face card__face--back">
+        {hasHoloFoil && <span className="card__holo" aria-hidden="true" />}
+      </div>
     </div>
   );
 
@@ -396,6 +401,7 @@ export function Card({
       data-face={faceDown ? 'down' : 'up'}
       data-skin={cardSkinAttrs['data-skin']}
       data-skin-tone={cardSkinAttrs['data-skin-tone']}
+      data-skin-tier={cardSkinAttrs['data-skin-tier']}
       data-has-face={showFaceImage ? 'true' : undefined}
       data-card-back={cardBack || undefined}
       data-absolute={placement ? 'true' : undefined}
@@ -496,6 +502,7 @@ export function CardBack({
       data-face="down"
       data-skin={cardSkinAttrs['data-skin']}
       data-skin-tone={cardSkinAttrs['data-skin-tone']}
+      data-skin-tier={cardSkinAttrs['data-skin-tier']}
       data-card-back={cardBack || undefined}
       data-absolute={placement ? 'true' : undefined}
       className={['card', className].filter(Boolean).join(' ')}
@@ -504,7 +511,11 @@ export function CardBack({
     >
       <div className="card__lift">
         <div className="card__inner">
-          <div className="card__face card__face--back" />
+          <div className="card__face card__face--back">
+            {(effectiveSkin.tier === 2 || effectiveSkin.tier === 3) && (
+              <span className="card__holo" aria-hidden="true" />
+            )}
+          </div>
         </div>
       </div>
     </div>

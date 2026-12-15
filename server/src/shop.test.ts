@@ -33,13 +33,17 @@ test('computeGameCoins attribue 0 en défaite et additionne les bonus en victoir
   );
 });
 
-test('SKIN_CATALOGUE tarife les 15 skins déblocables et valide les clés d’achat', () => {
+test('SKIN_CATALOGUE tarife les skins achetables, vérifie les skins d’assiduité et valide les clés d’achat', () => {
   const freeIds = new Set(['aucun', 'minimaliste', 'carnet-kraft']);
+  const streakOnlyIds = new Set(['aurore-boreale', 'cosmos-dore', 'phoenix-imperial']);
   for (const skin of SKIN_CATALOGUE) {
-    if (freeIds.has(skin.id)) {
+    if (freeIds.has(skin.id) || streakOnlyIds.has(skin.id)) {
       assert.equal(skin.priceCoins, undefined);
       assert.equal(skin.priceShards, undefined);
       assert.equal(isValidPurchaseKey(cosmeticPurchaseKey('skin', skin.id)), false);
+      if (streakOnlyIds.has(skin.id)) {
+        assert.equal(skin.altUnlock?.kind, 'active_days');
+      }
     } else {
       assert.ok(typeof skin.priceCoins === 'number' && skin.priceCoins >= 300 && skin.priceCoins <= 1300);
       assert.ok(typeof skin.priceShards === 'number' && skin.priceShards >= 45 && skin.priceShards <= 180);

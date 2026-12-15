@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { sfx } from '../audio/sfx';
 import type { Card as CardType } from '../types';
 import { haptics } from '../utils/haptics';
-import { computeFan } from '../utils/fan';
+import { CARD_RATIO, computeFan } from '../utils/fan';
 import { computeMobileHandLayout } from '../utils/handLayout';
+import { SkinContext, resolveSkin } from '../utils/skins';
 import { useCardDrag, type DropZoneRef } from '../hooks/useCardDrag';
 import { usePrefs } from '../prefs/PrefsContext';
 import { Card } from './Card';
@@ -75,6 +76,8 @@ export function HandFan({
   ariaLabel,
 }: HandFanProps) {
   const { reducedMotion } = usePrefs();
+  const activeSkinId = useContext(SkinContext);
+  const mobileCardRatio = resolveSkin(activeSkinId).id !== 'aucun' ? 1.56 : CARD_RATIO;
   const rootRef = useRef<HTMLDivElement | null>(null);
   const slotRefs = useRef<Array<HTMLDivElement | null>>([]);
 
@@ -255,8 +258,8 @@ export function HandFan({
   );
 
   const mobileLayout = useMemo(
-    () => (compact ? computeMobileHandLayout(hand.length, maxWidth) : null),
-    [compact, hand.length, maxWidth],
+    () => (compact ? computeMobileHandLayout(hand.length, maxWidth, mobileCardRatio) : null),
+    [compact, hand.length, maxWidth, mobileCardRatio],
   );
 
   const droop = slots.reduce((m, s) => Math.max(m, s.y), 0);
@@ -267,7 +270,7 @@ export function HandFan({
   const topPad = `calc(${cwVar} * ${padFactor})`;
   const fanHeight = mobileLayout
     ? mobileLayout.mode === 'row'
-      ? `${Math.ceil(mobileLayout.cardHeight + mobileLayout.topLiftPad + 4)}px`
+      ? `${Math.ceil(mobileLayout.cardHeight + mobileLayout.topLiftPad + 8)}px`
       : 'auto'
     : `calc(${cwVar} * (var(--card-ratio) + ${padFactor}) + ${Math.round(droop + 4)}px)`;
 

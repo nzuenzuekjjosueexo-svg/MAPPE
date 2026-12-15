@@ -9,6 +9,7 @@ import type {
   CardBackId,
   EmoteBroadcast,
   EmoteId,
+  FriendPresenceStatus,
   LobbyChatBroadcast,
   NameStyleId,
   PlayerTitleId,
@@ -18,6 +19,7 @@ import type {
   SkinId,
   TableTheme,
   TrickFxId,
+  TurnDurationSec,
 } from '../types/game.js';
 import {
   CARD_BACKS,
@@ -47,7 +49,6 @@ import {
   AVATAR_FRAME_CATALOGUE,
   BATTLE_BANNER_CATALOGUE,
   BATTLE_STAT_CATALOGUE,
-  BOT_WIN_COINS,
   buildCosmeticEntries,
   CARD_BACK_CATALOGUE,
   findCosmetic,
@@ -68,7 +69,9 @@ import {
   createEmptyEconomyState,
   type PackKind,
 } from '../game/economy.js';
+import { computeDailyGiftStatus } from '../game/dailyRewards.js';
 import { currentSeasonSummary } from '../game/quests.js';
+import { SEASON_REWARD_TIERS } from '../game/seasons.js';
 import { rankForTrophies, RANK_LADDER } from '../game/trophies.js';
 import {
   addPlayerToRoom,
@@ -99,6 +102,7 @@ import {
   replayGame,
   rooms,
   setRoomSeriesTarget,
+  setRoomVariants,
   setStatsRecorder,
   setTournamentResultReporter,
   setTurnEventEmitter,
@@ -214,6 +218,7 @@ interface PlayVsBotsPayload {
   playerName?: string;
   botCount: 1 | 2 | 3;
   difficulty?: BotDifficulty;
+  seriesTarget?: 1 | 2;
 }
 
 interface AddBotPayload {
@@ -422,10 +427,19 @@ function invalidateCosmeticCache(userId: string): void {
   playerTagCache.delete(userId);
 }
 
+function withCosmeticUnlockStats(stats: StoredStats) {
+  return {
+    ...stats,
+    activePlayDays: stats.dailyRewards?.activePlayDays ?? 0,
+    playStreakDays: stats.dailyRewards?.playStreakDays ?? 0,
+  };
+}
+
 // [MODIF] Construction asynchrone du catalogue cosmétique (SQLite / PostgreSQL).
 async function buildCosmeticCatalogue(userId: string) {
   const nowMs = Date.now();
   const [stats, user] = await Promise.all([getStats(userId), getStore().getUserById(userId)]);
+  const unlockStats = withCosmeticUnlockStats(stats);
   const level = stats.level;
   warmCosmeticCache(user, stats);
   const achievements: AchievementId[] = user?.achievements ?? [];
@@ -435,6 +449,7 @@ async function buildCosmeticCatalogue(userId: string) {
   const economy = stats.economy ?? createEmptyEconomyState(nowMs);
   const weeklyDeal = getWeeklyDeal(nowMs);
   const packShop = computePackShopInfo(economy, nowMs);
+  const dailyGiftStatus = computeDailyGiftStatus(stats.dailyRewards, nowMs);
   const selectedCardBack: CardBackId = user?.cardBack ?? DEFAULT_CARD_BACK;
   const preferredTableTheme: TableTheme | null = user?.preferredTableTheme ?? null;
   const selectedSkin: SkinId = user?.skin ?? DEFAULT_SKIN;
@@ -450,6 +465,7 @@ async function buildCosmeticCatalogue(userId: string) {
     coins,
     shards,
     economy,
+    dailyGiftStatus,
     weeklyDeal,
     packShop,
     progression: progressForXp(stats.xp),
@@ -469,7 +485,7 @@ async function buildCosmeticCatalogue(userId: string) {
       level,
       selectedCardBack,
       achievements,
-      stats,
+      unlockStats,
       purchasedCosmetics,
       nowMs,
     ),
@@ -478,7 +494,7 @@ async function buildCosmeticCatalogue(userId: string) {
       level,
       preferredTableTheme,
       achievements,
-      stats,
+      unlockStats,
       purchasedCosmetics,
       nowMs,
     ),
@@ -487,7 +503,7 @@ async function buildCosmeticCatalogue(userId: string) {
       level,
       selectedSkin,
       achievements,
-      stats,
+      unlockStats,
       purchasedCosmetics,
       nowMs,
     ),
@@ -496,7 +512,7 @@ async function buildCosmeticCatalogue(userId: string) {
       level,
       selectedNameStyle,
       achievements,
-      stats,
+      unlockStats,
       purchasedCosmetics,
       nowMs,
     ),
@@ -505,7 +521,7 @@ async function buildCosmeticCatalogue(userId: string) {
       level,
       selectedPlayerTitle,
       achievements,
-      stats,
+      unlockStats,
       purchasedCosmetics,
       nowMs,
     ),
@@ -514,7 +530,7 @@ async function buildCosmeticCatalogue(userId: string) {
       level,
       selectedAvatarFrame,
       achievements,
-      stats,
+      unlockStats,
       purchasedCosmetics,
       nowMs,
     ),
@@ -523,7 +539,7 @@ async function buildCosmeticCatalogue(userId: string) {
       level,
       selectedBattleBanner,
       achievements,
-      stats,
+      unlockStats,
       purchasedCosmetics,
       nowMs,
     ),
@@ -532,7 +548,7 @@ async function buildCosmeticCatalogue(userId: string) {
       level,
       selectedBattleStat,
       achievements,
-      stats,
+      unlockStats,
       purchasedCosmetics,
       nowMs,
     ),
@@ -541,7 +557,7 @@ async function buildCosmeticCatalogue(userId: string) {
       level,
       selectedTrickFx,
       achievements,
-      stats,
+      unlockStats,
       purchasedCosmetics,
       nowMs,
     ),
@@ -551,6 +567,7 @@ async function buildCosmeticCatalogue(userId: string) {
 // [MODIF] Résolution asynchrone du décor de table choisi par l'hôte.
 async function resolveHostTableTheme(userId: string, requested?: unknown): Promise<TableTheme | null> {
   const [stats, user] = await Promise.all([getStats(userId), getStore().getUserById(userId)]);
+  const unlockStats = withCosmeticUnlockStats(stats);
   const level = stats.level;
   const achievements = user?.achievements ?? [];
   const purchasedCosmetics = user?.purchasedCosmetics ?? [];
@@ -558,7 +575,7 @@ async function resolveHostTableTheme(userId: string, requested?: unknown): Promi
 
   if (
     isTableTheme(requested) &&
-    isCosmeticUnlocked('table_theme', requested, level, achievements, stats, purchasedCosmetics)
+    isCosmeticUnlocked('table_theme', requested, level, achievements, unlockStats, purchasedCosmetics)
   ) {
     return requested;
   }
@@ -566,7 +583,7 @@ async function resolveHostTableTheme(userId: string, requested?: unknown): Promi
   const preferred = user?.preferredTableTheme ?? null;
   if (
     preferred &&
-    isCosmeticUnlocked('table_theme', preferred, level, achievements, stats, purchasedCosmetics)
+    isCosmeticUnlocked('table_theme', preferred, level, achievements, unlockStats, purchasedCosmetics)
   ) {
     return preferred;
   }
@@ -690,9 +707,37 @@ async function buildProfile(userId: string) {
   return {
     account,
     stats,
+    dailyGiftStatus: computeDailyGiftStatus(stats.dailyRewards),
     progression: progressForXp(stats.xp),
     rank: rankForTrophies(stats.trophies),
     rankLadder: RANK_LADDER,
+    seasonSummary: currentSeasonSummary(),
+    seasonTiers: SEASON_REWARD_TIERS,
+  };
+}
+
+function enrichFriendPresence<
+  T extends { userId: string; pendingCloud?: boolean },
+>(entry: T): T & {
+  online: boolean;
+  roomCode: string | null;
+  presenceStatus: FriendPresenceStatus;
+} {
+  const online = !entry.pendingCloud && Boolean(getSocketIdByUser(entry.userId));
+  const activeRoom = online ? findRoomByUserId(entry.userId) : undefined;
+  let presenceStatus: FriendPresenceStatus = 'offline';
+  if (online) {
+    if (activeRoom) {
+      presenceStatus = activeRoom.gamePhase === 'lobby' ? 'in_lobby' : 'in_game';
+    } else {
+      presenceStatus = 'online';
+    }
+  }
+  return {
+    ...entry,
+    online,
+    roomCode: activeRoom?.code ?? null,
+    presenceStatus,
   };
 }
 
@@ -779,7 +824,12 @@ function sanitizeRoomForClient(roomCode: string, viewerUserId?: string) {
     playerOrder: room.playerOrder,
     botDifficulty: room.botDifficulty,
     seriesTarget: room.seriesTarget,
+    seriesRound: room.seriesRound ?? 1,
     seriesScores: room.seriesScores,
+    turnDurationSec: room.turnDurationSec ?? 40,
+    allowQuickWins: room.allowQuickWins !== false,
+    postMatchInsights:
+      room.gamePhase === 'finished' ? (room.postMatchInsights ?? null) : null,
     rematchReadyIds: room.rematchReadyIds,
     spectatorCount: Object.keys(room.spectators).length,
     isSpectator,
@@ -927,20 +977,36 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       await updateAdaptiveProfilesFromResult(result, store);
       const room = rooms[result.roomCode];
       const isBotMatch = result.isBotMatch ?? Boolean(room && shouldSkipStatsForRoom(room));
+      const isSeriesFinished = result.isSeriesFinished !== false;
       if (isBotMatch) {
-        if (result.winnerUserId && !isBotId(result.winnerUserId)) {
-          const botResult = await store.recordBotWin(result.winnerUserId, BOT_WIN_COINS);
-          if (botResult) {
-            await emitStatsToUser(io, result.winnerUserId);
-            if (botResult.coinAward) {
-              const socketId = getSocketIdByUser(result.winnerUserId);
-              if (socketId) io.to(socketId).emit('coins_awarded', botResult.coinAward);
-            }
+        const nowMs = Date.now();
+        await Promise.all(
+          result.participants
+            .filter((p) => !isBotId(p.userId))
+            .map((p) => store.recordDailyActivePlay(p.userId, nowMs)),
+        );
+        if (isSeriesFinished && result.winnerUserId && !isBotId(result.winnerUserId)) {
+          const botResult = await store.recordBotWin(result.winnerUserId, nowMs);
+          if (botResult?.coinAward) {
+            const socketId = getSocketIdByUser(result.winnerUserId);
+            if (socketId) io.to(socketId).emit('coins_awarded', botResult.coinAward);
           }
         }
+        await Promise.all(
+          result.participants
+            .filter((p) => !isBotId(p.userId))
+            .map(async (p) => {
+              invalidateCosmeticCache(p.userId);
+              await ensureCosmeticCache(p.userId);
+              await emitStatsToUser(io, p.userId);
+            }),
+        );
         return;
       }
-      const rewards = await store.recordGameResult(result);
+      const rewards = await store.recordGameResult({
+        ...result,
+        roundOnly: !isSeriesFinished,
+      });
 
       await Promise.all(
         result.participants
@@ -1164,7 +1230,16 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           ack?.({ ok: false, error: 'Cosmétique introuvable.' });
           return;
         }
-        if (!isCosmeticUnlocked(kind, id, level, achievements, stats, purchasedCosmetics)) {
+        if (
+          !isCosmeticUnlocked(
+            kind,
+            id,
+            level,
+            achievements,
+            withCosmeticUnlockStats(stats),
+            purchasedCosmetics,
+          )
+        ) {
           ack?.({ ok: false, error: 'Cosmétique pas encore débloqué.' });
           return;
         }
@@ -1322,6 +1397,80 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
     });
 
+    socket.on('claim_season_reward', async (_payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'claim_season_reward', 15, 60_000)) {
+        ack?.(serverError('RATE_LIMITED', 'Trop de requêtes. Patientez.'));
+        return;
+      }
+      const currentUserId = uid();
+      try {
+        const res = await getStore().claimSeasonReward(currentUserId);
+        if (!res.ok) {
+          ack?.(serverError('INVALID_ACTION', res.error));
+          return;
+        }
+        ack?.({
+          ok: true,
+          claimedReward: res.claimedReward,
+          coins: res.coins,
+          shards: res.shards,
+          economy: res.economy,
+          seasonState: res.seasonState,
+          awardedPacks: res.awardedPacks,
+        });
+        await emitStatsToUser(io, currentUserId);
+        if (res.awardedPacks.length > 0) {
+          socket.emit('mystery_packs_earned', {
+            userId: currentUserId,
+            newlyEarned: res.awardedPacks,
+            totalPending: res.economy.pendingPacks.length,
+            economy: res.economy,
+          });
+        }
+      } catch (err) {
+        console.error('[saison] échec claim_season_reward :', err);
+        ack?.(serverError('INTERNAL_ERROR', 'Impossible de récupérer la récompense de saison.'));
+      }
+    });
+
+    socket.on('claim_daily_gift', async (_payload: unknown, ack?: (res: unknown) => void) => {
+      if (!checkSocketLimit(socket.id, 'claim_daily_gift', 12, 60_000)) {
+        ack?.(serverError('RATE_LIMITED', 'Trop de requêtes. Patientez.'));
+        return;
+      }
+      const currentUserId = uid();
+      try {
+        const res = await getStore().claimDailyGift(currentUserId, Date.now());
+        if (!res.ok) {
+          ack?.(serverError('INVALID_ACTION', res.error ?? 'Cadeau du jour déjà réclamé.'));
+          return;
+        }
+        const profile = await buildProfile(currentUserId);
+        ack?.({
+          ok: true,
+          reward: res.reward,
+          dailyRewards: res.dailyRewards,
+          dailyGiftStatus: computeDailyGiftStatus(res.dailyRewards),
+          coins: res.coins,
+          shards: res.shards,
+          economy: res.economy,
+          profile,
+        });
+        await emitStatsToUser(io, currentUserId);
+        if (res.reward?.awardedPack && res.economy) {
+          socket.emit('mystery_packs_earned', {
+            userId: currentUserId,
+            newlyEarned: [res.reward.awardedPack],
+            totalPending: res.economy.pendingPacks.length,
+            economy: res.economy,
+          });
+        }
+      } catch (err) {
+        console.error('[cadeau_quotidien] échec claim_daily_gift :', err);
+        ack?.(serverError('INTERNAL_ERROR', 'Impossible d’ouvrir le cadeau du jour.'));
+      }
+    });
+
     socket.on('list_leaderboard', async (payload: { limit?: number } | undefined, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'list_leaderboard', 20, 60_000)) {
         ack?.(serverError('RATE_LIMITED', 'Trop de requêtes. Patientez.'));
@@ -1330,10 +1479,17 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       const rawLimit = typeof payload?.limit === 'number' && Number.isFinite(payload.limit) ? payload.limit : 10;
       const limit = Math.max(1, Math.min(50, Math.floor(rawLimit)));
       try {
+        const [leaderboard, myStats] = await Promise.all([
+          getStore().getLeaderboard(limit),
+          getStats(uid()),
+        ]);
         ack?.({
           ok: true,
-          leaderboard: await getStore().getLeaderboard(limit),
+          leaderboard,
           season: currentSeasonSummary(),
+          seasonTiers: SEASON_REWARD_TIERS,
+          seasonState: myStats.seasonState ?? null,
+          trophies: myStats.trophies,
         });
       } catch (err) {
         console.error('[classement] échec de lecture :', err);
@@ -1606,15 +1762,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
             buildCosmeticCatalogue(currentUserId),
             getStore().listFriends(currentUserId),
           ]);
-          const enrichedFriends = rawFriends.friends.map((entry) => {
-            const online = !entry.pendingCloud && Boolean(getSocketIdByUser(entry.userId));
-            const activeRoom = online ? findRoomByUserId(entry.userId) : undefined;
-            return {
-              ...entry,
-              online,
-              roomCode: activeRoom?.code ?? null,
-            };
-          });
+          const enrichedFriends = rawFriends.friends.map(enrichFriendPresence);
           for (const friend of enrichedFriends) {
             if (!friend.pendingCloud && friend.online) {
               const targetSock = getSocketIdByUser(friend.userId);
@@ -1845,12 +1993,14 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
           return;
         }
 
+        const botSeriesTarget: 1 | 2 = payload?.seriesTarget === 2 ? 2 : 1;
         const result = createBotRoom(
           currentUserId,
           playerName,
           socket.id,
           botCount as 1 | 2 | 3,
           difficulty,
+          botSeriesTarget,
         );
         if (!result.ok || !result.roomCode) {
           ack?.(serverError('INTERNAL_ERROR', result.error ?? 'Impossible de créer la partie solo.'));
@@ -2439,6 +2589,35 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       if (result.ok) emitRoomState(io, roomCode);
     });
 
+    socket.on(
+      'set_room_variants',
+      (
+        payload: { roomCode?: string; turnDurationSec?: number; allowQuickWins?: boolean } | undefined,
+        ack?: (res: unknown) => void,
+      ) => {
+        if (!checkSocketLimit(socket.id, 'set_room_variants', 20, 60_000)) {
+          ack?.({ ok: false, error: 'Trop de requêtes.' });
+          return;
+        }
+        const roomCode =
+          typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
+        const turnDurationSec =
+          payload?.turnDurationSec === 15 ||
+          payload?.turnDurationSec === 40 ||
+          payload?.turnDurationSec === 60
+            ? (payload.turnDurationSec as TurnDurationSec)
+            : undefined;
+        const allowQuickWins =
+          typeof payload?.allowQuickWins === 'boolean' ? payload.allowQuickWins : undefined;
+        const result = setRoomVariants(roomCode, uid(), {
+          turnDurationSec,
+          allowQuickWins,
+        });
+        ack?.(sanitizeActionAck(result));
+        if (result.ok) emitRoomState(io, roomCode);
+      },
+    );
+
     socket.on('toggle_rematch_ready', (payload: RoomActionPayload, ack?: (res: unknown) => void) => {
       if (!checkSocketLimit(socket.id, 'toggle_rematch_ready', 20, 60_000)) {
         ack?.({ ok: false, error: 'Trop de requêtes.' });
@@ -2562,18 +2741,9 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
       try {
         const overview = await getStore().listFriends(uid());
-        const enrich = (entry: (typeof overview.friends)[number]) => {
-          const online = !entry.pendingCloud && Boolean(getSocketIdByUser(entry.userId));
-          const activeRoom = online ? findRoomByUserId(entry.userId) : undefined;
-          return {
-            ...entry,
-            online,
-            roomCode: activeRoom?.code ?? null,
-          };
-        };
         ack?.({
           ok: true,
-          friends: overview.friends.map(enrich),
+          friends: overview.friends.map(enrichFriendPresence),
           incoming: overview.incoming,
           outgoing: overview.outgoing,
         });

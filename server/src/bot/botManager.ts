@@ -255,6 +255,7 @@ export function createBotRoom(
   hostSocketId: string,
   botCount: number,
   difficulty: BotDifficulty = DEFAULT_BOT_DIFFICULTY,
+  seriesTarget: 1 | 2 = 1,
 ): CreateBotRoomResult {
   if (botCount < 1 || botCount > 3) {
     return { ok: false, error: 'Nombre de robots invalide (1 à 3).' };
@@ -266,6 +267,8 @@ export function createBotRoom(
   const roomCode = generateUniqueRoomCode(rooms);
   const room = createEmptyRoom(roomCode, 'private');
   room.botDifficulty = isBotDifficulty(difficulty) ? difficulty : DEFAULT_BOT_DIFFICULTY;
+  room.seriesTarget = seriesTarget === 2 ? 2 : 1;
+  room.seriesRound = 1;
   rooms[roomCode] = room;
 
   const hostResult = addPlayerToRoom(room, hostUserId, hostName, hostSocketId);

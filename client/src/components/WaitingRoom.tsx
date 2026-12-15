@@ -8,6 +8,7 @@ import {
   type LobbyChatBroadcast,
   type LobbyChatPresetId,
   type RoomView,
+  type TurnDurationSec,
 } from '../types';
 import { IconBot, IconCrown, IconGlobe, IconLock, IconShare, IconUser } from './Icons';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
@@ -21,6 +22,10 @@ interface WaitingRoomProps {
   onStart: () => void;
   onAddBot?: (difficulty?: BotDifficulty) => Promise<boolean>;
   onSetSeriesTarget?: (target: 1 | 2) => Promise<boolean>;
+  onSetRoomVariants?: (variants: {
+    turnDurationSec?: TurnDurationSec;
+    allowQuickWins?: boolean;
+  }) => Promise<boolean>;
   onKickPlayer?: (userId: string) => Promise<boolean>;
   onOpenFriends?: () => void;
   lobbyChatMessages?: LobbyChatBroadcast[];
@@ -40,6 +45,7 @@ export function WaitingRoom({
   onStart,
   onAddBot,
   onSetSeriesTarget,
+  onSetRoomVariants,
   onKickPlayer,
   onOpenFriends,
   lobbyChatMessages = [],
@@ -56,6 +62,8 @@ export function WaitingRoom({
   const isHost = room.hostId === playerId;
   const isSpectator = Boolean(room.isSpectator);
   const isPublic = room.visibility === 'public';
+  const activeTurnDuration: TurnDurationSec = room.turnDurationSec ?? 40;
+  const activeQuickWins = room.allowQuickWins !== false;
   const count = room.playerOrder.length;
   const canStart = isHost && count >= 2;
   const canAddBot =
@@ -227,6 +235,82 @@ export function WaitingRoom({
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+
+          {!isPublic && !room.tournamentId && (
+            <div className="mb-4 studio-subcard p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-200">Variantes de table</span>
+                {(!isHost || isSpectator || !onSetRoomVariants) && (
+                  <span className="text-[0.7rem] text-[#00D4FF] font-mono">
+                    {activeTurnDuration === 15
+                      ? '15s Blitz'
+                      : activeTurnDuration === 60
+                        ? '60s Détente'
+                        : '40s Standard'}{' '}
+                    · {activeQuickWins ? 'Complet' : 'Plis purs'}
+                  </span>
+                )}
+              </div>
+
+              {isHost && !isSpectator && onSetRoomVariants ? (
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <div className="text-[0.68rem] uppercase tracking-wider text-[#8D98A8] mb-1">
+                      Cadence du tour
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 seg-track">
+                      {(
+                        [
+                          [15, '15s Blitz'],
+                          [40, '40s Std'],
+                          [60, '60s Dét.'],
+                        ] as const
+                      ).map(([sec, label]) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          data-active={activeTurnDuration === sec}
+                          onClick={() => void onSetRoomVariants({ turnDurationSec: sec })}
+                          className="seg-btn py-1.5 px-2 text-[0.7rem]"
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[0.68rem] uppercase tracking-wider text-[#8D98A8] mb-1">
+                      Règle de victoire
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 seg-track">
+                      <button
+                        type="button"
+                        data-active={activeQuickWins}
+                        onClick={() => void onSetRoomVariants({ allowQuickWins: true })}
+                        className="seg-btn py-1.5 px-2 text-[0.7rem]"
+                      >
+                        Complet
+                      </button>
+                      <button
+                        type="button"
+                        data-active={!activeQuickWins}
+                        onClick={() => void onSetRoomVariants({ allowQuickWins: false })}
+                        className="seg-btn py-1.5 px-2 text-[0.7rem]"
+                      >
+                        Plis purs
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {!activeQuickWins && (
+                <p className="text-[0.68rem] text-[#8D98A8]">
+                  Mode Plis purs actif : <em>Tout déposer</em> et <em>Triple 7</em> sont désactivés pour toute la manche.
+                </p>
+              )}
             </div>
           )}
 

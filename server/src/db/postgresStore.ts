@@ -60,6 +60,23 @@ import {
   type PlayerEconomyState,
 } from '../game/economy.js';
 import {
+  claimPendingSeasonReward,
+  createEmptyUserSeasonState,
+  evaluateSeasonRollover,
+  normalizeUserSeasonState,
+  recordSeasonMatchResult,
+  type PendingSeasonReward,
+  type UserSeasonState,
+} from '../game/seasons.js';
+import {
+  claimDailyGift as computeClaimDailyGift,
+  createEmptyDailyRewardsState,
+  normalizeDailyRewardsState,
+  recordDailyActivePlay as computeDailyActivePlay,
+  type ClaimDailyGiftResult,
+  type DailyRewardsState,
+} from '../game/dailyRewards.js';
+import {
   computeGameCoins,
   computeGameXp,
   cosmeticPurchaseKey,
@@ -130,7 +147,7 @@ const { Pool } = pg;
 const USER_COLS =
   'user_id, player_tag, display_name, device_token, username, password_hash, firebase_uid, email, created_at, last_seen, card_back, preferred_table_theme, skin, avatar_url, name_style, player_title, avatar_frame, battle_banner, battle_stat, trick_fx, achievements_json, purchased_cosmetics_json, banned_until, ban_reason';
 const STATS_COLS =
-  'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies, win_streak, best_win_streak, kora_wins, daily_quests_json, coins, shards, economy_json';
+  'user_id, games_played, wins, losses, triple7_wins, dump_all_wins, elo, xp, level, trophies, win_streak, best_win_streak, kora_wins, daily_quests_json, coins, shards, economy_json, season_state_json, daily_rewards_json';
 const TOURNAMENT_COLS =
   'id, name, format, status, created_by, max_players, players_per_match, champion_user_id, created_at, updated_at';
 const TOURNAMENT_PLAYER_COLS = 'tournament_id, user_id, display_name, seed, eliminated, points';
@@ -156,6 +173,8 @@ function defaultStats(userId: string): StoredStats {
     coins: 0,
     shards: 0,
     economy: createEmptyEconomyState(),
+    seasonState: createEmptyUserSeasonState(TROPHY_DEFAULT),
+    dailyRewards: createEmptyDailyRewardsState(),
   };
 }
 
@@ -204,6 +223,8 @@ interface StatsRow {
   coins?: string | number;
   shards?: string | number;
   economy_json?: string | null;
+  season_state_json?: string | null;
+  daily_rewards_json?: string | null;
 }
 
 interface TournamentRow {
@@ -320,7 +341,26 @@ function parseEconomyJson(raw: string | null | undefined): PlayerEconomyState {
   }
 }
 
+function parseSeasonJson(raw: string | null | undefined, trophies: number): UserSeasonState {
+  if (!raw) return createEmptyUserSeasonState(trophies);
+  try {
+    return normalizeUserSeasonState(JSON.parse(raw), trophies);
+  } catch {
+    return createEmptyUserSeasonState(trophies);
+  }
+}
+
+function parseDailyRewardsJson(raw: string | null | undefined): DailyRewardsState {
+  if (!raw) return createEmptyDailyRewardsState();
+  try {
+    return normalizeDailyRewardsState(JSON.parse(raw));
+  } catch {
+    return createEmptyDailyRewardsState();
+  }
+}
+
 function mapStats(row: StatsRow): StoredStats {
+  const trophies = Number(row.trophies);
   return {
     userId: row.user_id,
     gamesPlayed: Number(row.games_played),
@@ -331,7 +371,7 @@ function mapStats(row: StatsRow): StoredStats {
     elo: Number(row.elo),
     xp: Number(row.xp),
     level: Number(row.level),
-    trophies: Number(row.trophies),
+    trophies,
     winStreak: Number(row.win_streak ?? 0),
     bestWinStreak: Number(row.best_win_streak ?? 0),
     koraWins: Number(row.kora_wins ?? 0),
@@ -339,6 +379,8 @@ function mapStats(row: StatsRow): StoredStats {
     coins: Math.max(0, Number(row.coins ?? 0)),
     shards: Math.max(0, Number(row.shards ?? 0)),
     economy: parseEconomyJson(row.economy_json),
+    seasonState: parseSeasonJson(row.season_state_json, trophies),
+    dailyRewards: parseDailyRewardsJson(row.daily_rewards_json),
   };
 }
 
@@ -517,7 +559,9 @@ export class PostgresStore implements PersistenceStore {
         daily_quests_json TEXT,
         coins INTEGER NOT NULL DEFAULT 0,
         shards INTEGER NOT NULL DEFAULT 0,
-        economy_json TEXT NOT NULL DEFAULT '{}'
+        economy_json TEXT NOT NULL DEFAULT '{}',
+        season_state_json TEXT NOT NULL DEFAULT '{}',
+        daily_rewards_json TEXT NOT NULL DEFAULT '{}'
       );
 
       ALTER TABLE stats ADD COLUMN IF NOT EXISTS win_streak INTEGER NOT NULL DEFAULT 0;
@@ -527,6 +571,8 @@ export class PostgresStore implements PersistenceStore {
       ALTER TABLE stats ADD COLUMN IF NOT EXISTS coins INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE stats ADD COLUMN IF NOT EXISTS shards INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE stats ADD COLUMN IF NOT EXISTS economy_json TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE stats ADD COLUMN IF NOT EXISTS season_state_json TEXT NOT NULL DEFAULT '{}';
+      ALTER TABLE stats ADD COLUMN IF NOT EXISTS daily_rewards_json TEXT NOT NULL DEFAULT '{}';
 
       CREATE INDEX IF NOT EXISTS idx_stats_leaderboard
         ON stats (trophies DESC, elo DESC, wins DESC, games_played DESC);
@@ -1109,7 +1155,24 @@ export class PostgresStore implements PersistenceStore {
       `SELECT ${STATS_COLS} FROM stats WHERE user_id = $1 LIMIT 1`,
       [userId],
     );
-    return res.rows[0] ? mapStats(res.rows[0]) : defaultStats(userId);
+    const raw = res.rows[0] ? mapStats(res.rows[0]) : defaultStats(userId);
+    const rolled = evaluateSeasonRollover(raw.seasonState, raw.trophies);
+    if (
+      res.rows[0] &&
+      (rolled.rolledOver ||
+        rolled.nextState.seasonPeakTrophies !== raw.seasonState?.seasonPeakTrophies)
+    ) {
+      await this.pool.query(
+        'UPDATE stats SET trophies = $1, season_state_json = $2 WHERE user_id = $3',
+        [rolled.nextTrophies, JSON.stringify(rolled.nextState), userId],
+      );
+      return {
+        ...raw,
+        trophies: rolled.nextTrophies,
+        seasonState: rolled.nextState,
+      };
+    }
+    return raw;
   }
 
   async setCardBack(userId: string, cardBack: CardBackId): Promise<void> {
@@ -1294,7 +1357,17 @@ export class PostgresStore implements PersistenceStore {
           def,
           stats.level,
           user.achievements ?? [],
-          stats,
+          {
+            trophies: stats.trophies,
+            wins: stats.wins,
+            gamesPlayed: stats.gamesPlayed,
+            triple7Wins: stats.triple7Wins,
+            dumpAllWins: stats.dumpAllWins,
+            bestWinStreak: stats.bestWinStreak,
+            koraWins: stats.koraWins,
+            activePlayDays: stats.dailyRewards?.activePlayDays ?? 0,
+            playStreakDays: stats.dailyRewards?.playStreakDays ?? 0,
+          },
           purchasedCosmetics,
         )
       ) {
@@ -1485,6 +1558,8 @@ export class PostgresStore implements PersistenceStore {
           dumpAllWins: stats.dumpAllWins,
           bestWinStreak: stats.bestWinStreak,
           koraWins: stats.koraWins,
+          activePlayDays: stats.dailyRewards?.activePlayDays ?? 0,
+          playStreakDays: stats.dailyRewards?.playStreakDays ?? 0,
         },
         nowMs,
       });
@@ -1528,6 +1603,150 @@ export class PostgresStore implements PersistenceStore {
         purchasedCosmetics: nextPurchased,
         economy: outcome.nextEconomy,
       };
+    });
+  }
+
+  async claimSeasonReward(
+    userId: string,
+    nowMs: number = Date.now(),
+  ): Promise<
+    | {
+        ok: true;
+        claimedReward: PendingSeasonReward;
+        coins: number;
+        shards: number;
+        economy: PlayerEconomyState;
+        seasonState: UserSeasonState;
+        awardedPacks: PendingPack[];
+      }
+    | { ok: false; error: string }
+  > {
+    return this.runInTransaction(async (client) => {
+      const user = await this.getUserByIdWithClient(client, userId);
+      if (!user) return { ok: false as const, error: 'Compte introuvable.' };
+      await this.ensureStatsRowWithClient(client, userId);
+      const locked = await client.query<StatsRow>(
+        `SELECT ${STATS_COLS} FROM stats WHERE user_id = $1 FOR UPDATE`,
+        [userId],
+      );
+      const stats = locked.rows[0] ? mapStats(locked.rows[0]) : defaultStats(userId);
+      const claim = claimPendingSeasonReward(
+        stats.seasonState,
+        stats.economy,
+        stats.trophies,
+        nowMs,
+      );
+      if (!claim.ok) return claim;
+
+      const nextCoins = Math.max(0, stats.coins ?? 0) + claim.coinsAdded;
+      const nextShards = Math.max(0, stats.shards ?? 0) + claim.shardsAdded;
+
+      await client.query(
+        'UPDATE stats SET coins = $1, shards = $2, economy_json = $3, season_state_json = $4 WHERE user_id = $5',
+        [
+          nextCoins,
+          nextShards,
+          JSON.stringify(claim.nextEconomy),
+          JSON.stringify(claim.nextState),
+          userId,
+        ],
+      );
+
+      return {
+        ok: true as const,
+        claimedReward: claim.claimedReward,
+        coins: nextCoins,
+        shards: nextShards,
+        economy: claim.nextEconomy,
+        seasonState: claim.nextState,
+        awardedPacks: claim.awardedPacks,
+      };
+    });
+  }
+
+  async claimDailyGift(
+    userId: string,
+    nowMs: number = Date.now(),
+  ): Promise<
+    ClaimDailyGiftResult & {
+      coins: number;
+      shards: number;
+    }
+  > {
+    return this.runInTransaction(async (client) => {
+      const user = await this.getUserByIdWithClient(client, userId);
+      if (!user) {
+        return {
+          ok: false,
+          error: 'Compte introuvable.',
+          dailyRewards: createEmptyDailyRewardsState(),
+          coins: 0,
+          shards: 0,
+        };
+      }
+      await this.ensureStatsRowWithClient(client, userId);
+      const locked = await client.query<StatsRow>(
+        `SELECT ${STATS_COLS} FROM stats WHERE user_id = $1 FOR UPDATE`,
+        [userId],
+      );
+      const stats = locked.rows[0] ? mapStats(locked.rows[0]) : defaultStats(userId);
+      const currentCoins = Math.max(0, stats.coins ?? 0);
+      const currentShards = Math.max(0, stats.shards ?? 0);
+      const result = computeClaimDailyGift({
+        dailyRewards: stats.dailyRewards,
+        economy: stats.economy,
+        nowMs,
+      });
+      if (!result.ok || !result.reward) {
+        return {
+          ...result,
+          coins: currentCoins,
+          shards: currentShards,
+        };
+      }
+
+      const nextCoins = currentCoins + result.reward.coinsGained;
+      const nextShards = currentShards + result.reward.shardsGained;
+
+      await client.query(
+        'UPDATE stats SET coins = $1, shards = $2, economy_json = $3, daily_rewards_json = $4 WHERE user_id = $5',
+        [
+          nextCoins,
+          nextShards,
+          JSON.stringify(result.economy ?? stats.economy ?? createEmptyEconomyState(nowMs)),
+          JSON.stringify(result.dailyRewards),
+          userId,
+        ],
+      );
+
+      return {
+        ...result,
+        coins: nextCoins,
+        shards: nextShards,
+      };
+    });
+  }
+
+  async recordDailyActivePlay(
+    userId: string,
+    nowMs: number = Date.now(),
+  ): Promise<DailyRewardsState | null> {
+    return this.runInTransaction(async (client) => {
+      if (!(await this.getUserByIdWithClient(client, userId))) return null;
+      await this.ensureStatsRowWithClient(client, userId);
+      const locked = await client.query<StatsRow>(
+        `SELECT ${STATS_COLS} FROM stats WHERE user_id = $1 FOR UPDATE`,
+        [userId],
+      );
+      const stats = locked.rows[0] ? mapStats(locked.rows[0]) : defaultStats(userId);
+      const evalPlay = computeDailyActivePlay(stats.dailyRewards, nowMs);
+      if (evalPlay.incremented) {
+        await client.query(
+          'UPDATE stats SET daily_rewards_json = $1 WHERE user_id = $2',
+          [JSON.stringify(evalPlay.nextState), userId],
+        );
+      }
+      return evalPlay.nextState;
     });
   }
 
@@ -1606,6 +1825,12 @@ export class PostgresStore implements PersistenceStore {
         isFreshServerProfile && input.packMeta
           ? normalizeEconomyState(input.packMeta, now)
           : serverEcon;
+      const baseSeason =
+        isFreshServerProfile && input.seasonMeta
+          ? normalizeUserSeasonState(input.seasonMeta, trophies, now)
+          : normalizeUserSeasonState(curStats.seasonState, trophies, now);
+      const rolledSeason = evaluateSeasonRollover(baseSeason, trophies, now);
+      const seasonState = rolledSeason.nextState;
 
       const mergedAch = new Set<AchievementId>(existing.achievements ?? []);
       if (Array.isArray(input.achievements)) {
@@ -1635,6 +1860,38 @@ export class PostgresStore implements PersistenceStore {
           ? cleanName
           : existing.displayName;
 
+      const baseDaily = normalizeDailyRewardsState(curStats.dailyRewards);
+      const cloudDaily = input.dailyRewards
+        ? normalizeDailyRewardsState(input.dailyRewards)
+        : null;
+      const dailyRewards: DailyRewardsState = cloudDaily
+        ? {
+            lastGiftClaimUtcKey:
+              isFreshServerProfile || !baseDaily.lastGiftClaimUtcKey
+                ? cloudDaily.lastGiftClaimUtcKey
+                : cloudDaily.lastGiftClaimUtcKey &&
+                    cloudDaily.lastGiftClaimUtcKey > baseDaily.lastGiftClaimUtcKey
+                  ? cloudDaily.lastGiftClaimUtcKey
+                  : baseDaily.lastGiftClaimUtcKey,
+            giftStreakDays: isFreshServerProfile
+              ? cloudDaily.giftStreakDays
+              : Math.max(baseDaily.giftStreakDays, cloudDaily.giftStreakDays),
+            recentGiftHistory:
+              isFreshServerProfile && cloudDaily.recentGiftHistory.length > 0
+                ? cloudDaily.recentGiftHistory
+                : baseDaily.recentGiftHistory,
+            activePlayDays: Math.max(baseDaily.activePlayDays, cloudDaily.activePlayDays),
+            playStreakDays: isFreshServerProfile
+              ? cloudDaily.playStreakDays
+              : Math.max(baseDaily.playStreakDays, cloudDaily.playStreakDays),
+            lastPlayUtcKey:
+              !baseDaily.lastPlayUtcKey ||
+              (cloudDaily.lastPlayUtcKey && cloudDaily.lastPlayUtcKey > baseDaily.lastPlayUtcKey)
+                ? cloudDaily.lastPlayUtcKey
+                : baseDaily.lastPlayUtcKey,
+          }
+        : baseDaily;
+
       const unlockStats: CosmeticUnlockStats = {
         trophies,
         wins,
@@ -1643,6 +1900,8 @@ export class PostgresStore implements PersistenceStore {
         dumpAllWins,
         bestWinStreak,
         koraWins,
+        activePlayDays: dailyRewards.activePlayDays,
+        playStreakDays: dailyRewards.playStreakDays,
       };
 
       const skinCandidate = isSkinId(input.skin) ? input.skin : existing.skin;
@@ -1801,8 +2060,10 @@ export class PostgresStore implements PersistenceStore {
           kora_wins = $12,
           coins = $13,
           shards = $14,
-          economy_json = $15
-        WHERE user_id = $16`,
+          economy_json = $15,
+          season_state_json = $16,
+          daily_rewards_json = $17
+        WHERE user_id = $18`,
         [
           gamesPlayed,
           wins,
@@ -1819,6 +2080,8 @@ export class PostgresStore implements PersistenceStore {
           coins,
           shards,
           JSON.stringify(economy),
+          JSON.stringify(seasonState),
+          JSON.stringify(dailyRewards),
           userId,
         ],
       );
@@ -1912,6 +2175,7 @@ export class PostgresStore implements PersistenceStore {
         (await this.getUserByIdWithClient(client, input.winnerUserId)) !== null;
       const winnerUserId = winnerExists ? input.winnerUserId : null;
 
+      const playedAt = input.endedAt || Date.now();
       const validParticipantIds: string[] = [];
       const validParticipants: { userId: string; eliminated: boolean }[] = [];
       const beforeCosmeticState = new Map<
@@ -1940,11 +2204,90 @@ export class PostgresStore implements PersistenceStore {
             dumpAllWins: cur.dumpAllWins,
             bestWinStreak: cur.bestWinStreak,
             koraWins: cur.koraWins,
+            activePlayDays: cur.dailyRewards?.activePlayDays ?? 0,
+            playStreakDays: cur.dailyRewards?.playStreakDays ?? 0,
           },
         });
         validParticipantIds.push(p.userId);
         validParticipants.push({ userId: p.userId, eliminated: !!p.eliminated });
+      }
 
+      if (input.roundOnly) {
+        const xp: XpAward[] = [];
+        if (validParticipants.length >= 2) {
+          const tableSize = validParticipants.length;
+          for (const p of validParticipants) {
+            const s = await this.ensureStatsRowWithClient(client, p.userId);
+            const previousXp = s.xp;
+            const previousLevel = levelFromXp(previousXp);
+            const roundXp = Math.max(
+              5,
+              Math.round(
+                computeGameXp({
+                  isWinner: p.userId === winnerUserId,
+                  winReason: input.winReason,
+                  eliminated: p.eliminated,
+                  tableSize,
+                }) * 0.5,
+              ),
+            );
+            const nextXp = previousXp + roundXp;
+            const nextLevel = levelFromXp(nextXp);
+            await client.query('UPDATE stats SET xp = $1, level = $2 WHERE user_id = $3', [
+              nextXp,
+              nextLevel,
+              p.userId,
+            ]);
+
+            const dailyEval = computeDailyActivePlay(s.dailyRewards, playedAt);
+            if (dailyEval.incremented) {
+              await client.query('UPDATE stats SET daily_rewards_json = $1 WHERE user_id = $2', [
+                JSON.stringify(dailyEval.nextState),
+                p.userId,
+              ]);
+            }
+
+            const award: XpAward = {
+              userId: p.userId,
+              xpGained: roundXp,
+              previousXp,
+              xp: nextXp,
+              previousLevel,
+              level: nextLevel,
+              leveledUp: nextLevel > previousLevel,
+              progression: progressForXp(nextXp),
+              unlocked: cosmeticsUnlockedBetween(previousLevel, nextLevel),
+            };
+            const beforeState = beforeCosmeticState.get(p.userId);
+            if (beforeState) {
+              const beforePurchased = new Set(beforeState.purchasedIds);
+              const unlockedByProgress = cosmeticsUnlockedByProgress(beforeState, {
+                level: nextLevel,
+                achievements: beforeState.achievements,
+                purchasedIds: beforeState.purchasedIds,
+                stats: {
+                  ...beforeState.stats,
+                  activePlayDays: dailyEval.nextState.activePlayDays,
+                  playStreakDays: dailyEval.nextState.playStreakDays,
+                },
+              });
+              for (const c of unlockedByProgress) {
+                if (
+                  !beforePurchased.has(cosmeticPurchaseKey(c.kind, c.id)) &&
+                  !award.unlocked.some((u) => u.kind === c.kind && u.id === c.id)
+                ) {
+                  award.unlocked.push(c);
+                }
+              }
+            }
+            xp.push(award);
+          }
+        }
+        return { xp, trophies: [], dailyQuests: [], coins: [], mysteryPacks: [] };
+      }
+
+      for (const p of validParticipants) {
+        const cur = await this.ensureStatsRowWithClient(client, p.userId);
         const isWinner = p.userId === winnerUserId;
         const nextStreak = isWinner ? (cur.winStreak ?? 0) + 1 : 0;
         const bestStreak = Math.max(cur.bestWinStreak ?? 0, nextStreak);
@@ -2096,7 +2439,6 @@ export class PostgresStore implements PersistenceStore {
 
       const dailyQuests: DailyQuestAward[] = [];
       const mysteryPacks: MysteryPackAward[] = [];
-      const playedAt = input.endedAt || Date.now();
 
       for (const userId of validParticipantIds) {
         const storedUser = await this.getUserByIdWithClient(client, userId);
@@ -2117,10 +2459,18 @@ export class PostgresStore implements PersistenceStore {
         const finalXp = updatedStats.xp + qEval.bonusXp;
         const finalLevel = levelFromXp(finalXp);
         const finalTrophies = updatedStats.trophies + qEval.bonusTrophies;
+        const dailyEval = computeDailyActivePlay(updatedStats.dailyRewards, playedAt);
 
         await client.query(
-          'UPDATE stats SET daily_quests_json = $1, xp = $2, level = $3, trophies = $4 WHERE user_id = $5',
-          [JSON.stringify(qEval.nextState), finalXp, finalLevel, finalTrophies, userId],
+          'UPDATE stats SET daily_quests_json = $1, xp = $2, level = $3, trophies = $4, daily_rewards_json = $5 WHERE user_id = $6',
+          [
+            JSON.stringify(qEval.nextState),
+            finalXp,
+            finalLevel,
+            finalTrophies,
+            JSON.stringify(dailyEval.nextState),
+            userId,
+          ],
         );
 
         const xpAward = xp.find((a) => a.userId === userId);
@@ -2191,6 +2541,8 @@ export class PostgresStore implements PersistenceStore {
               dumpAllWins: updatedStats.dumpAllWins,
               bestWinStreak: updatedStats.bestWinStreak,
               koraWins: updatedStats.koraWins,
+              activePlayDays: dailyEval.nextState.activePlayDays,
+              playStreakDays: dailyEval.nextState.playStreakDays,
             },
           });
           const beforePurchased = new Set(beforeState.purchasedIds);
@@ -2221,10 +2573,16 @@ export class PostgresStore implements PersistenceStore {
         if (questPackEval.awardedPack) {
           earnedForPlayer.push(questPackEval.awardedPack);
         }
-        await client.query('UPDATE stats SET economy_json = $1 WHERE user_id = $2', [
-          JSON.stringify(nextEcon),
-          userId,
-        ]);
+        const nextSeason = recordSeasonMatchResult(
+          updatedStats.seasonState,
+          finalTrophies,
+          validParticipantIds.length >= 2,
+          playedAt,
+        );
+        await client.query(
+          'UPDATE stats SET economy_json = $1, season_state_json = $2 WHERE user_id = $3',
+          [JSON.stringify(nextEcon), JSON.stringify(nextSeason), userId],
+        );
         if (earnedForPlayer.length > 0) {
           mysteryPacks.push({
             userId,

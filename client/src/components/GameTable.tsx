@@ -10,6 +10,7 @@ import type {
   Card as CardType,
   CoinAward,
   MysteryPacksEarnedEvent,
+  PostMatchInsight,
   RoomView,
   TrophyAward,
   XpAward,
@@ -101,6 +102,8 @@ export interface GameTableProps {
   coinAward?: CoinAward | null;
   /** Paquets mystères gagnés lors de cette partie, ou null. */
   mysteryPackAward?: MysteryPacksEarnedEvent | null;
+  /** Analyse tactique d'après-match par identifiant de joueur. */
+  postMatchInsights?: Record<string, PostMatchInsight> | null;
   /** Emotes actives affichées sur les sièges. */
   seatEmotes?: Record<string, SeatEmote>;
   /** Envoi d'une emote via la roue radiale. */
@@ -172,6 +175,7 @@ export function GameTable({
   xpAward = null,
   coinAward = null,
   mysteryPackAward = null,
+  postMatchInsights = null,
   seatEmotes = {},
   onSendEmote,
   connected = true,
@@ -230,18 +234,19 @@ export function GameTable({
     if (hasGameOver) setPanel('none');
   }, [hasGameOver]);
 
-  /* ── Ouverture & distribution à chaque donne ─────────────────────────────── */
+  /* ── Ouverture & distribution à chaque donne / manche BO3 ───────────────── */
+  const introKey = `${room.code}:${room.seriesRound ?? 1}`;
   useEffect(() => {
     if (!display.dealing) return;
     setSelectedId(null);
-    if (!tutorial && introShownForRoomRef.current !== room.code) {
-      introShownForRoomRef.current = room.code;
+    if (!tutorial && introShownForRoomRef.current !== introKey) {
+      introShownForRoomRef.current = introKey;
       setShowIntro(true);
       setShowDeal(false);
       return;
     }
     setShowDeal(true);
-  }, [display.dealing, room.code, tutorial]);
+  }, [display.dealing, introKey, tutorial]);
 
   /**
    * Références STABLES : passées en lambda inline, elles changeraient à chaque
@@ -323,12 +328,16 @@ export function GameTable({
     [handCards, selectedId],
   );
 
+  const allowQuickWins = room.allowQuickWins !== false;
+
   const canDumpAll =
+    allowQuickWins &&
     room.gamePhase === 'playing' &&
     handCards.length === 5 &&
     (turn === null || (turn.phase === 'waiting_leader' && turn.leaderId === playerId));
 
   const canDeclareTriple7 =
+    allowQuickWins &&
     Boolean(onDeclareTriple7) &&
     !room.isSpectator &&
     !tutorial &&
@@ -488,10 +497,28 @@ export function GameTable({
 
   const collecting = display.phase === 'collecting';
 
-  const winnerName = display.gameOver
+  const isBo3 = (display.gameOver?.seriesTarget ?? room.seriesTarget) === 2;
+  const bo3Scores = display.gameOver?.seriesScores ?? room.seriesScores ?? {};
+  const maxSeriesScore = Math.max(0, ...Object.values(bo3Scores));
+  const derivedSeriesFinished =
+    !isBo3 ||
+    display.gameOver?.isSeriesFinished === true ||
+    (display.gameOver?.isSeriesFinished !== false && maxSeriesScore >= 2);
+  const isIntermediateBo3Round = Boolean(display.gameOver && isBo3 && !derivedSeriesFinished);
+  const effectiveWinnerId = display.gameOver
+    ? (isBo3 && derivedSeriesFinished
+        ? (display.gameOver.seriesWinnerId ??
+            Object.entries(bo3Scores).find(([, s]) => s >= 2)?.[0] ??
+            display.gameOver.winnerId)
+        : display.gameOver.winnerId)
+    : null;
+  const winnerName = effectiveWinnerId
+    ? (room.players[effectiveWinnerId]?.name ?? '—')
+    : null;
+  const roundWinnerName = display.gameOver
     ? (room.players[display.gameOver.winnerId]?.name ?? '—')
     : null;
-  const iWon = display.gameOver?.winnerId === playerId;
+  const iWon = effectiveWinnerId === playerId;
 
   const handHint = isMyTurn && !selectedId && !display.isAnimating;
 
@@ -635,6 +662,8 @@ export function GameTable({
           players={introPlayers}
           tableTheme={room.tableTheme}
           roomCode={room.code}
+          seriesTarget={room.seriesTarget}
+          seriesRound={room.seriesRound}
           onDone={handleIntroDone}
         />
       )}
@@ -647,7 +676,7 @@ export function GameTable({
       <header className="game-hud">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <BrandLogo className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg shrink-0" />
-          <span className="font-display font-bold text-[#f8fafc] tracking-tight text-sm sm:text-xl whitespace-nowrap">
+          <span className="hidden min-[420px]:inline font-display font-bold text-[#f8fafc] tracking-tight text-sm sm:text-xl whitespace-nowrap">
             La Mappe
           </span>
           <span className="px-1.5 sm:px-2 py-0.5 rounded-md text-[0.65rem] sm:text-[0.68rem] bg-[#1e212c] border border-white/10 font-mono tracking-[0.14em] sm:tracking-[0.18em] font-semibold text-[#9aa4b2]">
@@ -655,15 +684,45 @@ export function GameTable({
           </span>
           {room.seriesTarget === 2 && (
             <span
-              className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.65rem] font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-200 whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md text-[0.62rem] sm:text-[0.65rem] font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-200 whitespace-nowrap"
               title="Série en 2 manches gagnantes (Best-of-3)"
             >
-              Bo3
+              M.{room.seriesRound ?? 1} · Bo3
               {room.seriesScores && (
                 <span className="font-mono text-amber-100">
-                  · {room.seriesScores[playerId] ?? 0}
+                  · {room.seriesScores[playerId] ?? 0}-
+                  {Math.max(
+                    0,
+                    ...room.playerOrder
+                      .filter((pid) => pid !== playerId)
+                      .map((pid) => room.seriesScores?.[pid] ?? 0),
+                  )}
                 </span>
               )}
+            </span>
+          )}
+          {room.turnDurationSec === 15 && (
+            <span
+              className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[0.65rem] font-semibold bg-[#00D4FF]/12 border border-[#00D4FF]/35 text-[#7CEBFF] whitespace-nowrap"
+              title="Cadence rapide : 15 secondes par tour"
+            >
+              15s Blitz
+            </span>
+          )}
+          {room.turnDurationSec === 60 && (
+            <span
+              className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[0.65rem] font-semibold bg-emerald-500/12 border border-emerald-400/35 text-emerald-200 whitespace-nowrap"
+              title="Cadence détendue : 60 secondes par tour"
+            >
+              60s Détente
+            </span>
+          )}
+          {room.allowQuickWins === false && (
+            <span
+              className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[0.65rem] font-semibold bg-violet-500/15 border border-violet-400/35 text-violet-200 whitespace-nowrap"
+              title="Tout déposer et Triple 7 désactivés"
+            >
+              Plis purs
             </span>
           )}
           {(room.spectatorCount ?? 0) > 0 && (
@@ -1088,7 +1147,7 @@ export function GameTable({
               )}
             </div>
             <p className="hidden lg:block text-[0.64rem] text-white/35 mt-1 tracking-wide select-none">
-              ←/→ Choisir · Entrée Jouer · D Tout déposer · L Journal
+              ←/→ Choisir · Entrée Jouer{allowQuickWins ? ' · D Tout déposer' : ''} · L Journal
             </p>
           </>
         )}
@@ -1188,8 +1247,8 @@ export function GameTable({
       {/* ── Moments rares : Triple 7 / Tout déposer ──────────────────────── */}
       <SpecialMoment moment={activeSpecialMoment} onDone={handleSpecialMomentDone} />
 
-      {/* ── Fin de partie ────────────────────────────────────────────────── */}
-      {display.gameOver && (
+      {/* ── Fin de partie / Fin de manche BO3 ────────────────────────────── */}
+      {display.gameOver && !activeSpecialMoment && !showSpecialOverlay && (
         <div className="game-over-overlay animate-fade-in">
           <div className="studio-card rounded-2xl p-6 sm:p-7 max-w-sm w-full max-h-[90dvh] overflow-y-auto no-scrollbar text-center animate-pop-in">
             {tutorial?.completed ? (
@@ -1242,6 +1301,120 @@ export function GameTable({
                   </button>
                 </div>
               </>
+            ) : isIntermediateBo3Round ? (
+              <>
+                <div className="mx-auto mb-3 w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center">
+                  <IconCards className="w-6 h-6 text-amber-300" />
+                </div>
+                <span className="inline-block mb-2 px-2.5 py-0.5 rounded-full text-[0.68rem] font-semibold uppercase tracking-wider bg-amber-500/15 border border-amber-400/35 text-amber-200">
+                  Best-of-3 · Premier à 2 manches
+                </span>
+                <h2 className="text-2xl font-display font-bold text-[#f8fafc] tracking-tight">
+                  Manche {display.gameOver.seriesRound ?? room.seriesRound ?? 1} terminée
+                </h2>
+                <p className="mt-2 text-sm text-[#9aa4b2]">
+                  Manche remportée par <strong className="text-[#f8fafc]">{roundWinnerName}</strong>
+                </p>
+                {display.gameOver.reason && (
+                  <span className="inline-block mt-2 px-2.5 py-1 rounded-md text-xs bg-white/[0.06] border border-white/10 text-slate-200">
+                    {WIN_REASON_LABELS[display.gameOver.reason] ?? display.gameOver.reason}
+                  </span>
+                )}
+
+                <div className="mt-4 studio-subcard rounded-xl px-4 py-3 text-left">
+                  <div className="flex items-center justify-between text-[0.7rem] uppercase tracking-wider text-amber-200/80 font-semibold mb-2">
+                    <span>Score de la série</span>
+                    <span>Objectif : 2 victoires</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {room.playerOrder.map((pid) => (
+                      <span
+                        key={pid}
+                        className="px-2.5 py-1 rounded-lg text-xs bg-black/35 border border-white/10 text-slate-200 tabular-nums"
+                      >
+                        {room.players[pid]?.name ?? 'Joueur'} :{' '}
+                        <strong className="text-amber-300">{bo3Scores[pid] ?? 0}/2</strong>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {xpAward && (
+                  <div className="mt-4 studio-subcard rounded-xl border-[#00d4ff]/25 px-4 py-3 text-left">
+                    <XpBar
+                      fromXp={xpAward.previousXp}
+                      toXp={xpAward.xp}
+                      fromLevel={xpAward.previousLevel}
+                      toLevel={xpAward.level}
+                      levelBounds={levelBounds}
+                    />
+                  </div>
+                )}
+
+                <p className="mt-3 text-[0.72rem] text-[#8D98A8]">
+                  Les récompenses finales (pièces, trophées, paquets) seront attribuées à la fin de la série.
+                </p>
+
+                <div className="mt-5 flex flex-col gap-2.5">
+                  {(() => {
+                    const humanIds = room.playerOrder.filter(
+                      (id) => !room.players[id]?.isBot && room.players[id]?.connected,
+                    );
+                    const readyIds = room.rematchReadyIds ?? [];
+                    const iAmReady = readyIds.includes(playerId);
+                    const showNextVote = humanIds.length >= 2 && Boolean(onToggleRematchReady);
+                    const nextRoundNumber = (display.gameOver.seriesRound ?? room.seriesRound ?? 1) + 1;
+                    return (
+                      <>
+                        {showNextVote && (
+                          <button
+                            type="button"
+                            onClick={() => void onToggleRematchReady?.()}
+                            className={[
+                              'w-full min-h-[44px] px-4 rounded-xl text-sm font-semibold border transition',
+                              iAmReady
+                                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-100'
+                                : 'btn-secondary',
+                            ].join(' ')}
+                          >
+                            {iAmReady
+                              ? `Prêt pour la manche ${nextRoundNumber} ✓ (${readyIds.length}/${humanIds.length})`
+                              : `Prêt pour la manche ${nextRoundNumber} (${readyIds.length}/${humanIds.length})`}
+                          </button>
+                        )}
+                        {isHost ? (
+                          <button
+                            type="button"
+                            onClick={onReplay}
+                            className="btn-primary w-full min-h-[46px] text-sm"
+                          >
+                            Lancer la manche {nextRoundNumber}
+                          </button>
+                        ) : (
+                          <p className="text-sm text-[#9aa4b2] py-1">
+                            En attente de l’hôte pour lancer la manche {nextRoundNumber}…
+                          </p>
+                        )}
+                      </>
+                    );
+                  })()}
+                  <button
+                    type="button"
+                    onClick={() => setPanel('log')}
+                    className="btn-secondary w-full min-h-[44px] flex items-center justify-center gap-2 text-sm"
+                  >
+                    <IconLog className="w-4 h-4" />
+                    Revoir les plis
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onLeave}
+                    className="btn-secondary w-full min-h-[44px] text-sm"
+                  >
+                    Quitter la série
+                  </button>
+                </div>
+              </>
             ) : (
               <>
                 <div className="mx-auto mb-3 w-12 h-12 rounded-xl bg-[#1e212c] border border-white/10 flex items-center justify-center">
@@ -1252,10 +1425,17 @@ export function GameTable({
                   )}
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#f8fafc] tracking-tight">
-                  {iWon ? 'Vous gagnez !' : 'Partie terminée'}
+                  {iWon
+                    ? isBo3
+                      ? 'Série remportée !'
+                      : 'Vous gagnez !'
+                    : isBo3
+                      ? 'Série terminée'
+                      : 'Partie terminée'}
                 </h2>
                 <p className="mt-2.5 text-sm text-[#9aa4b2]">
-                  Victoire de <strong className="text-[#f8fafc]">{winnerName}</strong>
+                  {isBo3 ? 'Vainqueur de la série : ' : 'Victoire de '}
+                  <strong className="text-[#f8fafc]">{winnerName}</strong>
                 </p>
                 {display.gameOver.reason && (
                   <span className="inline-block mt-2.5 px-2.5 py-1 rounded-md text-xs bg-amber-500/10 border border-amber-400/30 text-amber-200">
@@ -1263,10 +1443,6 @@ export function GameTable({
                   </span>
                 )}
 
-                {/*
-                  Rappel du coup spécial. Il vient du snapshot serveur, donc il
-                  s'affiche même quand la chorégraphie a été sautée.
-                */}
                 {specialMove && (
                   <SpecialMoveRecap
                     move={specialMove}
@@ -1275,12 +1451,6 @@ export function GameTable({
                   />
                 )}
 
-                {/*
-                  Le bilan de trophées. Il arrive sur son propre événement serveur,
-                  hors file d'animation : il est donc juste même si la chorégraphie
-                  a été sautée. Absent en partie d'entraînement contre les robots,
-                  qui ne comptent pas au classement — et on le dit.
-                */}
                 {trophyAward ? (
                   <div className="mt-4 studio-subcard rounded-xl px-4 py-3">
                     <div className="flex items-center justify-between gap-3">
@@ -1310,7 +1480,6 @@ export function GameTable({
                       </span>
                     </div>
 
-                    {/* Le détail n'apparaît que s'il y a quelque chose à expliquer. */}
                     {trophyAward.specialDelta !== 0 && (
                       <p className="mt-1.5 text-[0.7rem] text-white/45">
                         dont {formatTrophyDelta(trophyAward.baseDelta)} de barème et{' '}
@@ -1406,15 +1575,11 @@ export function GameTable({
                   </div>
                 )}
 
-                {room.seriesTarget === 2 && room.seriesScores && (
+                {isBo3 && (
                   <div className="mt-4 studio-subcard rounded-xl px-4 py-3 text-left">
                     <div className="flex items-center justify-between text-[0.7rem] uppercase tracking-wider text-amber-200/80 font-semibold mb-1.5">
-                      <span>Série Best-of-3 (2 manches)</span>
-                      <span>
-                        {Math.max(...Object.values(room.seriesScores), 0) >= 2
-                          ? 'Série remportée'
-                          : 'Manche suivante prête'}
-                      </span>
+                      <span>Bilan Best-of-3</span>
+                      <span>Série terminée</span>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {room.playerOrder.map((pid) => (
@@ -1424,13 +1589,35 @@ export function GameTable({
                         >
                           {room.players[pid]?.name ?? 'Joueur'} :{' '}
                           <strong className="text-amber-300">
-                            {room.seriesScores?.[pid] ?? 0}/2
+                            {bo3Scores[pid] ?? 0}/2
                           </strong>
                         </span>
                       ))}
                     </div>
                   </div>
                 )}
+
+                {(() => {
+                  const myInsight =
+                    postMatchInsights?.[playerId] ??
+                    display.gameOver?.postMatchInsights?.[playerId] ??
+                    room.postMatchInsights?.[playerId];
+                  if (!myInsight) return null;
+                  return (
+                    <div className="mt-4 studio-subcard rounded-xl border-[#00D4FF]/30 bg-[#101826]/90 px-4 py-3 text-left">
+                      <div className="flex items-center gap-1.5 text-[0.66rem] uppercase tracking-wider font-bold text-[#00D4FF]">
+                        <IconBolt className="w-3.5 h-3.5 shrink-0" />
+                        <span>Conseil du coach</span>
+                      </div>
+                      <div className="mt-1 text-xs font-semibold text-slate-100">
+                        {myInsight.headline}
+                      </div>
+                      <p className="mt-0.5 text-[0.72rem] text-[#B4BECB] leading-relaxed">
+                        {myInsight.tip}
+                      </p>
+                    </div>
+                  );
+                })()}
 
                 <div className="mt-6 flex flex-col gap-2.5">
                   {room.isSpectator ? (

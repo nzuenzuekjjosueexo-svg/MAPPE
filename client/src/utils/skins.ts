@@ -47,6 +47,9 @@ export const SKIN_IDS = [
   'neon-arcade',
   'noir-victorien',
   'pharaon',
+  'aurore-boreale',
+  'cosmos-dore',
+  'phoenix-imperial',
 ] as const;
 export type SkinId = (typeof SKIN_IDS)[number];
 
@@ -75,6 +78,8 @@ export interface SkinDef {
   faceTone: 'light' | 'dark';
   /** Encre des enseignes de repli quand `faceTone === 'dark'`. */
   ink?: { red: string; black: string };
+  /** Palier de rareté (1 = Classique, 2 = Mythique, 3 = Légendaire). */
+  tier?: 1 | 2 | 3;
 }
 
 export const SKINS: readonly SkinDef[] = [
@@ -176,6 +181,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: 'vitrail',
+    tier: 2,
     faceTone: 'dark',
     cardBg: '#2b1020',
     ink: { red: '#fb7185', black: '#93c5fd' },
@@ -189,6 +195,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: 'steampunk',
+    tier: 2,
     faceTone: 'light',
     cardBg: '#dfd0b3',
     label: 'Steampunk',
@@ -201,6 +208,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: 'constellations',
+    tier: 2,
     faceTone: 'dark',
     cardBg: '#110d24',
     ink: { red: '#fb7185', black: '#c7d2fe' },
@@ -214,6 +222,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: 'abysses',
+    tier: 2,
     faceTone: 'dark',
     cardBg: '#090e1c',
     ink: { red: '#f472b6', black: '#67e8f9' },
@@ -227,6 +236,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: 'emeraude-royale',
+    tier: 2,
     faceTone: 'dark',
     cardBg: '#0b2e1f',
     ink: { red: '#fb7185', black: '#e2e8f0' },
@@ -240,6 +250,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: 'magma',
+    tier: 3,
     faceTone: 'dark',
     cardBg: '#161111',
     ink: { red: '#f97316', black: '#fca5a5' },
@@ -253,6 +264,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: 'neon-arcade',
+    tier: 3,
     faceTone: 'dark',
     cardBg: '#140712',
     ink: { red: '#fb7185', black: '#38bdf8' },
@@ -266,6 +278,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: 'neon-cyberpunk',
+    tier: 3,
     faceTone: 'dark',
     cardBg: '#080716',
     ink: { red: '#f472b6', black: '#22d3ee' },
@@ -279,6 +292,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: 'noir-victorien',
+    tier: 3,
     faceTone: 'dark',
     cardBg: '#181310',
     ink: { red: '#b91c1c', black: '#d6b676' },
@@ -292,6 +306,7 @@ export const SKINS: readonly SkinDef[] = [
   },
   {
     id: 'pharaon',
+    tier: 3,
     faceTone: 'dark',
     cardBg: '#6c1814',
     ink: { red: '#f87171', black: '#fde047' },
@@ -302,6 +317,48 @@ export const SKINS: readonly SkinDef[] = [
     facesExt: 'png',
     placeholder: false,
     faces: true,
+  },
+  {
+    id: 'aurore-boreale',
+    tier: 1,
+    faceTone: 'dark',
+    cardBg: '#071b24',
+    ink: { red: '#fb7185', black: '#5eead4' },
+    label: 'Aurore Boréale',
+    description: 'Voiles polaires émeraude et cyan scintillants.',
+    accent: '#2dd4bf',
+    ext: null,
+    facesExt: null,
+    placeholder: false,
+    faces: false,
+  },
+  {
+    id: 'cosmos-dore',
+    tier: 2,
+    faceTone: 'dark',
+    cardBg: '#0f102b',
+    ink: { red: '#fb7185', black: '#fde68a' },
+    label: 'Cosmos Doré',
+    description: 'Nébuleuse indigo traversée d’orbites solaires.',
+    accent: '#fbbf24',
+    ext: null,
+    facesExt: null,
+    placeholder: false,
+    faces: false,
+  },
+  {
+    id: 'phoenix-imperial',
+    tier: 3,
+    faceTone: 'dark',
+    cardBg: '#23090a',
+    ink: { red: '#fb923c', black: '#fde047' },
+    label: 'Phénix Impérial',
+    description: 'Plumes d’or ardent et braises impériales.',
+    accent: '#f97316',
+    ext: null,
+    facesExt: null,
+    placeholder: false,
+    faces: false,
   },
 ];
 
@@ -337,15 +394,17 @@ export const SkinContext = createContext<SkinId>(DEFAULT_SKIN_ID);
 /** Variables CSS d'un skin, à poser en style inline. */
 export function skinStyle(id?: string | null): CSSProperties {
   const skin = resolveSkin(id);
-  if (!skin.ext) return {};
-  const faceSample = cardFaceUrl(skin.id, 'heart-7');
+  if (skin.id === 'aucun') return {};
   const vars: Record<string, string> = {
-    '--skin-card-back': `url("${skinAssetUrl(skin.id, 'back')}")`,
-    '--skin-table': `url("${skinAssetUrl(skin.id, 'table')}")`,
     '--skin-accent': skin.accent,
   };
-  if (faceSample) {
-    vars['--skin-sample-face'] = `url("${faceSample}")`;
+  if (skin.ext) {
+    const faceSample = cardFaceUrl(skin.id, 'heart-7');
+    vars['--skin-card-back'] = `url("${skinAssetUrl(skin.id, 'back')}")`;
+    vars['--skin-table'] = `url("${skinAssetUrl(skin.id, 'table')}")`;
+    if (faceSample) {
+      vars['--skin-sample-face'] = `url("${faceSample}")`;
+    }
   }
 
   if (skin.cardBg) {
@@ -364,15 +423,18 @@ export function skinStyle(id?: string | null): CSSProperties {
 export function skinProps(id?: string | null): {
   'data-skin': SkinId;
   'data-skin-tone'?: 'light' | 'dark';
+  'data-skin-tier'?: '1' | '2' | '3';
   style: CSSProperties;
 } {
   const skin = resolveSkin(id);
   if (skin.id === 'aucun') {
     return { 'data-skin': skin.id, style: {} };
   }
+  const tier = String(skin.tier ?? 1) as '1' | '2' | '3';
   return {
     'data-skin': skin.id,
     'data-skin-tone': skin.faceTone,
+    'data-skin-tier': tier,
     style: skinStyle(skin.id),
   };
 }

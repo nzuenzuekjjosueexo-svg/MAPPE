@@ -14,6 +14,7 @@ import type {
   CardBackId,
   DailyQuestItem,
   DailyQuestState,
+  FriendPresenceStatus,
   NameStyleId,
   PlayerTitleId,
   SkinId,
@@ -31,10 +32,15 @@ import type {
   PendingPack,
   PlayerEconomyState,
 } from '../game/economy.js';
+import type { PendingSeasonReward, UserSeasonState } from '../game/seasons.js';
 import type {
   MatchPlayerTelemetry,
   PlayerPlayProfile,
 } from '../bot/playerProfileAnalyzer.js';
+import type {
+  ClaimDailyGiftResult,
+  DailyRewardsState,
+} from '../game/dailyRewards.js';
 
 /** Compte persisté (invité ou enregistré). Miroir de la table `users`. */
 export interface StoredUser {
@@ -143,6 +149,10 @@ export interface StoredStats {
   shards?: number;
   /** État économique quotidien / hebdomadaire et file de paquets mystères. */
   economy?: PlayerEconomyState;
+  /** Progression de saison classée mensuelle (pic de trophées, récompense en attente, badges). */
+  seasonState?: UserSeasonState;
+  /** Cadeaux quotidiens & série de jours de jeu actifs. */
+  dailyRewards?: DailyRewardsState;
 }
 
 /** Variation de trophées sur UNE partie (événement `trophies_awarded`). */
@@ -209,6 +219,11 @@ export interface GameResultInput {
   participants: GameParticipantInput[];
   specialMove: SpecialMoveSummary | null;
   isBotMatch?: boolean;
+  seriesTarget?: 1 | 2;
+  seriesRound?: number;
+  isSeriesFinished?: boolean;
+  seriesWinnerUserId?: string | null;
+  roundOnly?: boolean;
   humanTelemetry?: Record<string, MatchPlayerTelemetry>;
 }
 
@@ -317,6 +332,10 @@ export interface FriendEntry {
   createdAt: number;
   /** Vrai lorsque l'ami vient d'une sauvegarde cloud en attente de sa reconnexion après redémarrage. */
   pendingCloud?: boolean;
+  /** Présence temps réel calculée par la couche socket. */
+  online?: boolean;
+  roomCode?: string | null;
+  presenceStatus?: FriendPresenceStatus;
 }
 
 export interface PlayerSearchEntry {
@@ -453,6 +472,8 @@ export interface ProfileRestoreInput {
   shards?: number;
   purchasedCosmetics?: string[];
   packMeta?: Partial<PlayerEconomyState>;
+  seasonMeta?: Partial<UserSeasonState>;
+  dailyRewards?: Partial<DailyRewardsState>;
   playerTag?: string;
   friends?: Array<string | { playerTag: string; displayName?: string }>;
 }
@@ -522,6 +543,31 @@ export interface PersistenceStore {
     packId?: string,
     nowMs?: number,
   ): Promise<OpenMysteryPackResult>;
+  claimSeasonReward(
+    userId: string,
+    nowMs?: number,
+  ): Promise<
+    | {
+        ok: true;
+        claimedReward: PendingSeasonReward;
+        coins: number;
+        shards: number;
+        economy: PlayerEconomyState;
+        seasonState: UserSeasonState;
+        awardedPacks: PendingPack[];
+      }
+    | { ok: false; error: string }
+  >;
+  claimDailyGift(
+    userId: string,
+    nowMs?: number,
+  ): Promise<
+    ClaimDailyGiftResult & {
+      coins: number;
+      shards: number;
+    }
+  >;
+  recordDailyActivePlay(userId: string, nowMs?: number): Promise<DailyRewardsState | null>;
 
   incrementStats(userId: string, delta: Partial<Omit<StoredStats, 'userId'>>): Promise<void>;
   getLeaderboard(limit: number): Promise<LeaderboardEntry[]>;

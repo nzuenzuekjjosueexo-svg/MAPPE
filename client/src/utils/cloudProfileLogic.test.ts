@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCloudSnapshotFromState,
+  expandCloudSeasonMetaToServer,
   sanitizeCloudProfileInput,
   shouldRestoreCloudToServer,
 } from './cloudProfileLogic';
@@ -157,4 +158,114 @@ test('shouldRestoreCloudToServer restaure stats, pseudo personnalisé, cosmétiq
     friends: [],
   });
   assert.equal(shouldRestoreCloudToServer(activeServerWithoutFriend, friendsCloud, null, null), true);
+});
+
+test('seasonMeta normalise badges, récompense en attente et déclenche la restauration cloud', () => {
+  const emptyServer = sanitizeCloudProfileInput('uid-2', {
+    displayName: 'alice.dupont',
+    gamesPlayed: 0,
+  });
+
+  const withSeasonCloud = sanitizeCloudProfileInput('uid-2', {
+    displayName: 'alice.dupont',
+    packMeta: {
+      dailyUtcKey: emptyServer.packMeta.dailyUtcKey,
+      dailyWins: 0,
+      dailyMilestonesClaimed: [],
+      dailyBotCoinWins: 0,
+      dailyShopPacksBought: 0,
+      weeklyUtcKey: emptyServer.packMeta.weeklyUtcKey,
+      weeklyPrestigePacksBought: 0,
+      questPackUtcKey: null,
+      pityMythic: 0,
+      pityLegendary: 0,
+      pendingPacks: [
+        { id: 'pk-s1', kind: 'epic_plus', source: 'season_reward', createdAt: 1700000000000 },
+      ],
+    },
+    seasonMeta: {
+      seasonId: '2026-12',
+      seasonPeakTrophies: 840,
+      seasonGamesPlayed: 9,
+      pendingReward: {
+        seasonId: '2026-11',
+        seasonLabel: 'Saison Novembre 2026',
+        tierKey: 'or',
+        tierLabel: 'Or',
+        peakTrophies: 810,
+        coins: 450,
+        shards: 90,
+        packKinds: ['epic_plus'],
+        badgeLabel: 'Saison · Or',
+      },
+      badges: [
+        {
+          seasonId: '2026-10',
+          seasonLabel: 'Saison Octobre 2026',
+          tierKey: 'argent',
+          tierLabel: 'Argent',
+          peakTrophies: 540,
+          claimedAt: 1730419200000,
+        },
+        'invalid_badge',
+      ],
+    },
+  });
+
+  assert.equal(withSeasonCloud.packMeta.pendingPacks[0]?.source, 'season_reward');
+  assert.deepEqual(withSeasonCloud.seasonMeta.badges, ['2026-10|argent|540|1730419200000']);
+  assert.equal(withSeasonCloud.seasonMeta.pendingReward?.tierKey, 'or');
+  assert.equal(shouldRestoreCloudToServer(emptyServer, withSeasonCloud, null, null), true);
+
+  const expanded = expandCloudSeasonMetaToServer(withSeasonCloud.seasonMeta);
+  assert.equal(expanded.badges.length, 1);
+  assert.equal(expanded.badges[0]?.tierLabel, 'Argent');
+  assert.equal(expanded.badges[0]?.seasonLabel, 'Saison Octobre 2026');
+});
+
+test('dailyMeta normalise les récompenses quotidiennes et déclenche la restauration cloud', () => {
+  const emptyServer = sanitizeCloudProfileInput('uid-3', {
+    displayName: 'alice.dupont',
+    gamesPlayed: 0,
+  });
+
+  const withDailyCloud = sanitizeCloudProfileInput('uid-3', {
+    displayName: 'alice.dupont',
+    packMeta: {
+      dailyUtcKey: emptyServer.packMeta.dailyUtcKey,
+      dailyWins: 0,
+      dailyMilestonesClaimed: [],
+      dailyBotCoinWins: 0,
+      dailyShopPacksBought: 0,
+      weeklyUtcKey: emptyServer.packMeta.weeklyUtcKey,
+      weeklyPrestigePacksBought: 0,
+      questPackUtcKey: null,
+      pityMythic: 0,
+      pityLegendary: 0,
+      pendingPacks: [
+        { id: 'pk-dg-7', kind: 'standard', source: 'daily_gift', createdAt: 1700000000000 },
+      ],
+    },
+    dailyMeta: {
+      lastGiftClaimUtcKey: '2026-12-14',
+      giftStreakDays: 7,
+      recentGiftHistory: [
+        {
+          dayKey: '2026-12-14',
+          kind: 'coins',
+          amount: 500, // clamped to <= 100
+          label: 'Test clamp',
+        },
+      ],
+      activePlayDays: 3,
+      playStreakDays: 3,
+      lastPlayUtcKey: '2026-12-14',
+    },
+  });
+
+  assert.equal(withDailyCloud.packMeta.pendingPacks[0]?.source, 'daily_gift');
+  assert.equal(withDailyCloud.dailyMeta.activePlayDays, 3);
+  assert.equal(withDailyCloud.dailyMeta.recentGiftHistory[0]?.amount, 100);
+  assert.equal(shouldRestoreCloudToServer(emptyServer, withDailyCloud, null, null), true);
+  assert.equal(shouldRestoreCloudToServer(withDailyCloud, withDailyCloud, null, null), false);
 });

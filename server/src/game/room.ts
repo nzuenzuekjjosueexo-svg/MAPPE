@@ -173,8 +173,14 @@ export function createEmptyRoom(
     spectators: {},
     rematchReadyIds: [],
     seriesTarget: 1,
+    seriesRound: 1,
     seriesScores: {},
+    turnDurationSec: 40,
+    allowQuickWins: true,
     playedCardsHistory: [],
+    initialHands: {},
+    trickHistory: [],
+    postMatchInsights: undefined,
     kickVotes: {},
     createdAt: Date.now(),
     humanTelemetry: {},
@@ -277,7 +283,7 @@ export function dealHands(room: RoomState): { ok: boolean; error?: string } {
   room.players = players;
   room.deck = deck;
   room.banque = [];
-  room.leaderId = room.playerOrder[0];
+  room.leaderId = room.playerOrder[randomInt(0, room.playerOrder.length)];
   room.turn = null;
   room.gamePhase = 'playing';
   room.winnerId = null;
@@ -291,6 +297,11 @@ export function dealHands(room: RoomState): { ok: boolean; error?: string } {
   room.specialMove = null;
   room.rematchReadyIds = [];
   room.playedCardsHistory = [];
+  room.initialHands = Object.fromEntries(
+    room.playerOrder.map((id) => [id, players[id]!.hand.map((c) => ({ ...c }))]),
+  );
+  room.trickHistory = [];
+  room.postMatchInsights = undefined;
   room.kickVotes = {};
   room.humanTelemetry = {};
 

@@ -18,7 +18,9 @@ export type PackSource =
   | 'daily_win_3'
   | 'daily_win_6'
   | 'daily_quests'
-  | 'shop';
+  | 'daily_gift'
+  | 'shop'
+  | 'season_reward';
 
 export interface PendingPack {
   id: string;
@@ -165,7 +167,9 @@ function isValidPackSource(raw: unknown): raw is PackSource {
     raw === 'daily_win_3' ||
     raw === 'daily_win_6' ||
     raw === 'daily_quests' ||
-    raw === 'shop'
+    raw === 'daily_gift' ||
+    raw === 'shop' ||
+    raw === 'season_reward'
   );
 }
 
@@ -486,6 +490,7 @@ function unownedSkinsByTier(
     (def) =>
       def.tier &&
       tiers.includes(def.tier) &&
+      def.altUnlock?.kind !== 'active_days' &&
       !isDefinitionUnlocked(def, level, achievements, stats, ownedPurchasedIds),
   );
 }

@@ -235,6 +235,14 @@ export interface TurnView {
 
 export type RoomVisibility = 'public' | 'private';
 
+export type TurnDurationSec = 15 | 40 | 60;
+
+export interface PostMatchInsight {
+  category: 'triple7' | 'dump_all' | 'special_move' | 'last_trick' | 'tactic';
+  headline: string;
+  tip: string;
+}
+
 export interface RoomView {
   code: string;
   hostId: string;
@@ -260,7 +268,11 @@ export interface RoomView {
   playerOrder: string[];
   botDifficulty?: BotDifficulty;
   seriesTarget?: 1 | 2;
+  seriesRound?: number;
   seriesScores?: Record<string, number>;
+  turnDurationSec?: TurnDurationSec;
+  allowQuickWins?: boolean;
+  postMatchInsights?: Record<string, PostMatchInsight> | null;
   rematchReadyIds?: string[];
   spectatorCount?: number;
   isSpectator?: boolean;
@@ -307,7 +319,11 @@ export interface GameOverEvent {
   /** Coup spécial de la partie, s'il y en a eu un. */
   specialMove?: SpecialMoveView | null;
   seriesTarget?: 1 | 2;
+  seriesRound?: number;
   seriesScores?: Record<string, number>;
+  isSeriesFinished?: boolean;
+  seriesWinnerId?: string | null;
+  postMatchInsights?: Record<string, PostMatchInsight> | null;
 }
 
 export interface TimerStartedEvent {
@@ -373,6 +389,10 @@ export interface UserStats {
   shards?: number;
   /** Compteurs quotidiens/hebdomadaires et file de paquets mystères. */
   economy?: PlayerEconomyStateView;
+  /** Progression de saison mensuelle et récompense en attente. */
+  seasonState?: UserSeasonStateView;
+  /** Cadeaux quotidiens et série de jours de jeu actifs. */
+  dailyRewards?: DailyRewardsState;
   winStreak?: number;
   bestWinStreak?: number;
   koraWins?: number;
@@ -412,11 +432,107 @@ export interface DailyQuestAward {
   bonusTrophies: number;
 }
 
+export type DailyGiftRewardKind =
+  | 'coins'
+  | 'shards'
+  | 'pack_standard'
+  | 'pack_epic';
+
+export interface DailyGiftHistoryEntry {
+  dayKey: string;
+  kind: DailyGiftRewardKind;
+  amount: number;
+  packKind?: PackKind;
+  megaMilestone?: number | null;
+  label: string;
+}
+
+export interface DailyRewardsState {
+  lastGiftClaimUtcKey: string | null;
+  giftStreakDays: number;
+  recentGiftHistory: DailyGiftHistoryEntry[];
+  activePlayDays: number;
+  playStreakDays: number;
+  lastPlayUtcKey: string | null;
+}
+
+export interface DailyGiftStatusSummary {
+  todayUtcKey: string;
+  canClaimToday: boolean;
+  nextGiftStreakDay: number;
+  nextIsMegaMilestone: boolean;
+  nextMegaMilestoneDay: number;
+  giftStreakDays: number;
+  activePlayDays: number;
+  playStreakDays: number;
+  lastPlayUtcKey: string | null;
+  playedToday: boolean;
+  recentGiftHistory: DailyGiftHistoryEntry[];
+}
+
+export interface DailyGiftClaimOutcome {
+  kind: DailyGiftRewardKind;
+  coinsGained: number;
+  shardsGained: number;
+  xpGained: number;
+  awardedPack: PendingPackView | null;
+  megaMilestone: number | null;
+  giftStreakDays: number;
+  label: string;
+}
+
 export interface SeasonSummary {
   seasonId: string;
   label: string;
   daysLeft: number;
   endsAt: number;
+}
+
+export type SeasonTierKey =
+  | 'bois'
+  | 'bronze'
+  | 'argent'
+  | 'or'
+  | 'prestige_1'
+  | 'prestige_2';
+
+export interface SeasonRewardTierPreview {
+  tierKey: SeasonTierKey;
+  label: string;
+  minTrophies: number;
+  coins: number;
+  shards: number;
+  packKinds: PackKind[];
+  badgeLabel: string;
+}
+
+export interface PendingSeasonRewardView {
+  seasonId: string;
+  seasonLabel: string;
+  tierKey: SeasonTierKey;
+  tierLabel: string;
+  peakTrophies: number;
+  coins: number;
+  shards: number;
+  packKinds: PackKind[];
+  badgeLabel: string;
+}
+
+export interface SeasonClaimedBadgeView {
+  seasonId: string;
+  seasonLabel: string;
+  tierKey: SeasonTierKey;
+  tierLabel: string;
+  peakTrophies: number;
+  claimedAt: number;
+}
+
+export interface UserSeasonStateView {
+  seasonId: string;
+  seasonPeakTrophies: number;
+  seasonGamesPlayed: number;
+  pendingReward: PendingSeasonRewardView | null;
+  badges: SeasonClaimedBadgeView[];
 }
 
 export interface MatchHistoryParticipant {
@@ -440,6 +556,7 @@ export interface MatchHistoryEntry {
 
 export type FriendRelationStatus = 'none' | 'pending_in' | 'pending_out' | 'accepted';
 export type FriendSearchMode = 'auto' | 'name' | 'tag';
+export type FriendPresenceStatus = 'offline' | 'online' | 'in_lobby' | 'in_game';
 
 export interface FriendEntry {
   userId: string;
@@ -454,6 +571,7 @@ export interface FriendEntry {
   createdAt: number;
   online?: boolean;
   roomCode?: string | null;
+  presenceStatus?: FriendPresenceStatus;
   pendingCloud?: boolean;
 }
 
@@ -595,6 +713,7 @@ export interface CosmeticAltUnlockView {
     | 'dump_all_wins'
     | 'triple7_wins'
     | 'kora_wins'
+    | 'active_days'
     | 'achievement';
   min?: number;
   id?: AchievementId;
@@ -641,19 +760,25 @@ export interface AuthenticatedEvent {
   displayName: string;
   account: AccountStatus | null;
   stats: UserStats | null;
+  dailyGiftStatus?: DailyGiftStatusSummary | null;
   progression?: XpProgress;
   rank?: RankInfo;
   rankLadder?: RankTierSummary[];
+  seasonSummary?: SeasonSummary;
+  seasonTiers?: SeasonRewardTierPreview[];
 }
 
 /** Pushed by the server when a user's stats change (e.g. after a game ends). */
 export interface StatsUpdatedEvent {
   account: AccountStatus | null;
   stats: UserStats | null;
+  dailyGiftStatus?: DailyGiftStatusSummary | null;
   progression?: XpProgress;
   /** Rang courant, dérivé des trophées côté serveur. */
   rank?: RankInfo;
   rankLadder?: RankTierSummary[];
+  seasonSummary?: SeasonSummary;
+  seasonTiers?: SeasonRewardTierPreview[];
 }
 
 /** Quick Match: matched into an existing public lobby. */
@@ -846,7 +971,10 @@ export type SkinId =
   | 'magma'
   | 'neon-arcade'
   | 'noir-victorien'
-  | 'pharaon';
+  | 'pharaon'
+  | 'aurore-boreale'
+  | 'cosmos-dore'
+  | 'phoenix-imperial';
 
 export type NameStyleId =
   | 'classique'
@@ -911,7 +1039,9 @@ export type PackSource =
   | 'daily_win_3'
   | 'daily_win_6'
   | 'daily_quests'
-  | 'shop';
+  | 'daily_gift'
+  | 'shop'
+  | 'season_reward';
 
 export interface PendingPackView {
   id: string;
@@ -1028,6 +1158,7 @@ export interface CosmeticCatalogueAck {
   coins?: number;
   shards?: number;
   economy?: PlayerEconomyStateView;
+  dailyGiftStatus?: DailyGiftStatusSummary | null;
   weeklyDeal?: WeeklyDealInfo | null;
   packShop?: PackShopInfoView | null;
   outcome?: PackOpenOutcomeView;

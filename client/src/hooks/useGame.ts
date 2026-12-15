@@ -49,6 +49,8 @@ import type {
   XpAward,
   XpProgress,
   BotDifficulty,
+  DailyGiftClaimOutcome,
+  DailyGiftStatusSummary,
   DailyQuestAward,
   FriendSearchMode,
   FriendsOverview,
@@ -59,9 +61,16 @@ import type {
   PackKind,
   PackOpenOutcomeView,
   PlayerSearchEntry,
+  PostMatchInsight,
   PublicProfileView,
   RoomInviteEvent,
+  PendingSeasonRewardView,
+  PlayerEconomyStateView,
+  PendingPackView,
+  SeasonRewardTierPreview,
   SeasonSummary,
+  TurnDurationSec,
+  UserSeasonStateView,
 } from '../types';
 import { ambientMusic } from '../audio/ambient';
 import { sfx } from '../audio/sfx';
@@ -81,6 +90,7 @@ import {
   buildCloudSnapshotFromState,
   computeCloudSnapshotHash,
   deleteCloudProfile,
+  expandCloudSeasonMetaToServer,
   loadCloudAvatar,
   loadCloudProfile,
   saveCloudAvatar,
@@ -211,6 +221,12 @@ export type AnimStep =
        * qu'un rattrapage de file ne l'efface jamais de l'écran de fin.
        */
       specialMove?: SpecialMoveView | null;
+      seriesTarget?: 1 | 2;
+      seriesRound?: number;
+      seriesScores?: Record<string, number>;
+      isSeriesFinished?: boolean;
+      seriesWinnerId?: string | null;
+      postMatchInsights?: Record<string, PostMatchInsight> | null;
     }
   | { kind: 'resync'; room: RoomView };
 
@@ -704,7 +720,17 @@ function enterStep(
         // Le coup spécial survit à l'écran de fin : il y est rappelé sous le
         // résultat, avec le détail du transfert de trophées.
         specialMove: step.specialMove ?? d.specialMove,
-        gameOver: { winnerId: step.winnerId, reason: step.reason },
+        gameOver: {
+          winnerId: step.winnerId,
+          reason: step.reason,
+          specialMove: step.specialMove ?? null,
+          seriesTarget: step.seriesTarget,
+          seriesRound: step.seriesRound,
+          seriesScores: step.seriesScores,
+          isSeriesFinished: step.isSeriesFinished,
+          seriesWinnerId: step.seriesWinnerId,
+          postMatchInsights: step.postMatchInsights,
+        },
       };
 
     case 'resync':
@@ -916,6 +942,7 @@ export interface GameState {
 
   // ── Social, historique, saison & quêtes ──────────────────────────────────
   season: SeasonSummary | null;
+  seasonTiers: SeasonRewardTierPreview[];
   matchHistory: MatchHistoryEntry[];
   friends: FriendsOverview | null;
   publicProfile: PublicProfileView | null;
@@ -923,6 +950,7 @@ export interface GameState {
   lobbyChatMessages: LobbyChatBroadcast[];
   roomInvite: RoomInviteEvent | null;
   dailyQuestBanner: DailyQuestAward | null;
+  dailyGiftStatus: DailyGiftStatusSummary | null;
 }
 
 const initialState: GameState = {
@@ -969,6 +997,7 @@ const initialState: GameState = {
   mysteryPackAward: null,
   seatEmotes: {},
   season: null,
+  seasonTiers: [],
   matchHistory: [],
   friends: null,
   publicProfile: null,
@@ -976,6 +1005,7 @@ const initialState: GameState = {
   lobbyChatMessages: [],
   roomInvite: null,
   dailyQuestBanner: null,
+  dailyGiftStatus: null,
 };
 
 /** Marque un événement serveur : nom + compteur + payload (audit §5.9). */
@@ -1007,11 +1037,13 @@ function resetToLobbyState(s: GameState): GameState {
     cosmetics: s.cosmetics,
     progression: s.progression,
     season: s.season,
+    seasonTiers: s.seasonTiers,
     matchHistory: s.matchHistory,
     friends: s.friends,
     publicProfile: s.publicProfile,
     roomInvite: s.roomInvite,
     dailyQuestBanner: s.dailyQuestBanner,
+    dailyGiftStatus: s.dailyGiftStatus,
     // Le gain de la dernière partie survit à la sortie de table : c'est
     // justement au retour au menu qu'on l'anime.
     trophyAward: s.trophyAward,
@@ -1140,8 +1172,14 @@ export function useGame() {
           laterSfx('victory', 520);
           haptics.buzz(step.move.authorUserId === self ? 'game-over-win' : 'game-over-lose');
           break;
-        case 'game_over':
-          if (step.winnerId === self) {
+        case 'game_over': {
+          const isIntermediateRound = step.seriesTarget === 2 && !step.isSeriesFinished;
+          if (isIntermediateRound) {
+            if (step.winnerId === self) sfx.play('trick-win');
+            break;
+          }
+          const finalWinner = step.seriesWinnerId ?? step.winnerId;
+          if (finalWinner === self) {
             sfx.play('victory');
             haptics.buzz('game-over-win');
           } else {
@@ -1149,6 +1187,7 @@ export function useGame() {
             haptics.buzz('game-over-lose');
           }
           break;
+        }
         default:
           break;
       }
@@ -1180,6 +1219,25 @@ export function useGame() {
   const hardResync = useCallback(
     (reason: ResyncReason) => {
       const q = qRef.current;
+      const isFinaleStep = (kind: AnimStepKind) =>
+        kind === 'dump_all' || kind === 'triple_7' || kind === 'special_move';
+
+      if (reason === 'game_over') {
+        const preserved = q.pending.filter((item) => isFinaleStep(item.step.kind));
+        const currentIsFinale = Boolean(q.current && isFinaleStep(q.current.step.kind));
+        if (currentIsFinale || preserved.length > 0) {
+          for (const item of q.pending) {
+            if (item.step.kind === 'collect_to_bank') pushTrick(item.step.record);
+          }
+          q.pending = preserved;
+          if (!currentIsFinale) q.current = null;
+          q.catchUp = 2;
+          q.needsHardResync = false;
+          q.needsAdopt = false;
+          return;
+        }
+      }
+
       let over: Extract<AnimStep, { kind: 'game_over' }> | null = null;
       for (const item of q.pending) {
         if (item.step.kind === 'collect_to_bank') pushTrick(item.step.record);
@@ -1198,15 +1256,21 @@ export function useGame() {
         const base = room
           ? displayFromRoom(room, d)
           : { ...d, slots: [], phase: 'idle' as TablePhase, stepKind: null, backlog: 0 };
-        // Une étape `special_move` en attente est JETÉE, comme les autres —
-        // c'est de la mise en scène, et son information vit ailleurs : dans le
-        // snapshot (`room.specialMove`, repris par displayFromRoom) et sur
-        // l'étape `game_over`. Rien à sauver ici.
         const next = over
           ? {
               ...base,
               phase: 'over' as TablePhase,
-              gameOver: { winnerId: over.winnerId, reason: over.reason },
+              gameOver: {
+                winnerId: over.winnerId,
+                reason: over.reason,
+                specialMove: over.specialMove ?? null,
+                seriesTarget: over.seriesTarget,
+                seriesRound: over.seriesRound,
+                seriesScores: over.seriesScores,
+                isSeriesFinished: over.isSeriesFinished,
+                seriesWinnerId: over.seriesWinnerId,
+                postMatchInsights: over.postMatchInsights,
+              },
               specialMove: over.specialMove ?? base.specialMove,
             }
           : base;
@@ -1472,9 +1536,12 @@ export function useGame() {
         playerId: payload.userId,
         account: payload.account,
         stats: payload.stats,
+        dailyGiftStatus: payload.dailyGiftStatus ?? s.dailyGiftStatus,
         progression: payload.progression ?? s.progression,
         rank: payload.rank ?? s.rank,
         rankLadder: payload.rankLadder ?? s.rankLadder,
+        season: payload.seasonSummary ?? s.season,
+        seasonTiers: payload.seasonTiers ?? s.seasonTiers,
       }));
       socket.emit('list_friends', {}, (res: { ok?: boolean } & Partial<FriendsOverview>) => {
         if (!res?.ok) return;
@@ -1494,9 +1561,12 @@ export function useGame() {
         ...s,
         account: payload.account ?? s.account,
         stats: payload.stats ?? s.stats,
+        dailyGiftStatus: payload.dailyGiftStatus ?? s.dailyGiftStatus,
         progression: payload.progression ?? s.progression,
         rank: payload.rank ?? s.rank,
         rankLadder: payload.rankLadder ?? s.rankLadder,
+        season: payload.seasonSummary ?? s.season,
+        seasonTiers: payload.seasonTiers ?? s.seasonTiers,
       }));
     });
 
@@ -1746,7 +1816,8 @@ export function useGame() {
     });
 
     socket.on('game_over', (payload: GameOverEvent) => {
-      // Une fin de partie ne doit jamais attendre derrière un gros backlog.
+      // Une fin de partie ne doit jamais attendre derrière un gros backlog
+      // (tout en préservant les animations finales dump_all / triple_7 / special_move).
       if (qRef.current.pending.length > QUEUE_LIMITS.GAME_OVER_MAX_BACKLOG) {
         hardResync('game_over');
       }
@@ -1755,13 +1826,22 @@ export function useGame() {
         winnerId: payload.winnerId,
         reason: payload.reason,
         specialMove: payload.specialMove ?? null,
+        seriesTarget: payload.seriesTarget,
+        seriesRound: payload.seriesRound,
+        seriesScores: payload.seriesScores,
+        isSeriesFinished: payload.isSeriesFinished,
+        seriesWinnerId: payload.seriesWinnerId,
+        postMatchInsights: payload.postMatchInsights,
       });
       applyState((s) =>
         withEvent(
           {
             ...s,
             gameOver: payload,
-            statusMessage: 'Partie terminée',
+            statusMessage:
+              payload.seriesTarget === 2 && !payload.isSeriesFinished
+                ? `Manche ${payload.seriesRound ?? 1} terminée`
+                : 'Partie terminée',
             timerRemainingMs: null,
             timerEndsAt: null,
           },
@@ -2420,6 +2500,7 @@ export function useGame() {
       playerName: string,
       botCount: 1 | 2 | 3,
       difficulty: BotDifficulty = 'normal',
+      seriesTarget: 1 | 2 = 1,
     ) => {
       sfx.unlock();
       ambientMusic.unlock();
@@ -2430,7 +2511,7 @@ export function useGame() {
         playerId?: string;
         roomCode?: string;
         room?: RoomView;
-      }>('play_vs_bots', { playerName, botCount, difficulty });
+      }>('play_vs_bots', { playerName, botCount, difficulty, seriesTarget });
 
       if (!res.ok || !res.roomCode) {
         applyState((s) => ({ ...s, error: res.error ?? 'Impossible de lancer la partie solo.' }));
@@ -2644,17 +2725,81 @@ export function useGame() {
         ok: boolean;
         leaderboard?: LeaderboardEntry[];
         season?: SeasonSummary;
+        seasonTiers?: SeasonRewardTierPreview[];
+        seasonState?: UserSeasonStateView | null;
+        trophies?: number;
       }>('list_leaderboard', { limit });
       if (res.ok) {
         applyState((s) => ({
           ...s,
           leaderboard: res.leaderboard ?? [],
           season: res.season ?? s.season,
+          seasonTiers: res.seasonTiers ?? s.seasonTiers,
+          stats:
+            s.stats && res.seasonState !== undefined
+              ? {
+                  ...s.stats,
+                  trophies: typeof res.trophies === 'number' ? res.trophies : s.stats.trophies,
+                  seasonState: res.seasonState ?? s.stats.seasonState,
+                }
+              : s.stats,
         }));
       }
     },
     [applyState, emit],
   );
+
+  const claimSeasonReward = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+    claimedReward?: PendingSeasonRewardView;
+    awardedPacks?: PendingPackView[];
+  }> => {
+    const res = await emit<{
+      ok: boolean;
+      error?: string;
+      claimedReward?: PendingSeasonRewardView;
+      coins?: number;
+      shards?: number;
+      economy?: PlayerEconomyStateView;
+      seasonState?: UserSeasonStateView;
+      awardedPacks?: PendingPackView[];
+    }>('claim_season_reward', {});
+    if (!res.ok) {
+      applyState((s) => ({
+        ...s,
+        error: res.error ?? 'Récompense de saison indisponible.',
+      }));
+      return { ok: false, error: res.error };
+    }
+    sfx.play('level-up');
+    applyState((s) => ({
+      ...s,
+      error: null,
+      stats: s.stats
+        ? {
+            ...s.stats,
+            coins: typeof res.coins === 'number' ? res.coins : s.stats.coins,
+            shards: typeof res.shards === 'number' ? res.shards : s.stats.shards,
+            economy: res.economy ?? s.stats.economy,
+            seasonState: res.seasonState ?? s.stats.seasonState,
+          }
+        : s.stats,
+      cosmetics: s.cosmetics
+        ? {
+            ...s.cosmetics,
+            coins: typeof res.coins === 'number' ? res.coins : s.cosmetics.coins,
+            shards: typeof res.shards === 'number' ? res.shards : s.cosmetics.shards,
+            economy: res.economy ?? s.cosmetics.economy,
+          }
+        : s.cosmetics,
+    }));
+    return {
+      ok: true,
+      claimedReward: res.claimedReward,
+      awardedPacks: res.awardedPacks ?? [],
+    };
+  }, [applyState, emit]);
 
   const openLeaderboard = useCallback(() => {
     appViewRef.current = 'leaderboard';
@@ -2670,6 +2815,8 @@ export function useGame() {
       progression?: XpProgress;
       rank?: RankInfo;
       rankLadder?: RankTierSummary[];
+      seasonSummary?: SeasonSummary;
+      seasonTiers?: SeasonRewardTierPreview[];
     }>('get_profile', {});
     if (res.ok) {
       applyState((s) => ({
@@ -2679,6 +2826,8 @@ export function useGame() {
         progression: res.progression ?? s.progression,
         rank: res.rank ?? s.rank,
         rankLadder: res.rankLadder ?? s.rankLadder,
+        season: res.seasonSummary ?? s.season,
+        seasonTiers: res.seasonTiers ?? s.seasonTiers,
       }));
     }
   }, [applyState, emit]);
@@ -2733,8 +2882,61 @@ export function useGame() {
         ...s,
         cosmetics: res,
         progression: res.progression ?? s.progression,
+        dailyGiftStatus: res.dailyGiftStatus ?? s.dailyGiftStatus,
       }));
     }
+  }, [applyState, emit]);
+
+  const claimDailyGift = useCallback(async (): Promise<{
+    ok: boolean;
+    reward?: DailyGiftClaimOutcome;
+    dailyGiftStatus?: DailyGiftStatusSummary;
+    error?: string;
+  }> => {
+    const res = await emit<{
+      ok: boolean;
+      error?: string;
+      reward?: DailyGiftClaimOutcome;
+      dailyRewards?: UserStats['dailyRewards'];
+      dailyGiftStatus?: DailyGiftStatusSummary;
+      coins?: number;
+      shards?: number;
+      economy?: PlayerEconomyStateView;
+    }>('claim_daily_gift', {});
+    if (!res.ok) {
+      const message = res.error ?? 'Cadeau du jour indisponible.';
+      applyState((s) => ({ ...s, error: message }));
+      return { ok: false, error: message };
+    }
+    sfx.play(res.reward?.awardedPack ? 'pack-upgrade' : 'level-up');
+    applyState((s) => ({
+      ...s,
+      dailyGiftStatus: res.dailyGiftStatus ?? s.dailyGiftStatus,
+      stats: s.stats
+        ? {
+            ...s.stats,
+            coins: typeof res.coins === 'number' ? res.coins : s.stats.coins,
+            shards: typeof res.shards === 'number' ? res.shards : s.stats.shards,
+            economy: res.economy ?? s.stats.economy,
+            dailyRewards: res.dailyRewards ?? s.stats.dailyRewards,
+          }
+        : s.stats,
+      cosmetics: s.cosmetics
+        ? {
+            ...s.cosmetics,
+            coins: typeof res.coins === 'number' ? res.coins : s.cosmetics.coins,
+            shards: typeof res.shards === 'number' ? res.shards : s.cosmetics.shards,
+            economy: res.economy ?? s.cosmetics.economy,
+            dailyGiftStatus: res.dailyGiftStatus ?? s.cosmetics.dailyGiftStatus,
+          }
+        : s.cosmetics,
+      error: null,
+    }));
+    return {
+      ok: true,
+      reward: res.reward,
+      dailyGiftStatus: res.dailyGiftStatus,
+    };
   }, [applyState, emit]);
 
   /**
@@ -3246,6 +3448,7 @@ export function useGame() {
         publicProfile: null,
         roomInvite: null,
         dailyQuestBanner: null,
+        dailyGiftStatus: null,
         lobbyChatMessages: [],
         appView: 'home',
         error: null,
@@ -3360,6 +3563,7 @@ export function useGame() {
         publicProfile: null,
         roomInvite: null,
         dailyQuestBanner: null,
+        dailyGiftStatus: null,
         lobbyChatMessages: [],
         appView: 'home',
         error: null,
@@ -3495,6 +3699,7 @@ export function useGame() {
             ok: boolean;
             account?: AccountStatus | null;
             stats?: UserStats | null;
+            dailyGiftStatus?: DailyGiftStatusSummary | null;
             progression?: XpProgress;
             rank?: RankInfo;
             rankLadder?: RankTierSummary[];
@@ -3502,7 +3707,11 @@ export function useGame() {
             friends?: FriendsOverview | null;
           }>('restore_firebase_profile', {
             idToken,
-            profile: cloudProfile,
+            profile: {
+              ...cloudProfile,
+              seasonMeta: expandCloudSeasonMetaToServer(cloudProfile.seasonMeta),
+              dailyRewards: cloudProfile.dailyMeta,
+            },
             avatarUrl: cloudAvatar ?? serverAvatar ?? null,
           });
           if (cancelled || loggingOutRef.current) return;
@@ -3516,6 +3725,7 @@ export function useGame() {
               ...s,
               account: res.account ?? s.account,
               stats: res.stats ?? s.stats,
+              dailyGiftStatus: res.dailyGiftStatus ?? s.dailyGiftStatus,
               progression: res.progression ?? s.progression,
               rank: res.rank ?? s.rank,
               rankLadder: res.rankLadder ?? s.rankLadder,
@@ -3927,6 +4137,26 @@ export function useGame() {
     [applyState, emit],
   );
 
+  const setRoomVariants = useCallback(
+    async (variants: {
+      turnDurationSec?: TurnDurationSec;
+      allowQuickWins?: boolean;
+    }): Promise<boolean> => {
+      const roomCode = roomCodeRef.current;
+      if (!roomCode) return false;
+      const res = await emit<{ ok: boolean; error?: string }>('set_room_variants', {
+        roomCode,
+        ...variants,
+      });
+      if (!res.ok) {
+        applyState((s) => ({ ...s, error: res.error ?? 'Modification impossible.' }));
+        return false;
+      }
+      return true;
+    },
+    [applyState, emit],
+  );
+
   const toggleRematchReady = useCallback(async (): Promise<boolean> => {
     const roomCode = roomCodeRef.current;
     if (!roomCode) return false;
@@ -4263,6 +4493,7 @@ export function useGame() {
     setAppView,
     listLeaderboard,
     openLeaderboard,
+    claimSeasonReward,
     startGame,
     playCard,
     dumpAll,
@@ -4312,6 +4543,7 @@ export function useGame() {
     // ── Spectateur, séries, salon & social ──────────────────────────────────
     spectateRoom,
     setSeriesTarget,
+    setRoomVariants,
     toggleRematchReady,
     sendLobbyChat,
     kickPlayer,
@@ -4326,6 +4558,7 @@ export function useGame() {
     acceptRoomInvite,
     dismissRoomInvite,
     dismissDailyQuestBanner,
+    claimDailyGift,
     reportPlayer,
   };
 }

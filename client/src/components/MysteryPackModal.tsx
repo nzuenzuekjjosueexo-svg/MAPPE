@@ -92,7 +92,9 @@ const SOURCE_LABELS: Record<PackSource, string> = {
   daily_win_3: '3e victoire du jour',
   daily_win_6: '6e victoire du jour',
   daily_quests: 'Bonus 3/3 défis quotidiens',
+  daily_gift: 'Cadeau quotidien',
   shop: 'Achat en boutique',
+  season_reward: 'Récompense de saison',
 };
 
 const KIND_LABELS: Record<'standard' | 'epic_plus', string> = {

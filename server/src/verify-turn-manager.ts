@@ -13,7 +13,10 @@ import { createEmptyRoom, addPlayerToRoom, findBestJoinablePublicRoom } from './
 import {
   rooms,
   startGame,
+  replayGame,
+  setRoomSeriesTarget,
   playerPlayCard,
+  playerDumpAll,
   playerDeclareTriple7,
   resolveTurn,
   setTurnEventEmitter,
@@ -229,8 +232,96 @@ console.assert(play2.ok && play2.turnResolved, `other play + resolve: ${play2.er
   const okT7 = playerDeclareTriple7(t7Code, t7Other);
   console.assert(okT7.ok && t7Room.gamePhase === 'finished', 't7man: manual declareTriple7 succeeds');
   console.assert(t7Room.winnerId === t7Other && t7Room.winReason === 'triple_7', 't7man: winner and winReason recorded');
-  console.assert(events.includes(`${t7Code}:triple_7_win`), 't7man: triple_7_win emitted');
+  const idxT7 = events.lastIndexOf(`${t7Code}:triple_7_win`);
+  const idxOver = events.lastIndexOf(`${t7Code}:game_over`);
+  console.assert(idxT7 !== -1 && idxOver !== -1 && idxT7 < idxOver, 't7man: triple_7_win emitted BEFORE game_over');
   removeRoom(t7Code);
+}
+
+// Tout déposer : sum <= 21 wins with dump_all BEFORE game_over; sum > 21 busts and awards win immediately to lone survivor!
+{
+  const dWinCode = 'DMPWIN';
+  rooms[dWinCode] = createEmptyRoom(dWinCode);
+  addPlayerToRoom(rooms[dWinCode], 'dw1', 'DW1', 's-dw1');
+  addPlayerToRoom(rooms[dWinCode], 'dw2', 'DW2', 's-dw2');
+  startPlayableGame(dWinCode);
+  const dwRoom = rooms[dWinCode];
+  const dwLeader = dwRoom.leaderId;
+  dwRoom.players[dwLeader].hand = [
+    createCard('heart', 3),
+    createCard('club', 4),
+    createCard('spade', 5),
+    createCard('diamond', 4),
+    createCard('heart', 5), // sum = 21
+  ];
+  const dwRes = playerDumpAll(dWinCode, dwLeader);
+  console.assert(dwRes.ok && dwRoom.gamePhase === 'finished' && dwRoom.winnerId === dwLeader, 'dump_all sum<=21 wins');
+  const idxDump = events.lastIndexOf(`${dWinCode}:dump_all`);
+  const idxOver = events.lastIndexOf(`${dWinCode}:game_over`);
+  console.assert(idxDump !== -1 && idxOver !== -1 && idxDump < idxOver, 'dump_all win emitted BEFORE game_over');
+  removeRoom(dWinCode);
+
+  const dBustCode = 'DMPBST';
+  rooms[dBustCode] = createEmptyRoom(dBustCode);
+  addPlayerToRoom(rooms[dBustCode], 'db1', 'DB1', 's-db1');
+  addPlayerToRoom(rooms[dBustCode], 'db2', 'DB2', 's-db2');
+  startPlayableGame(dBustCode);
+  const dbRoom = rooms[dBustCode];
+  const dbLeader = dbRoom.leaderId;
+  const dbOther = dbRoom.playerOrder.find((id) => id !== dbLeader)!;
+  dbRoom.players[dbLeader].hand = [
+    createCard('heart', 9),
+    createCard('club', 8),
+    createCard('spade', 7),
+    createCard('diamond', 6),
+    createCard('heart', 5), // sum = 35 > 21
+  ];
+  const bustRes = playerDumpAll(dBustCode, dbLeader);
+  console.assert(bustRes.ok, 'dump_all bust succeeds');
+  console.assert(dbRoom.players[dbLeader].eliminated === true, 'bust eliminates dumper');
+  console.assert(dbRoom.gamePhase === 'finished', 'bust with 2 players finishes match immediately');
+  console.assert(dbRoom.winnerId === dbOther && dbRoom.winReason === 'dump_all', 'lone survivor wins on bust');
+  const idxBustDump = events.lastIndexOf(`${dBustCode}:dump_all`);
+  const idxBustOver = events.lastIndexOf(`${dBustCode}:game_over`);
+  console.assert(idxBustDump !== -1 && idxBustOver !== -1 && idxBustDump < idxBustOver, 'bust dump_all emitted BEFORE game_over');
+  removeRoom(dBustCode);
+}
+
+// Random starting leader on match and replay + BO3 round progression + roundOnly stats
+{
+  const bo3Code = 'BO3TST';
+  rooms[bo3Code] = createEmptyRoom(bo3Code);
+  addPlayerToRoom(rooms[bo3Code], 'b1', 'B1', 's-b1');
+  addPlayerToRoom(rooms[bo3Code], 'b2', 'B2', 's-b2');
+  setRoomSeriesTarget(bo3Code, 'b1', 2);
+  startPlayableGame(bo3Code);
+  const bo3Room = rooms[bo3Code];
+  console.assert(bo3Room.seriesTarget === 2 && bo3Room.seriesRound === 1, 'BO3 starts at round 1');
+
+  // Round 1 win by b1 (sum <= 21 dump)
+  bo3Room.leaderId = 'b1';
+  bo3Room.turn!.leaderId = 'b1';
+  bo3Room.players['b1'].hand = [createCard('heart', 3), createCard('club', 3), createCard('spade', 4), createCard('diamond', 4), createCard('heart', 4)];
+  playerDumpAll(bo3Code, 'b1');
+  console.assert(bo3Room.gamePhase === 'finished', 'BO3 round 1 finished');
+  console.assert(bo3Room.seriesScores['b1'] === 1, 'BO3 round 1 score = 1');
+  console.assert(bo3Room.seriesRound === 1, 'BO3 stays on round 1 while finished');
+
+  // Replay into round 2
+  const r2 = replayGame(bo3Code);
+  console.assert(r2.ok && bo3Room.seriesRound === 2, `BO3 round increments to 2 (got ${bo3Room.seriesRound})`);
+
+  // Verify random leader selection picks both players across 30 rounds
+  const leaders = new Set<string>();
+  for (let i = 0; i < 30; i += 1) {
+    bo3Room.gamePhase = 'finished';
+    bo3Room.winnerId = 'b2';
+    replayGame(bo3Code);
+    leaders.add(bo3Room.leaderId);
+    if (leaders.size === 2) break;
+  }
+  console.assert(leaders.size === 2, 'random leader assigns both players over rematches');
+  removeRoom(bo3Code);
 }
 
 // Reconnection smoke: a mid-game socket drop marks the player offline (grace),
@@ -578,14 +669,20 @@ console.assert(botStarted.ok, `bot room startGame: ${botStarted.error}`);
 const broom = rooms[bcode];
 if (broom.gamePhase === 'playing') {
   runBotsUntilIdle(bcode);
-  if (
-    broom.gamePhase === 'playing' &&
-    broom.turn?.leaderId === botHost &&
-    broom.turn.phase === 'waiting_leader'
-  ) {
-    const leadCard = pickLeaderCard(broom.players[botHost].hand);
-    const humanLead = playerPlayCard(bcode, botHost, leadCard);
-    console.assert(humanLead.ok, `human lead in bot room: ${humanLead.error}`);
+  if (broom.gamePhase === 'playing' && broom.turn) {
+    if (broom.turn.leaderId === botHost && broom.turn.phase === 'waiting_leader') {
+      const leadCard = pickLeaderCard(broom.players[botHost].hand);
+      const humanLead = playerPlayCard(bcode, botHost, leadCard);
+      console.assert(humanLead.ok, `human lead in bot room: ${humanLead.error}`);
+    } else if (
+      broom.turn.phase === 'others_responding' &&
+      broom.turn.demandedSuit &&
+      !broom.turn.plays[botHost]
+    ) {
+      const valid = getValidPlays(broom.players[botHost].hand, broom.turn.demandedSuit);
+      const humanResp = playerPlayCard(bcode, botHost, valid[0]);
+      console.assert(humanResp.ok, `human respond in bot room: ${humanResp.error}`);
+    }
   }
   runBotsUntilIdle(bcode);
   const phaseAfterBots: string = broom.gamePhase;
@@ -989,6 +1086,35 @@ async function playScriptedGame(
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+}
+
+// BO3 roundOnly store check: intermediate round awards XP + daily active play, NO wins/losses/coins/trophies/matchHistory.
+{
+  await store.createGuestUser({ userId: 'bo3-u1', deviceToken: 'tok-bo3-1', displayName: 'BO3A' });
+  await store.createGuestUser({ userId: 'bo3-u2', deviceToken: 'tok-bo3-2', displayName: 'BO3B' });
+  const r1Rewards = await store.recordGameResult({
+    roomCode: 'BO3R1',
+    startedAt: Date.now() - 1000,
+    endedAt: Date.now(),
+    winReason: 'last_trick',
+    winnerUserId: 'bo3-u1',
+    specialMove: null,
+    roundOnly: true,
+    seriesTarget: 2,
+    seriesRound: 1,
+    isSeriesFinished: false,
+    participants: [
+      { userId: 'bo3-u1', placement: 1, eliminated: false },
+      { userId: 'bo3-u2', placement: null, eliminated: false },
+    ],
+  });
+  const s1 = await store.getStats('bo3-u1');
+  console.assert(s1.xp > 0, 'BO3 roundOnly: round winner receives XP');
+  console.assert(s1.wins === 0 && s1.gamesPlayed === 0, 'BO3 roundOnly: does not increment wins/gamesPlayed');
+  console.assert(s1.coins === 0 && (r1Rewards.coins?.length ?? 0) === 0, 'BO3 roundOnly: awards zero coins');
+  console.assert(r1Rewards.trophies.length === 0 && s1.trophies === 0, 'BO3 roundOnly: awards zero trophies');
+  console.assert((s1.dailyRewards?.activePlayDays ?? 0) === 1, 'BO3 roundOnly: records active play day');
+  console.assert((await store.getMatchHistory('bo3-u1', 5)).length === 0, 'BO3 roundOnly: no matchHistory entry before final round');
 }
 
 await store.close();

@@ -71,6 +71,14 @@
           "type": "object",
           "description": "Daily/weekly progression caps, pity counters, and pending mystery packs queue."
         },
+        "seasonMeta": {
+          "type": "object",
+          "description": "Monthly ranked season peak trophies, pending previous-season reward, and earned season badges."
+        },
+        "dailyMeta": {
+          "type": "object",
+          "description": "Daily gift claim streak, active play streak days, and rolling anti-repetition reward history."
+        },
         "cardBack": {
           "type": "string",
           "maxLength": 40,
@@ -164,6 +172,8 @@
         "coins",
         "shards",
         "packMeta",
+        "seasonMeta",
+        "dailyMeta",
         "cardBack",
         "preferredTableTheme",
         "skin",

@@ -6,6 +6,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { FriendsModal } from './components/FriendsModal';
 import { PublicProfileModal } from './components/PublicProfileModal';
 import { MysteryPackModal } from './components/MysteryPackModal';
+import { DailyGiftModal } from './components/DailyGiftModal';
 import type { PackKind } from './types';
 import { useGame } from './hooks/useGame';
 import { applyPwaGlobalStatus, derivePwaStatus } from './utils/pwaStatusSync';
@@ -119,6 +120,7 @@ export function App() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [mysteryPackModalOpen, setMysteryPackModalOpen] = useState(false);
+  const [dailyGiftOpen, setDailyGiftOpen] = useState(false);
   const tutorialOpenRef = useRef(tutorialOpen);
   tutorialOpenRef.current = tutorialOpen;
 
@@ -387,6 +389,11 @@ export function App() {
           entries={game.leaderboard}
           currentUserId={game.playerId}
           season={game.season}
+          seasonTiers={game.seasonTiers}
+          seasonState={game.stats?.seasonState ?? null}
+          trophies={game.stats?.trophies ?? 0}
+          onClaimSeasonReward={game.claimSeasonReward}
+          onOpenMysteryPacks={openMysteryPacks}
           onSelectPlayer={(uid) => {
             void game.openPublicProfile(uid);
           }}
@@ -427,16 +434,26 @@ export function App() {
           rank={game.rank}
           rankLadder={game.rankLadder}
           cosmetics={game.cosmetics}
+          dailyGiftStatus={game.dailyGiftStatus}
+          friendsOverview={game.friends}
+          currentRoomCode={game.roomCode}
           matchHistory={game.matchHistory}
           onLoadMatchHistory={game.loadMatchHistory}
           onInspectPlayer={(uid) => {
             void game.openPublicProfile(uid);
           }}
+          onRefreshFriends={game.listFriends}
+          onSearchPlayers={game.searchPlayers}
+          onSendFriendRequest={game.sendFriendRequest}
+          onRespondFriendRequest={game.respondFriendRequest}
+          onInviteFriendToRoom={game.inviteFriendToRoom}
+          onSpectateRoom={game.spectateRoom}
           onLoadCosmetics={game.getCosmetics}
           onSelectCardBack={handleSelectCardBack}
           onSelectTableTheme={handleSelectTableTheme}
           onSelectSkin={handleSelectSkin}
           onOpenShop={openShop}
+          onOpenDailyGift={() => setDailyGiftOpen(true)}
           onSelectNameStyle={handleSelectNameStyle}
           onSelectPlayerTitle={handleSelectPlayerTitle}
           onSelectAvatarFrame={handleSelectAvatarFrame}
@@ -484,6 +501,7 @@ export function App() {
           onStart={game.startGame}
           onAddBot={game.addBotToRoom}
           onSetSeriesTarget={game.setSeriesTarget}
+          onSetRoomVariants={game.setRoomVariants}
           onKickPlayer={game.kickPlayer}
           onOpenFriends={() => setFriendsOpen(true)}
           lobbyChatMessages={game.lobbyChatMessages}
@@ -530,6 +548,7 @@ export function App() {
           xpAward={game.xpAward}
           coinAward={game.coinAward}
           mysteryPackAward={game.mysteryPackAward}
+          postMatchInsights={game.gameOver?.postMatchInsights ?? game.room.postMatchInsights ?? null}
           seatEmotes={game.seatEmotes}
           onSendEmote={game.sendEmote}
           connected={game.connected}
@@ -562,6 +581,8 @@ export function App() {
         onOpenProfile={openProfile}
         onOpenShop={openShop}
         onOpenMysteryPacks={openMysteryPacks}
+        dailyGiftStatus={game.dailyGiftStatus}
+        onOpenDailyGift={() => setDailyGiftOpen(true)}
         onOpenTables={game.openTableBrowser}
         onOpenTournaments={game.openTournaments}
         onOpenLeaderboard={game.openLeaderboard}
@@ -637,6 +658,15 @@ export function App() {
         onEquipSkin={handleSelectSkin}
         onOpenShop={openShop}
         onClose={() => setMysteryPackModalOpen(false)}
+      />
+
+      <DailyGiftModal
+        open={dailyGiftOpen}
+        connected={game.connected}
+        dailyGiftStatus={game.dailyGiftStatus}
+        onClaimDailyGift={game.claimDailyGift}
+        onOpenMysteryPacks={openMysteryPacks}
+        onClose={() => setDailyGiftOpen(false)}
       />
 
       {game.roomInvite &&

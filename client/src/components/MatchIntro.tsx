@@ -54,6 +54,8 @@ export interface MatchIntroProps {
   tableTheme: TableTheme;
   /** Code de salle affiché sous le titre. */
   roomCode: string;
+  seriesTarget?: 1 | 2;
+  seriesRound?: number;
   /**
    * Appelé une fois l'ouverture terminée. Lu via une ref : une lambda inline
    * ne relance jamais le minuteur.
@@ -178,7 +180,14 @@ function buildPlan(count: number, mult: number): IntroPlan {
   };
 }
 
-export function MatchIntro({ players, tableTheme, roomCode, onDone }: MatchIntroProps) {
+export function MatchIntro({
+  players,
+  tableTheme,
+  roomCode,
+  seriesTarget,
+  seriesRound,
+  onDone,
+}: MatchIntroProps) {
   const { paceMult, fxMult, reducedMotion } = usePrefs();
 
   // `onDone` en ref : un appelant qui passe une lambda inline relancerait
@@ -232,7 +241,15 @@ export function MatchIntro({ players, tableTheme, roomCode, onDone }: MatchIntro
     return () => timers.forEach((id) => clearTimeout(id));
   }, [plan]);
 
-  const titleMain = count === 2 ? 'VS' : count >= 3 ? `${count} JOUEURS` : 'LA MAPPE';
+  const isBo3 = seriesTarget === 2;
+  const roundNum = Math.max(1, seriesRound ?? 1);
+  const titleMain = isBo3
+    ? `MANCHE ${roundNum} / 3`
+    : count === 2
+      ? 'VS'
+      : count >= 3
+        ? `${count} JOUEURS`
+        : 'LA MAPPE';
   const themeLabel = THEME_LABELS[tableTheme] ?? 'Table';
   const names = roster.map((p) => p.name).join(', ');
 
@@ -243,11 +260,11 @@ export function MatchIntro({ players, tableTheme, roomCode, onDone }: MatchIntro
         <div className="intro-title">
           <span className="intro-title__main">{titleMain}</span>
           <span className="intro-title__sub">
-            {themeLabel} · {roomCode}
+            {isBo3 ? `Best-of-3 · ${themeLabel} · ${roomCode}` : `${themeLabel} · ${roomCode}`}
           </span>
         </div>
         <p className="sr-only" role="status">
-          Nouvelle partie. Joueurs : {names}.
+          {isBo3 ? `Manche ${roundNum} sur 3. ` : 'Nouvelle partie. '}Joueurs : {names}.
         </p>
       </div>
     );
@@ -323,7 +340,7 @@ export function MatchIntro({ players, tableTheme, roomCode, onDone }: MatchIntro
         <div className="intro-title" style={{ '--intro-delay': `${plan.titleAt}ms` } as CSSProperties}>
           <span className="intro-title__main">{titleMain}</span>
           <span className="intro-title__sub">
-            {themeLabel} · {roomCode}
+            {isBo3 ? `Best-of-3 · ${themeLabel} · ${roomCode}` : `${themeLabel} · ${roomCode}`}
           </span>
         </div>
 

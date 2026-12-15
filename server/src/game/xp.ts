@@ -246,11 +246,13 @@ export interface CosmeticUnlockStats {
   dumpAllWins?: number;
   bestWinStreak?: number;
   koraWins?: number;
+  activePlayDays?: number;
+  playStreakDays?: number;
 }
 
 /**
  * Voie de déblocage alternative au niveau XP : permet d'obtenir un skin par
- * le mérite (victoires, trophées, série, coups spéciaux, exploits).
+ * le mérite (victoires, trophées, série, coups spéciaux, exploits, jours de jeu).
  */
 export type CosmeticAltUnlock =
   | { kind: 'wins'; min: number; badge: string }
@@ -260,6 +262,7 @@ export type CosmeticAltUnlock =
   | { kind: 'dump_all_wins'; min: number; badge: string }
   | { kind: 'triple7_wins'; min: number; badge: string }
   | { kind: 'kora_wins'; min: number; badge: string }
+  | { kind: 'active_days'; min: number; badge: string }
   | { kind: 'achievement'; id: AchievementId; badge: string };
 
 /** Une entrée du catalogue serveur. Le rendu (dessin) appartient au client. */
@@ -611,6 +614,36 @@ export const SKIN_CATALOGUE: readonly CosmeticDefinition[] = [
     priceShards: 180,
     altUnlock: { kind: 'trophies', min: 750, badge: '750 trophées (Rang Or)' },
     unlockLabel: '750 trophées · ou Boutique / Paquets / Forge',
+  },
+  {
+    id: 'aurore-boreale',
+    kind: 'skin',
+    label: 'Aurore Boréale',
+    hint: 'Voiles polaires émeraude et cyan scintillants.',
+    requiredLevel: 99,
+    tier: 1,
+    altUnlock: { kind: 'active_days', min: 3, badge: '3 jours de jeu actifs' },
+    unlockLabel: 'Série active · 3 jours de jeu',
+  },
+  {
+    id: 'cosmos-dore',
+    kind: 'skin',
+    label: 'Cosmos Doré',
+    hint: 'Nébuleuse indigo traversée d’orbites solaires.',
+    requiredLevel: 99,
+    tier: 2,
+    altUnlock: { kind: 'active_days', min: 7, badge: '7 jours de jeu actifs' },
+    unlockLabel: 'Série active · 7 jours de jeu',
+  },
+  {
+    id: 'phoenix-imperial',
+    kind: 'skin',
+    label: 'Phénix Impérial',
+    hint: 'Plumes d’or ardent et braises impériales.',
+    requiredLevel: 99,
+    tier: 3,
+    altUnlock: { kind: 'active_days', min: 14, badge: '14 jours de jeu actifs' },
+    unlockLabel: 'Série active · 14 jours de jeu',
   },
 ];
 
@@ -981,6 +1014,8 @@ export function isAltUnlockMet(
       return (stats?.triple7Wins ?? 0) >= alt.min || achievements.includes('triple_7_win');
     case 'kora_wins':
       return (stats?.koraWins ?? 0) >= alt.min || achievements.includes('special_move');
+    case 'active_days':
+      return (stats?.activePlayDays ?? 0) >= alt.min;
     case 'achievement': {
       if (achievements.includes(alt.id)) return true;
       if (alt.id === 'wins_25') return (stats?.wins ?? 0) >= 25;
@@ -1113,6 +1148,12 @@ export function isValidPurchaseKey(raw: unknown): raw is string {
   if (!parsed) return false;
   const def = findCosmetic(parsed.kind, parsed.id);
   if (!def) return false;
+  if (def.altUnlock?.kind === 'active_days') {
+    return Boolean(
+      (typeof def.priceCoins === 'number' && def.priceCoins > 0) ||
+        (typeof def.priceShards === 'number' && def.priceShards > 0),
+    );
+  }
   return Boolean(
     def.requiredLevel > 1 ||
       (typeof def.priceCoins === 'number' && def.priceCoins > 0) ||

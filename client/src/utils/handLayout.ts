@@ -21,12 +21,17 @@ export interface MobileHandLayout {
 export function computeMobileHandLayout(
   count: number,
   containerWidth: number | null | undefined,
+  cardRatio: number = CARD_RATIO,
 ): MobileHandLayout {
   const n = Math.max(0, Math.floor(count));
   const width =
     typeof containerWidth === 'number' && Number.isFinite(containerWidth) && containerWidth > 0
       ? containerWidth
       : 360;
+  const effectiveRatio =
+    typeof cardRatio === 'number' && Number.isFinite(cardRatio) && cardRatio > 1
+      ? cardRatio
+      : CARD_RATIO;
 
   const gap = width < 350 ? 5 : 6;
   const maxSingleRowCardW =
@@ -34,8 +39,8 @@ export function computeMobileHandLayout(
 
   if (n <= 1 || maxSingleRowCardW >= 44) {
     const cardWidth = Math.max(44, Math.min(78, maxSingleRowCardW));
-    const cardHeight = Math.round(cardWidth * CARD_RATIO * 10) / 10;
-    const topLiftPad = Math.max(10, Math.round(cardWidth * 0.2));
+    const cardHeight = Math.round(cardWidth * effectiveRatio * 10) / 10;
+    const topLiftPad = Math.max(12, Math.round(cardWidth * 0.22));
     return {
       mode: 'row',
       cardWidth,
@@ -52,9 +57,9 @@ export function computeMobileHandLayout(
   const columns = Math.max(2, Math.min(n, Math.floor((width + railGap) / (44 + railGap))));
   const rawColW = Math.floor((width - (columns - 1) * railGap) / columns);
   const cardWidth = Math.max(44, Math.min(58, rawColW));
-  const cardHeight = Math.round(cardWidth * CARD_RATIO * 10) / 10;
-  const topLiftPad = Math.max(8, Math.round(cardWidth * 0.16));
-  const rowGap = topLiftPad + 4;
+  const cardHeight = Math.round(cardWidth * effectiveRatio * 10) / 10;
+  const topLiftPad = Math.max(10, Math.round(cardWidth * 0.18));
+  const rowGap = topLiftPad + 6;
 
   return {
     mode: 'grid',

@@ -15,6 +15,7 @@ export interface SkinGalleryProps {
   selectedId: string;
   level: number;
   coins?: number;
+  ownedOnly?: boolean;
   onSelect: (id: string) => Promise<boolean>;
   onOpenShop?: () => void;
 }
@@ -26,6 +27,7 @@ export function SkinGallery({
   selectedId,
   level,
   coins = 0,
+  ownedOnly = false,
   onSelect,
   onOpenShop,
 }: SkinGalleryProps) {
@@ -49,16 +51,22 @@ export function SkinGallery({
     };
   }, []);
 
-  const visibleEntries = entries.filter((e) => !resolveSkin(e.id).placeholder);
+  const visibleEntries = entries.filter((e) => {
+    if (resolveSkin(e.id).placeholder) return false;
+    if (ownedOnly) return e.unlocked;
+    return true;
+  });
   if (visibleEntries.length === 0) return null;
 
   const unlockedCount = visibleEntries.filter((e) => e.unlocked).length;
   const lockedCount = visibleEntries.length - unlockedCount;
-  const filteredEntries = visibleEntries.filter((entry) => {
-    if (filter === 'unlocked') return entry.unlocked;
-    if (filter === 'locked') return !entry.unlocked;
-    return true;
-  });
+  const filteredEntries = ownedOnly
+    ? visibleEntries
+    : visibleEntries.filter((entry) => {
+        if (filter === 'unlocked') return entry.unlocked;
+        if (filter === 'locked') return !entry.unlocked;
+        return true;
+      });
 
   const handleSelect = async (entry: CosmeticEntryView) => {
     if (!entry.unlocked || busyId !== null || entry.id === selectedId) return;
@@ -104,96 +112,139 @@ export function SkinGallery({
 
   return (
     <section className="mt-1 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-[#151822]/90 px-3.5 py-2.5">
-        <div className="min-w-0">
-          <div className="text-xs font-semibold text-slate-100">
-            Téléchargement hors ligne des skins
-          </div>
-          <div className="text-[0.72rem] text-[#8D98A8]">
-            {downloading && downloadProgress
-              ? `Mise en cache des textures… ${downloadProgress.completed} / ${downloadProgress.total}`
-              : isComplete
-                ? `Les ${packCount} packs (${totalAssets} cartes et plateaux) sont stockés localement pour un affichage instantané.`
-                : `Préchargez les ${packCount} packs (${cachedAssets}/${totalAssets} en cache) pour supprimer tout délai au premier coup.`}
-          </div>
-          {downloading && (
-            <div className="mt-1.5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
-              <div
-                className="h-full rounded-full bg-[#00D4FF] transition-[width] duration-150"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => void handleDownloadAll()}
-          disabled={downloading}
-          className={[
-            'shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-            isComplete
-              ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/20'
-              : 'border border-[#00D4FF]/45 bg-[#00D4FF]/15 text-[#7CEBFF] hover:bg-[#00D4FF]/25',
-            downloading ? 'opacity-65 cursor-wait' : 'cursor-pointer',
-          ].join(' ')}
-        >
-          {isComplete && !downloading && <IconCheck className="w-3.5 h-3.5 shrink-0" />}
-          <span>
-            {downloading
-              ? `${progressPct}%`
-              : isComplete
-                ? 'Tous les skins téléchargés'
-                : 'Télécharger tous les skins'}
+      {ownedOnly ? (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/8 px-3.5 py-2.5 text-xs">
+          <span className="text-slate-200">
+            Vos skins acquis ({visibleEntries.length}). Débloquez-en davantage via la boutique, les Paquets Mystères ou la Forge.
           </span>
-        </button>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-[#8D98A8]">
-          Débloquez les skins en jouant — par{' '}
-          <strong className="text-slate-200">trophées, victoires, séries ou exploits</strong> — ou achetez-les en boutique ({coins} pièces).
-        </span>
-        <div className="flex flex-wrap items-center gap-2">
-          {onOpenShop && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenShop && (
+              <button
+                type="button"
+                onClick={onOpenShop}
+                className="btn-primary min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap"
+              >
+                <IconShop className="w-3.5 h-3.5 shrink-0" />
+                <span>Obtenir plus de skins en Boutique</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={onOpenShop}
-              className="btn-secondary min-h-[32px] px-2.5 py-1 rounded-lg text-[0.72rem] whitespace-nowrap"
-            >
-              <IconShop className="w-3.5 h-3.5 text-amber-300" />
-              <span>Ouvrir la boutique</span>
-            </button>
-          )}
-          <div className="inline-flex rounded-lg border border-white/10 bg-[#151822] p-0.5">
-          {(
-            [
-              ['all', `Tous (${visibleEntries.length})`],
-              ['unlocked', `Débloqués (${unlockedCount})`],
-              ['locked', `À débloquer (${lockedCount})`],
-            ] as const
-          ).map(([id, text]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setFilter(id)}
+              onClick={() => void handleDownloadAll()}
+              disabled={downloading}
               className={[
-                'px-2.5 py-1 rounded-md text-[0.72rem] font-medium transition cursor-pointer',
-                filter === id
-                  ? 'bg-[#00D4FF]/15 text-[#7CEBFF]'
-                  : 'text-[#8D98A8] hover:text-slate-200',
+                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.72rem] font-semibold transition min-h-[34px]',
+                isComplete
+                  ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
+                  : 'border border-[#00D4FF]/40 bg-[#00D4FF]/12 text-[#7CEBFF]',
+                downloading ? 'opacity-65 cursor-wait' : 'cursor-pointer',
               ].join(' ')}
             >
-              {text}
+              {isComplete && !downloading && <IconCheck className="w-3.5 h-3.5 shrink-0" />}
+              <span>
+                {downloading
+                  ? `${progressPct}%`
+                  : isComplete
+                    ? 'Cache prêt'
+                    : `Précharger (${cachedAssets}/${totalAssets})`}
+              </span>
             </button>
-          ))}
+          </div>
         </div>
-        </div>
-      </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-[#151822]/90 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-100">
+                Téléchargement hors ligne des skins
+              </div>
+              <div className="text-[0.72rem] text-[#8D98A8]">
+                {downloading && downloadProgress
+                  ? `Mise en cache des textures… ${downloadProgress.completed} / ${downloadProgress.total}`
+                  : isComplete
+                    ? `Les ${packCount} packs (${totalAssets} cartes et plateaux) sont stockés localement.`
+                    : `Préchargez les ${packCount} packs (${cachedAssets}/${totalAssets} en cache) pour supprimer tout délai.`}
+              </div>
+              {downloading && (
+                <div className="mt-1.5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-[#00D4FF] transition-[width] duration-150"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleDownloadAll()}
+              disabled={downloading}
+              className={[
+                'shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                isComplete
+                  ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/20'
+                  : 'border border-[#00D4FF]/45 bg-[#00D4FF]/15 text-[#7CEBFF] hover:bg-[#00D4FF]/25',
+                downloading ? 'opacity-65 cursor-wait' : 'cursor-pointer',
+              ].join(' ')}
+            >
+              {isComplete && !downloading && <IconCheck className="w-3.5 h-3.5 shrink-0" />}
+              <span>
+                {downloading
+                  ? `${progressPct}%`
+                  : isComplete
+                    ? 'Tous les skins téléchargés'
+                    : 'Télécharger tous les skins'}
+              </span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[#8D98A8]">
+              Débloquez les skins en jouant ou achetez-les en boutique ({coins} pièces).
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenShop && (
+                <button
+                  type="button"
+                  onClick={onOpenShop}
+                  className="btn-secondary min-h-[32px] px-2.5 py-1 rounded-lg text-[0.72rem] whitespace-nowrap"
+                >
+                  <IconShop className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Ouvrir la boutique</span>
+                </button>
+              )}
+              <div className="inline-flex rounded-lg border border-white/10 bg-[#151822] p-0.5">
+                {(
+                  [
+                    ['all', `Tous (${visibleEntries.length})`],
+                    ['unlocked', `Débloqués (${unlockedCount})`],
+                    ['locked', `À débloquer (${lockedCount})`],
+                  ] as const
+                ).map(([id, text]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setFilter(id)}
+                    className={[
+                      'px-2.5 py-1 rounded-md text-[0.72rem] font-medium transition cursor-pointer',
+                      filter === id
+                        ? 'bg-[#00D4FF]/15 text-[#7CEBFF]'
+                        : 'text-[#8D98A8] hover:text-slate-200',
+                    ].join(' ')}
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
 
       <div className="skin-gallery">
         {filteredEntries.map((entry) => {
           const def = resolveSkin(entry.id);
+          const tier = entry.tier ?? def.tier ?? 1;
           const isSelected = entry.id === selectedId;
           const locked = !entry.unlocked;
           return (
@@ -206,7 +257,17 @@ export function SkinGallery({
               onClick={() => void handleSelect(entry)}
               {...skinProps(entry.id)}
             >
-              <span className="skin-preview" data-empty={def.ext ? undefined : 'true'} aria-hidden />
+              <span
+                className="skin-preview"
+                data-empty={def.id === 'aucun' ? 'true' : undefined}
+                aria-hidden
+              />
+              {tier === 2 && (
+                <span className="skin-card__tier skin-card__tier--mythic">Mythique</span>
+              )}
+              {tier === 3 && (
+                <span className="skin-card__tier skin-card__tier--legendary">Légendaire</span>
+              )}
 
               <span className="skin-card__label">{entry.label}</span>
               <span className="skin-card__hint">{entry.hint}</span>

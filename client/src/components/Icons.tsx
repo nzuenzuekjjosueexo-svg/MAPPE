@@ -273,8 +273,7 @@ export function IconShop(props: IconProps) {
 export function IconShard(props: IconProps) {
   return (
     <svg {...base(props)}>
-      <path d="M12 2.5 19.5 9 12 21.5 4.5 9 12 2.5Z" />
-      <path d="M12 2.5v19M4.5 9h15" strokeOpacity="0.55" />
+      <path d="M5 6.5h3.5a2.2 2.2 0 1 1 4 0H16a1.5 1.5 0 0 1 1.5 1.5v3.5a2.2 2.2 0 1 1 0 4V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19v-3.5a2.2 2.2 0 1 0 0-4V8A1.5 1.5 0 0 1 5 6.5Z" />
     </svg>
   );
 }
@@ -284,6 +283,16 @@ export function IconPack(props: IconProps) {
     <svg {...base(props)}>
       <rect x="5" y="3.5" width="14" height="17" rx="2.5" />
       <path d="M5 8.5h14M12 11.5l1.4 2.4 2.6.4-1.9 1.8.4 2.6-2.5-1.3-2.5 1.3.4-2.6-1.9-1.8 2.6-.4 1.4-2.4Z" />
+    </svg>
+  );
+}
+
+export function IconGift(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="3" y="8" width="18" height="4" rx="1" />
+      <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7M12 8v13" />
+      <path d="M12 8H8.5a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8Zm0 0h3.5a2.5 2.5 0 0 0 0-5C13 3 12 8 12 8Z" />
     </svg>
   );
 }

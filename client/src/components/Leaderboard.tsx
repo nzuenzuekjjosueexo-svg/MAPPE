@@ -1,6 +1,22 @@
-import type { LeaderboardEntry, SeasonSummary } from '../types';
+import { useState } from 'react';
+import type {
+  LeaderboardEntry,
+  PendingPackView,
+  PendingSeasonRewardView,
+  SeasonRewardTierPreview,
+  SeasonSummary,
+  UserSeasonStateView,
+} from '../types';
 import { rankStyle } from '../utils/rank';
-import { IconArrowLeft, IconMedal, IconRefresh, IconTrophy } from './Icons';
+import {
+  IconArrowLeft,
+  IconCoin,
+  IconMedal,
+  IconPack,
+  IconRefresh,
+  IconShard,
+  IconTrophy,
+} from './Icons';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 
 interface LeaderboardProps {
@@ -8,6 +24,16 @@ interface LeaderboardProps {
   entries: LeaderboardEntry[];
   currentUserId: string | null;
   season?: SeasonSummary | null;
+  seasonTiers?: SeasonRewardTierPreview[];
+  seasonState?: UserSeasonStateView | null;
+  trophies?: number;
+  onClaimSeasonReward?: () => Promise<{
+    ok: boolean;
+    error?: string;
+    claimedReward?: PendingSeasonRewardView;
+    awardedPacks?: PendingPackView[];
+  }>;
+  onOpenMysteryPacks?: () => void;
   onSelectPlayer?: (userId: string) => void;
   onRefresh: () => void;
   onBack: () => void;
@@ -20,15 +46,76 @@ function positionTone(index: number): string {
   return 'text-[#8D98A8] bg-[#11131B] border-white/8';
 }
 
+function formatPackSummary(packKinds: Array<'standard' | 'epic_plus'>): string {
+  if (packKinds.length === 0) return '—';
+  const epics = packKinds.filter((k) => k === 'epic_plus').length;
+  const stds = packKinds.filter((k) => k === 'standard').length;
+  const parts: string[] = [];
+  if (epics > 0) parts.push(`${epics} Épique+`);
+  if (stds > 0) parts.push(`${stds} Standard`);
+  return parts.join(' + ');
+}
+
+function activeTierForTrophies(
+  tiers: SeasonRewardTierPreview[],
+  peakTrophies: number,
+): SeasonRewardTierPreview | null {
+  let matched: SeasonRewardTierPreview | null = null;
+  for (const tier of tiers) {
+    if (peakTrophies >= tier.minTrophies) matched = tier;
+  }
+  return matched;
+}
+
 export function Leaderboard({
   connected,
   entries,
   currentUserId,
   season = null,
+  seasonTiers = [],
+  seasonState = null,
+  trophies = 0,
+  onClaimSeasonReward,
+  onOpenMysteryPacks,
   onSelectPlayer,
   onRefresh,
   onBack,
 }: LeaderboardProps) {
+  const [claiming, setClaiming] = useState(false);
+  const [showTiers, setShowTiers] = useState(false);
+  const [claimFeedback, setClaimFeedback] = useState<{
+    text: string;
+    hasPacks: boolean;
+    tone: 'ok' | 'err';
+  } | null>(null);
+
+  const pendingReward = seasonState?.pendingReward ?? null;
+  const peakTrophies = Math.max(seasonState?.seasonPeakTrophies ?? 0, trophies);
+  const currentProjectedTier = activeTierForTrophies(seasonTiers, peakTrophies);
+  const earnedBadges = seasonState?.badges ?? [];
+
+  const handleClaim = async () => {
+    if (!onClaimSeasonReward || claiming) return;
+    setClaiming(true);
+    setClaimFeedback(null);
+    const res = await onClaimSeasonReward();
+    setClaiming(false);
+    if (res.ok && res.claimedReward) {
+      const packCount = res.awardedPacks?.length ?? 0;
+      setClaimFeedback({
+        text: `${res.claimedReward.seasonLabel} · ${res.claimedReward.tierLabel} récupérée (+${res.claimedReward.coins} pièces, +${res.claimedReward.shards} Éclats${packCount > 0 ? `, +${packCount} paquet${packCount > 1 ? 's' : ''}` : ''}).`,
+        hasPacks: packCount > 0,
+        tone: 'ok',
+      });
+    } else {
+      setClaimFeedback({
+        text: res.error ?? 'Impossible de récupérer la récompense.',
+        hasPacks: false,
+        tone: 'err',
+      });
+    }
+  };
+
   return (
     <div className="app-shell">
       <div className="w-full max-w-3xl mx-auto px-1 sm:px-4 py-3 sm:py-6 animate-fade-in min-w-0">
@@ -42,7 +129,7 @@ export function Leaderboard({
             <span>Accueil</span>
           </button>
           <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 truncate">
-            Classement général
+            Classement &amp; Saisons
           </h1>
           <button
             type="button"
@@ -55,25 +142,183 @@ export function Leaderboard({
           </button>
         </header>
 
-        <div className="studio-card p-5 sm:p-6">
+        <div className="studio-card p-5 sm:p-6 space-y-4">
           {season && (
-            <div className="mb-4 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-400/30 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <IconTrophy className="w-4 h-4 text-amber-300 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-amber-200 truncate">{season.label}</div>
-                  <div className="text-[0.68rem] text-[#C8D1DD]">
-                    Classement compétitif mensuel
+            <section className="rounded-xl bg-amber-500/10 border border-amber-400/30 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <IconTrophy className="w-5 h-5 text-amber-300 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-sm font-display font-bold text-amber-100 truncate">
+                      {season.label}
+                    </div>
+                    <div className="text-[0.7rem] text-[#C8D1DD]">
+                      Pic saison :{' '}
+                      <strong className="font-mono text-amber-200 tabular-nums">
+                        {peakTrophies} tr.
+                      </strong>
+                      {currentProjectedTier && (
+                        <span>
+                          {' '}
+                          · Palier{' '}
+                          <strong className="text-slate-100">
+                            {currentProjectedTier.label}
+                          </strong>
+                        </span>
+                      )}
+                      {seasonState && (
+                        <span>
+                          {' '}
+                          · {seasonState.seasonGamesPlayed} match
+                          {seasonState.seasonGamesPlayed > 1 ? 's' : ''} classé
+                          {seasonState.seasonGamesPlayed > 1 ? 's' : ''}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="px-2.5 py-1 rounded-md bg-black/30 border border-amber-400/25 font-mono text-xs font-bold text-amber-300 tabular-nums">
+                    {season.daysLeft} j restants
+                  </span>
+                  {seasonTiers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowTiers((v) => !v)}
+                      className="btn-secondary min-h-[32px] px-2.5 rounded-lg text-[0.7rem]"
+                    >
+                      {showTiers ? 'Masquer paliers' : 'Voir paliers'}
+                    </button>
+                  )}
+                </div>
               </div>
-              <span className="font-mono text-xs font-bold text-amber-300 shrink-0">
-                {season.daysLeft} j restants
-              </span>
-            </div>
+
+              {pendingReward && (
+                <div className="rounded-xl bg-[#151822]/90 border border-amber-400/45 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="text-xs font-bold text-amber-200">
+                      Récompense prête — {pendingReward.seasonLabel} ({pendingReward.tierLabel})
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-200">
+                      <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                        <IconCoin className="w-3.5 h-3.5 text-amber-300" />
+                        +{pendingReward.coins}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                        <IconShard className="w-3.5 h-3.5 text-[#00D4FF]" />
+                        +{pendingReward.shards} Éclats
+                      </span>
+                      {pendingReward.packKinds.length > 0 && (
+                        <span className="inline-flex items-center gap-1 font-mono">
+                          <IconPack className="w-3.5 h-3.5 text-emerald-300" />
+                          {formatPackSummary(pendingReward.packKinds)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {onClaimSeasonReward && (
+                    <button
+                      type="button"
+                      disabled={!connected || claiming}
+                      onClick={() => void handleClaim()}
+                      className="btn-primary min-h-[40px] px-4 rounded-xl text-xs shrink-0"
+                    >
+                      {claiming ? 'Attribution…' : 'Récupérer la récompense'}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {claimFeedback && (
+                <div
+                  role="status"
+                  className={[
+                    'px-3.5 py-2.5 rounded-xl text-xs border flex flex-wrap items-center justify-between gap-2',
+                    claimFeedback.tone === 'ok'
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-100'
+                      : 'bg-rose-500/15 border-rose-500/40 text-rose-100',
+                  ].join(' ')}
+                >
+                  <span>{claimFeedback.text}</span>
+                  {claimFeedback.hasPacks && onOpenMysteryPacks && (
+                    <button
+                      type="button"
+                      onClick={onOpenMysteryPacks}
+                      className="btn-secondary min-h-[30px] px-2.5 rounded-lg text-[0.7rem] text-[#7CEBFF]"
+                    >
+                      Ouvrir mes paquets
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {showTiers && seasonTiers.length > 0 && (
+                <div className="pt-2 border-t border-amber-400/20">
+                  <div className="text-[0.68rem] uppercase tracking-wider font-semibold text-amber-200/80 mb-2">
+                    Récompenses de fin de mois (selon votre pic de trophées)
+                  </div>
+                  <div className="grid gap-1.5 sm:grid-cols-2">
+                    {seasonTiers.map((tier) => {
+                      const active = currentProjectedTier?.tierKey === tier.tierKey;
+                      return (
+                        <div
+                          key={tier.tierKey}
+                          className={[
+                            'px-3 py-2 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-x-3 gap-y-1',
+                            active
+                              ? 'bg-amber-400/15 border-amber-300/60 text-slate-50'
+                              : 'bg-[#11131B]/75 border-white/10 text-[#C8D1DD]',
+                          ].join(' ')}
+                        >
+                          <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+                            <span className="font-semibold">{tier.label}</span>
+                            <span className="font-mono text-[0.68rem] text-[#8D98A8]">
+                              ≥ {tier.minTrophies} tr.
+                            </span>
+                          </div>
+                          <div className="font-mono text-[0.68rem] tabular-nums whitespace-nowrap">
+                            <span className="text-amber-300">{tier.coins}p</span>
+                            <span className="mx-1 text-white/30">·</span>
+                            <span className="text-[#00D4FF]">{tier.shards}é</span>
+                            {tier.packKinds.length > 0 && (
+                              <>
+                                <span className="mx-1 text-white/30">·</span>
+                                <span className="text-emerald-300">
+                                  {formatPackSummary(tier.packKinds)}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-2 text-[0.66rem] text-[#C8D1DD]/75">
+                    En fin de mois, les trophées au-dessus de 200 subissent un ajustement progressif (55 % conservés) pour relancer chaque saison.
+                  </p>
+                </div>
+              )}
+
+              {earnedBadges.length > 0 && (
+                <div className="pt-2 border-t border-amber-400/20 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[0.66rem] uppercase tracking-wider text-amber-200/75 font-semibold mr-1">
+                    Écussons de saison :
+                  </span>
+                  {earnedBadges.slice(0, 6).map((b) => (
+                    <span
+                      key={b.seasonId}
+                      className="px-2 py-0.5 rounded-md bg-[#11131B]/85 border border-amber-400/35 text-[0.66rem] font-semibold text-amber-100"
+                    >
+                      {b.seasonLabel.replace('Saison ', '')} · {b.tierLabel} ({b.peakTrophies} tr.)
+                    </span>
+                  ))}
+                </div>
+              )}
+            </section>
           )}
 
-          <div className="flex items-center justify-between gap-3 mb-4 pb-4 border-b border-white/8">
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-white/8">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#1E212C] border border-white/10 grid place-items-center text-emerald-400 shrink-0">
                 <IconMedal className="w-5 h-5" />

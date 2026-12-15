@@ -1,9 +1,16 @@
 import type {
   AccountStatus,
   CosmeticCatalogueAck,
+  DailyGiftHistoryEntry,
+  DailyGiftRewardKind,
+  DailyRewardsState,
   FriendsOverview,
   PendingPackView,
+  PendingSeasonRewardView,
   PlayerEconomyStateView,
+  SeasonClaimedBadgeView,
+  SeasonTierKey,
+  UserSeasonStateView,
   UserStats,
 } from '../types';
 
@@ -14,6 +21,14 @@ export const ALLOWED_ACHIEVEMENTS = [
   'wins_25',
   'games_50',
 ] as const;
+
+export interface CloudSeasonMeta {
+  seasonId: string;
+  seasonPeakTrophies: number;
+  seasonGamesPlayed: number;
+  pendingReward: PendingSeasonRewardView | null;
+  badges: string[];
+}
 
 export interface CloudProfileSnapshot {
   ownerId: string;
@@ -31,6 +46,8 @@ export interface CloudProfileSnapshot {
   coins: number;
   shards: number;
   packMeta: PlayerEconomyStateView;
+  seasonMeta: CloudSeasonMeta;
+  dailyMeta: DailyRewardsState;
   cardBack: string;
   preferredTableTheme: string;
   skin: string;
@@ -172,7 +189,9 @@ export function sanitizePackMeta(raw: unknown): PlayerEconomyStateView {
         p.source === 'daily_win_3' ||
         p.source === 'daily_win_6' ||
         p.source === 'daily_quests' ||
-        p.source === 'shop'
+        p.source === 'daily_gift' ||
+        p.source === 'shop' ||
+        p.source === 'season_reward'
           ? p.source
           : null;
       if (!kind || !source) continue;
@@ -200,6 +219,227 @@ export function sanitizePackMeta(raw: unknown): PlayerEconomyStateView {
     pityMythic: clampInt(obj.pityMythic, 0, 15, 0),
     pityLegendary: clampInt(obj.pityLegendary, 0, 40, 0),
     pendingPacks,
+  };
+}
+
+const SEASON_TIER_LABELS: Record<SeasonTierKey, string> = {
+  bois: 'Bois',
+  bronze: 'Bronze',
+  argent: 'Argent',
+  or: 'Or',
+  prestige_1: 'Prestige 1',
+  prestige_2: 'Prestige 2+',
+};
+
+const FRENCH_MONTH_NAMES = [
+  'Janvier',
+  'Février',
+  'Mars',
+  'Avril',
+  'Mai',
+  'Juin',
+  'Juillet',
+  'Août',
+  'Septembre',
+  'Octobre',
+  'Novembre',
+  'Décembre',
+] as const;
+
+function utcMonthKey(nowMs: number = Date.now()): string {
+  return new Date(nowMs).toISOString().slice(0, 7);
+}
+
+function isSeasonTierKey(value: unknown): value is SeasonTierKey {
+  return (
+    value === 'bois' ||
+    value === 'bronze' ||
+    value === 'argent' ||
+    value === 'or' ||
+    value === 'prestige_1' ||
+    value === 'prestige_2'
+  );
+}
+
+function formatSeasonLabel(seasonId: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(seasonId);
+  if (!m) return `Saison ${seasonId}`.slice(0, 48);
+  const monthIdx = Number(m[2]) - 1;
+  const monthName = FRENCH_MONTH_NAMES[monthIdx];
+  if (!monthName) return `Saison ${seasonId}`.slice(0, 48);
+  return `Saison ${monthName} ${m[1]}`.slice(0, 48);
+}
+
+export function sanitizeSeasonMeta(raw: unknown): CloudSeasonMeta {
+  const currentSeasonId = utcMonthKey();
+  if (!raw || typeof raw !== 'object') {
+    return {
+      seasonId: currentSeasonId,
+      seasonPeakTrophies: 0,
+      seasonGamesPlayed: 0,
+      pendingReward: null,
+      badges: [],
+    };
+  }
+  const obj = raw as Record<string, unknown>;
+  const seasonId =
+    typeof obj.seasonId === 'string' && /^\d{4}-\d{2}$/.test(obj.seasonId)
+      ? obj.seasonId
+      : currentSeasonId;
+
+  let pendingReward: PendingSeasonRewardView | null = null;
+  if (obj.pendingReward && typeof obj.pendingReward === 'object') {
+    const p = obj.pendingReward as Record<string, unknown>;
+    if (
+      typeof p.seasonId === 'string' &&
+      /^\d{4}-\d{2}$/.test(p.seasonId) &&
+      isSeasonTierKey(p.tierKey)
+    ) {
+      const packKinds: Array<'standard' | 'epic_plus'> = [];
+      if (Array.isArray(p.packKinds)) {
+        for (const k of p.packKinds) {
+          if (packKinds.length >= 3) break;
+          if (k === 'standard' || k === 'epic_plus') packKinds.push(k);
+        }
+      }
+      const tierLabel =
+        typeof p.tierLabel === 'string' && p.tierLabel.trim()
+          ? p.tierLabel.trim().slice(0, 32)
+          : SEASON_TIER_LABELS[p.tierKey];
+      pendingReward = {
+        seasonId: p.seasonId,
+        seasonLabel:
+          typeof p.seasonLabel === 'string' && p.seasonLabel.trim()
+            ? p.seasonLabel.trim().slice(0, 48)
+            : formatSeasonLabel(p.seasonId),
+        tierKey: p.tierKey,
+        tierLabel,
+        peakTrophies: clampInt(p.peakTrophies, 0, 1_000_000, 0),
+        coins: clampInt(p.coins, 0, 10_000, 0),
+        shards: clampInt(p.shards, 0, 10_000, 0),
+        packKinds,
+        badgeLabel:
+          typeof p.badgeLabel === 'string' && p.badgeLabel.trim()
+            ? p.badgeLabel.trim().slice(0, 40)
+            : `Saison · ${tierLabel}`.slice(0, 40),
+      };
+    }
+  }
+
+  const badges: string[] = [];
+  const seenBadgeSeasons = new Set<string>();
+  if (Array.isArray(obj.badges)) {
+    for (const item of obj.badges) {
+      if (badges.length >= 24) break;
+      let encoded = '';
+      let bSeasonId = '';
+      if (typeof item === 'string') {
+        const m = /^(\d{4}-\d{2})\|([a-z0-9_]+)\|(\d+)\|(\d+)$/.exec(item.trim());
+        if (m && isSeasonTierKey(m[2]) && item.trim().length <= 48) {
+          bSeasonId = m[1];
+          encoded = item.trim();
+        }
+      } else if (item && typeof item === 'object') {
+        const b = item as Record<string, unknown>;
+        if (
+          typeof b.seasonId === 'string' &&
+          /^\d{4}-\d{2}$/.test(b.seasonId) &&
+          isSeasonTierKey(b.tierKey)
+        ) {
+          const peak = clampInt(b.peakTrophies, 0, 1_000_000, 0);
+          const claimedAt = clampInt(b.claimedAt, 0, 9_999_999_999_999, 0);
+          const candidate = `${b.seasonId}|${b.tierKey}|${peak}|${claimedAt}`;
+          if (candidate.length <= 48) {
+            bSeasonId = b.seasonId;
+            encoded = candidate;
+          }
+        }
+      }
+      if (!encoded || !bSeasonId || seenBadgeSeasons.has(bSeasonId)) continue;
+      seenBadgeSeasons.add(bSeasonId);
+      badges.push(encoded);
+    }
+  }
+
+  return {
+    seasonId,
+    seasonPeakTrophies: clampInt(obj.seasonPeakTrophies, 0, 1_000_000, 0),
+    seasonGamesPlayed: clampInt(obj.seasonGamesPlayed, 0, 1_000_000, 0),
+    pendingReward,
+    badges,
+  };
+}
+
+export function expandCloudSeasonMetaToServer(meta: CloudSeasonMeta): UserSeasonStateView {
+  const badges: SeasonClaimedBadgeView[] = [];
+  for (const raw of meta.badges) {
+    const m = /^(\d{4}-\d{2})\|([a-z0-9_]+)\|(\d+)\|(\d+)$/.exec(raw);
+    if (!m || !isSeasonTierKey(m[2])) continue;
+    badges.push({
+      seasonId: m[1],
+      seasonLabel: formatSeasonLabel(m[1]),
+      tierKey: m[2],
+      tierLabel: SEASON_TIER_LABELS[m[2]],
+      peakTrophies: clampInt(Number(m[3]), 0, 1_000_000, 0),
+      claimedAt: clampInt(Number(m[4]), 0, 9_999_999_999_999, 0),
+    });
+  }
+  return {
+    seasonId: meta.seasonId,
+    seasonPeakTrophies: meta.seasonPeakTrophies,
+    seasonGamesPlayed: meta.seasonGamesPlayed,
+    pendingReward: meta.pendingReward,
+    badges,
+  };
+}
+
+export function sanitizeDailyMeta(raw: unknown): DailyRewardsState {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      lastGiftClaimUtcKey: null,
+      giftStreakDays: 0,
+      recentGiftHistory: [],
+      activePlayDays: 0,
+      playStreakDays: 0,
+      lastPlayUtcKey: null,
+    };
+  }
+  const obj = raw as Record<string, unknown>;
+  const isDay = (v: unknown): v is string =>
+    typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const isKind = (v: unknown): v is DailyGiftRewardKind =>
+    v === 'coins' || v === 'shards' || v === 'pack_standard' || v === 'pack_epic';
+
+  const recentGiftHistory: DailyGiftHistoryEntry[] = [];
+  if (Array.isArray(obj.recentGiftHistory)) {
+    for (const item of obj.recentGiftHistory.slice(-4)) {
+      if (!item || typeof item !== 'object') continue;
+      const e = item as Record<string, unknown>;
+      if (!isDay(e.dayKey) || !isKind(e.kind)) continue;
+      const maxAmt = e.kind === 'coins' ? 100 : e.kind === 'shards' ? 50 : 1;
+      recentGiftHistory.push({
+        dayKey: e.dayKey,
+        kind: e.kind,
+        amount: clampInt(e.amount, 1, maxAmt, 1),
+        ...(e.packKind === 'standard' || e.packKind === 'epic_plus'
+          ? { packKind: e.packKind }
+          : {}),
+        megaMilestone:
+          typeof e.megaMilestone === 'number' && Number.isFinite(e.megaMilestone)
+            ? clampInt(e.megaMilestone, 7, 10_000, 7)
+            : null,
+        label: typeof e.label === 'string' ? e.label.slice(0, 80) : '',
+      });
+    }
+  }
+
+  return {
+    lastGiftClaimUtcKey: isDay(obj.lastGiftClaimUtcKey) ? obj.lastGiftClaimUtcKey : null,
+    giftStreakDays: clampInt(obj.giftStreakDays, 0, 10_000, 0),
+    recentGiftHistory,
+    activePlayDays: clampInt(obj.activePlayDays, 0, 10_000, 0),
+    playStreakDays: clampInt(obj.playStreakDays, 0, 10_000, 0),
+    lastPlayUtcKey: isDay(obj.lastPlayUtcKey) ? obj.lastPlayUtcKey : null,
   };
 }
 
@@ -245,6 +485,8 @@ export function sanitizeCloudProfileInput(
     coins: clampInt(raw.coins, 0, 100_000_000, 0),
     shards: clampInt(raw.shards, 0, 10_000_000, 0),
     packMeta: sanitizePackMeta(raw.packMeta),
+    seasonMeta: sanitizeSeasonMeta(raw.seasonMeta),
+    dailyMeta: sanitizeDailyMeta(raw.dailyMeta),
     cardBack: cleanSlug(raw.cardBack, 'classique').toLowerCase(),
     preferredTableTheme: cleanSlug(raw.preferredTableTheme, '', true).toLowerCase(),
     skin: cleanSlug(raw.skin, 'aucun').toLowerCase(),
@@ -283,6 +525,8 @@ export function buildCloudSnapshotFromState(
     coins: stats?.coins ?? cosmetics?.coins ?? 0,
     shards: stats?.shards ?? cosmetics?.shards ?? 0,
     packMeta: stats?.economy ?? cosmetics?.economy,
+    seasonMeta: stats?.seasonState as unknown as CloudSeasonMeta | undefined,
+    dailyMeta: stats?.dailyRewards,
     cardBack: cosmetics?.selectedCardBack ?? account?.cardBack ?? 'classique',
     preferredTableTheme:
       cosmetics?.preferredTableTheme ?? account?.preferredTableTheme ?? '',
@@ -339,10 +583,16 @@ export function shouldRestoreCloudToServer(
   if (cloud.elo !== server.elo && server.gamesPlayed === 0 && server.elo === 1000) return true;
   if (cloud.achievements.length > server.achievements.length) return true;
   if (cloud.purchasedCosmetics.length > server.purchasedCosmetics.length) return true;
+  if (cloud.seasonMeta.badges.length > server.seasonMeta.badges.length) return true;
+  if (cloud.dailyMeta.activePlayDays > server.dailyMeta.activePlayDays) return true;
+  if (cloud.dailyMeta.giftStreakDays > server.dailyMeta.giftStreakDays) return true;
+  if (cloud.dailyMeta.lastGiftClaimUtcKey && !server.dailyMeta.lastGiftClaimUtcKey) return true;
   if (
     server.gamesPlayed === 0 &&
     (cloud.packMeta.pendingPacks.length > server.packMeta.pendingPacks.length ||
-      cloud.packMeta.pityLegendary > server.packMeta.pityLegendary)
+      cloud.packMeta.pityLegendary > server.packMeta.pityLegendary ||
+      cloud.seasonMeta.seasonGamesPlayed > server.seasonMeta.seasonGamesPlayed ||
+      (cloud.seasonMeta.pendingReward !== null && server.seasonMeta.pendingReward === null))
   ) {
     return true;
   }

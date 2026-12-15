@@ -5,6 +5,7 @@ import {
   BOT_DIFFICULTY_LABELS,
   type AccountStatus,
   type BotDifficulty,
+  type DailyGiftStatusSummary,
   type RankInfo,
   type RoomVisibility,
   type UserStats,
@@ -26,6 +27,7 @@ import {
   IconBot,
   IconCards,
   IconCoin,
+  IconGift,
   IconGlobe,
   IconGoogle,
   IconGrid,
@@ -59,6 +61,7 @@ interface HomeProps {
     playerName: string,
     botCount: 1 | 2 | 3,
     difficulty: BotDifficulty,
+    seriesTarget: 1 | 2,
   ) => Promise<boolean>;
   onCreateRoom: (
     playerName: string,
@@ -69,6 +72,8 @@ interface HomeProps {
   onOpenProfile: () => void;
   onOpenShop: () => void;
   onOpenMysteryPacks?: () => void;
+  dailyGiftStatus?: DailyGiftStatusSummary | null;
+  onOpenDailyGift?: () => void;
   onOpenTables: () => void;
   onOpenTournaments: () => void;
   onOpenLeaderboard: () => void;
@@ -106,6 +111,8 @@ export function Home({
   onOpenProfile,
   onOpenShop,
   onOpenMysteryPacks,
+  dailyGiftStatus,
+  onOpenDailyGift,
   onOpenTables,
   onOpenTournaments,
   onOpenLeaderboard,
@@ -149,6 +156,7 @@ export function Home({
   const [busy, setBusy] = useState<null | 'quick' | 'create' | 'join' | 'bots' | 'rejoin'>(null);
   const [botCount, setBotCount] = useState<1 | 2 | 3>(1);
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('normal');
+  const [botSeriesTarget, setBotSeriesTarget] = useState<1 | 2>(1);
 
   const name = playerName.trim();
   const hasName = name.length > 0;
@@ -237,7 +245,9 @@ export function Home({
 
   const handlePlayVsBots = () => {
     if (!hasName) return;
-    runOrAskTutorial(() => void run('bots', () => onPlayVsBots(name, botCount, botDifficulty)));
+    runOrAskTutorial(() =>
+      void run('bots', () => onPlayVsBots(name, botCount, botDifficulty, botSeriesTarget)),
+    );
   };
 
   const handleCreate = (e: FormEvent) => {
@@ -470,6 +480,24 @@ export function Home({
                     ))}
                   </div>
                 </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[0.68rem] uppercase tracking-wider text-[#8D98A8] font-semibold">
+                    Format du match
+                  </span>
+                  <div className="grid grid-cols-2 gap-1 seg-track">
+                    {([1, 2] as const).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        data-active={botSeriesTarget === t}
+                        onClick={() => setBotSeriesTarget(t)}
+                        className="seg-btn py-1.5 text-xs"
+                      >
+                        {t === 1 ? '1 manche' : 'Best-of-3 (2 victoires)'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={handlePlayVsBots}
@@ -478,7 +506,7 @@ export function Home({
                 >
                   {busy === 'bots'
                     ? 'Création…'
-                    : `Lancer à ${1 + botCount} joueur${1 + botCount > 1 ? 's' : ''}`}
+                    : `Lancer à ${1 + botCount} joueur${1 + botCount > 1 ? 's' : ''}${botSeriesTarget === 2 ? ' · BO3' : ''}`}
                 </button>
               </div>
             )}
@@ -814,7 +842,13 @@ export function Home({
                   <IconMedal className="w-4 h-4 text-emerald-400" />
                   <span>Classement général</span>
                 </span>
-                <span className="text-xs text-[#8D98A8]">→</span>
+                {stats?.seasonState?.pendingReward ? (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/45 text-[0.65rem] font-bold text-amber-200">
+                    Récompense
+                  </span>
+                ) : (
+                  <span className="text-xs text-[#8D98A8]">→</span>
+                )}
               </button>
 
               <button
@@ -829,6 +863,47 @@ export function Home({
                 <span className="text-xs text-[#8D98A8]">→</span>
               </button>
             </nav>
+
+            {onOpenDailyGift && (
+              <button
+                type="button"
+                disabled={!connected}
+                onClick={onOpenDailyGift}
+                className={[
+                  'studio-card p-3.5 w-full text-left flex items-center justify-between gap-3 transition disabled:opacity-45',
+                  dailyGiftStatus?.canClaimToday !== false
+                    ? 'border-amber-400/50 bg-gradient-to-r from-amber-500/12 to-[#151822] hover:border-amber-300/70'
+                    : 'hover:border-white/20',
+                ].join(' ')}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 grid place-items-center text-amber-300 shrink-0 relative">
+                    <IconGift className="w-4 h-4" />
+                    {dailyGiftStatus?.canClaimToday !== false && (
+                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-display font-bold text-slate-50 truncate">
+                      Cadeau du jour
+                    </div>
+                    <div className="text-[0.68rem] text-[#8D98A8] truncate tabular-nums">
+                      Cycle {(dailyGiftStatus?.giftStreakDays ?? stats?.dailyRewards?.giftStreakDays ?? 0) % 7}/7 · Série active {dailyGiftStatus?.playStreakDays ?? stats?.dailyRewards?.playStreakDays ?? 0} j
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={[
+                    'px-2.5 py-1 rounded-lg text-[0.7rem] font-bold shrink-0 whitespace-nowrap',
+                    dailyGiftStatus?.canClaimToday !== false
+                      ? 'bg-amber-400 text-[#09121B]'
+                      : 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-200',
+                  ].join(' ')}
+                >
+                  {dailyGiftStatus?.canClaimToday !== false ? 'Récupérer' : 'Récupéré ✓'}
+                </span>
+              </button>
+            )}
 
             <section className="studio-card p-3.5 space-y-3">
               <div className="flex items-center justify-between gap-2">

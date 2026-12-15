@@ -135,6 +135,8 @@ test('firestore.rules enforces all Eight Pillars and blueprint boundaries', () =
   assert.match(rules, /function isValidPlayerTagField\(val\)/);
   assert.match(rules, /function isValidFriendsList\(listVal\)/);
   assert.match(rules, /function isValidPackMeta\(meta\)/);
+  assert.match(rules, /function isValidSeasonMeta\(meta\)/);
+  assert.match(rules, /function isValidDailyMeta\(meta\)/);
   assert.match(rules, /data\.coins is int && data\.coins >= 0 && data\.coins <= 100000000/);
   assert.match(rules, /data\.shards is int && data\.shards >= 0 && data\.shards <= 10000000/);
   assert.ok(blueprint.entities.UserProfile.properties.playerTag);
@@ -142,6 +144,8 @@ test('firestore.rules enforces all Eight Pillars and blueprint boundaries', () =
   assert.ok(blueprint.entities.UserProfile.properties.coins);
   assert.ok(blueprint.entities.UserProfile.properties.shards);
   assert.ok(blueprint.entities.UserProfile.properties.packMeta);
+  assert.ok(blueprint.entities.UserProfile.properties.seasonMeta);
+  assert.ok(blueprint.entities.UserProfile.properties.dailyMeta);
   assert.ok(blueprint.entities.UserProfile.properties.purchasedCosmetics);
   assert.equal(DIRTY_DOZEN_PAYLOADS.length, 12);
 });

@@ -125,6 +125,111 @@ service cloud.firestore {
         && meta.pendingPacks is list && meta.pendingPacks.size() <= 20;
     }
 
+    function isValidSeasonMeta(meta) {
+      return meta is map
+        && meta.keys().hasAll([
+          'seasonId',
+          'seasonPeakTrophies',
+          'seasonGamesPlayed',
+          'pendingReward',
+          'badges'
+        ])
+        && meta.keys().hasOnly([
+          'seasonId',
+          'seasonPeakTrophies',
+          'seasonGamesPlayed',
+          'pendingReward',
+          'badges'
+        ])
+        && meta.seasonId is string && meta.seasonId.matches('^\\d{4}-\\d{2}$')
+        && meta.seasonPeakTrophies is int && meta.seasonPeakTrophies >= 0 && meta.seasonPeakTrophies <= 1000000
+        && meta.seasonGamesPlayed is int && meta.seasonGamesPlayed >= 0 && meta.seasonGamesPlayed <= 1000000
+        && (meta.pendingReward == null || (
+          meta.pendingReward is map
+          && meta.pendingReward.keys().hasAll([
+            'seasonId',
+            'seasonLabel',
+            'tierKey',
+            'tierLabel',
+            'peakTrophies',
+            'coins',
+            'shards',
+            'packKinds',
+            'badgeLabel'
+          ])
+          && meta.pendingReward.keys().hasOnly([
+            'seasonId',
+            'seasonLabel',
+            'tierKey',
+            'tierLabel',
+            'peakTrophies',
+            'coins',
+            'shards',
+            'packKinds',
+            'badgeLabel'
+          ])
+          && meta.pendingReward.seasonId is string && meta.pendingReward.seasonId.matches('^\\d{4}-\\d{2}$')
+          && meta.pendingReward.seasonLabel is string && meta.pendingReward.seasonLabel.size() <= 48
+          && meta.pendingReward.tierKey is string && meta.pendingReward.tierKey.size() <= 20
+          && meta.pendingReward.tierLabel is string && meta.pendingReward.tierLabel.size() <= 32
+          && meta.pendingReward.peakTrophies is int && meta.pendingReward.peakTrophies >= 0 && meta.pendingReward.peakTrophies <= 1000000
+          && meta.pendingReward.coins is int && meta.pendingReward.coins >= 0 && meta.pendingReward.coins <= 10000
+          && meta.pendingReward.shards is int && meta.pendingReward.shards >= 0 && meta.pendingReward.shards <= 10000
+          && meta.pendingReward.packKinds is list && meta.pendingReward.packKinds.size() <= 3
+          && meta.pendingReward.badgeLabel is string && meta.pendingReward.badgeLabel.size() <= 40
+        ))
+        && meta.badges is list
+        && meta.badges.size() <= 24
+        && (meta.badges.size() == 0 || (
+          meta.badges[0] is string
+          && meta.badges[0].size() <= 48
+          && meta.badges[0].matches('^\\d{4}-\\d{2}\\|[a-z0-9_]+\\|\\d+\\|\\d+$')
+        ));
+    }
+
+    function isValidDailyMeta(meta) {
+      return meta is map
+        && meta.keys().hasAll([
+          'lastGiftClaimUtcKey',
+          'giftStreakDays',
+          'recentGiftHistory',
+          'activePlayDays',
+          'playStreakDays',
+          'lastPlayUtcKey'
+        ])
+        && meta.keys().hasOnly([
+          'lastGiftClaimUtcKey',
+          'giftStreakDays',
+          'recentGiftHistory',
+          'activePlayDays',
+          'playStreakDays',
+          'lastPlayUtcKey'
+        ])
+        && (meta.lastGiftClaimUtcKey == null || (
+          meta.lastGiftClaimUtcKey is string
+          && meta.lastGiftClaimUtcKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        ))
+        && meta.giftStreakDays is int && meta.giftStreakDays >= 0 && meta.giftStreakDays <= 10000
+        && meta.recentGiftHistory is list && meta.recentGiftHistory.size() <= 4
+        && (meta.recentGiftHistory.size() == 0 || (
+          meta.recentGiftHistory[0] is map
+          && meta.recentGiftHistory[0].keys().hasOnly([
+            'dayKey',
+            'kind',
+            'amount',
+            'packKind',
+            'megaMilestone',
+            'label'
+          ])
+        ))
+        && meta.activePlayDays is int && meta.activePlayDays >= 0 && meta.activePlayDays <= 10000
+        && meta.playStreakDays is int && meta.playStreakDays >= 0 && meta.playStreakDays <= 10000
+        && (meta.lastPlayUtcKey == null || (
+          meta.lastPlayUtcKey is string
+          && meta.lastPlayUtcKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        ));
+    }
+
     // ── Validation Blueprints (Anti-Update-Gap) ───────────────────────────────
     function isValidUserProfile(data) {
       return data.keys().hasAll([
@@ -143,6 +248,8 @@ service cloud.firestore {
           'coins',
           'shards',
           'packMeta',
+          'seasonMeta',
+          'dailyMeta',
           'cardBack',
           'preferredTableTheme',
           'skin',
@@ -174,6 +281,8 @@ service cloud.firestore {
           'coins',
           'shards',
           'packMeta',
+          'seasonMeta',
+          'dailyMeta',
           'cardBack',
           'preferredTableTheme',
           'skin',
@@ -206,6 +315,8 @@ service cloud.firestore {
         && data.coins is int && data.coins >= 0 && data.coins <= 100000000
         && data.shards is int && data.shards >= 0 && data.shards <= 10000000
         && isValidPackMeta(data.packMeta)
+        && isValidSeasonMeta(data.seasonMeta)
+        && isValidDailyMeta(data.dailyMeta)
         && isShortSlug(data.cardBack, 40)
         && isOptionalSlug(data.preferredTableTheme, 40)
         && isShortSlug(data.skin, 40)
@@ -267,6 +378,8 @@ service cloud.firestore {
           'coins',
           'shards',
           'packMeta',
+          'seasonMeta',
+          'dailyMeta',
           'cardBack',
           'preferredTableTheme',
           'skin',

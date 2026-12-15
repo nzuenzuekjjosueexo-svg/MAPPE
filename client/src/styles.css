@@ -758,10 +758,10 @@
     flex-wrap: wrap;
     justify-content: center;
     align-items: flex-end;
-    align-content: center;
+    align-content: flex-end;
     gap: var(--mobile-row-gap, 6px) var(--mobile-col-gap, 6px);
-    padding-top: var(--mobile-top-pad, 12px);
-    padding-bottom: 2px;
+    padding-top: var(--mobile-top-pad, 14px);
+    padding-bottom: 8px;
     height: auto;
     min-height: var(--fan-h, auto);
   }
@@ -1642,10 +1642,13 @@
    ========================================================================== */
 @layer components {
   .game-root {
+    width: 100%;
+    max-width: 100vw;
     height: 100dvh;
     min-height: 100dvh;
     max-height: 100dvh;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
     grid-template-areas: 'hud' 'board' 'hand';
     overflow: hidden;
@@ -1672,12 +1675,14 @@
 
   .game-hud {
     grid-area: hud;
+    min-width: 0;
+    max-width: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
+    gap: 0.4rem;
     min-height: 2.75rem;
-    padding-inline: 0.75rem;
+    padding-inline: 0.65rem;
   }
 
   .tutorial-coach-slot {
@@ -1727,7 +1732,10 @@
     font-size: 0.8rem;
   }
   .hand-actions {
+    position: relative;
+    z-index: 25;
     min-height: 44px;
+    margin-top: 2px;
     flex-wrap: nowrap;
   }
 
@@ -1845,6 +1853,9 @@
       min-height: 2.5rem;
       font-size: 0.78rem;
     }
+    .hand-bar {
+      gap: 0.55rem;
+    }
     .trick-suit-badge {
       top: 35%;
     }
@@ -1901,11 +1912,11 @@
       --hand-overlap: -1.15rem;
     }
     .hand-bar {
-      padding: 0.35rem 0.65rem calc(0.4rem + var(--sab));
-      gap: 0.25rem;
+      padding: 0.35rem 0.65rem calc(0.45rem + var(--sab));
+      gap: 0.45rem;
     }
     .hand-actions {
-      min-height: 40px;
+      min-height: 42px;
     }
   }
 

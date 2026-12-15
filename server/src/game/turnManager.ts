@@ -4,8 +4,10 @@ import type {
   PlayCardResult,
   ResolveTurnResult,
   RoomState,
+  TurnDurationSec,
   TurnState,
 } from '../types/game.js';
+import { analyzePostMatchInsights } from './postMatchCoach.js';
 import {
   cardsEqual,
   compareRanks,
@@ -356,8 +358,12 @@ function startResponseTimer(roomCode: string, room: RoomState): void {
   const turn = room.turn;
   if (!turn || turn.phase !== 'others_responding') return;
 
+  const turnDurationSec: TurnDurationSec =
+    room.turnDurationSec === 15 || room.turnDurationSec === 60 ? room.turnDurationSec : 40;
+  const turnMs = turnDurationSec * 1000;
+
   clearTurnTimers(turn);
-  turn.timerEndsAt = Date.now() + TURN_RESPONSE_MS;
+  turn.timerEndsAt = Date.now() + turnMs;
 
   turn.tickTimer = setInterval(() => {
     const currentRoom = getRoom(roomCode);
@@ -371,10 +377,10 @@ function startResponseTimer(roomCode: string, room: RoomState): void {
 
   turn.responseTimer = setTimeout(() => {
     resolveTurn(roomCode);
-  }, TURN_RESPONSE_MS);
+  }, turnMs);
 
   emitTurnEvent(roomCode, 'timer_started', {
-    durationMs: TURN_RESPONSE_MS,
+    durationMs: turnMs,
     endsAt: turn.timerEndsAt,
     turnNumber: turn.turnNumber,
   });
@@ -423,11 +429,42 @@ function finishGame(
     room.seriesScores[winnerId] = (room.seriesScores[winnerId] ?? 0) + 1;
   }
 
+  const remainingPlayers = room.playerOrder.filter((id) => !room.players[id]?.left);
+  const maxSeriesScore = Math.max(0, ...Object.values(room.seriesScores));
+  const seriesWonByScore =
+    room.seriesTarget === 2 &&
+    ((Boolean(winnerId) && (room.seriesScores[winnerId] ?? 0) >= 2) || maxSeriesScore >= 2);
+  const seriesForfeitEnd = room.seriesTarget === 2 && remainingPlayers.length < MIN_PLAYERS;
+  const isSeriesFinished = room.seriesTarget !== 2 || seriesWonByScore || seriesForfeitEnd;
+  const seriesWinnerId =
+    room.seriesTarget !== 2
+      ? winnerId || null
+      : seriesWonByScore
+        ? Object.entries(room.seriesScores).find(([, s]) => s >= 2)?.[0] ?? (winnerId || null)
+        : seriesForfeitEnd
+          ? winnerId || remainingPlayers[0] || null
+          : null;
+
   // Le coup spécial est décidé AVANT la persistance : ses transferts de
   // trophées font partie du même enregistrement de fin de partie.
   room.specialMove = evaluateSpecialMove(room, winnerId || null, reason);
 
-  recordGameStats(room, winnerId, reason);
+  const playerNames: Record<string, string> = {};
+  for (const [id, p] of Object.entries(room.players)) {
+    playerNames[id] = p.name;
+  }
+  room.postMatchInsights = analyzePostMatchInsights({
+    playerOrder: room.playerOrder,
+    playerNames,
+    winnerId,
+    winReason: reason,
+    specialMove: room.specialMove,
+    allowQuickWins: room.allowQuickWins !== false,
+    initialHands: room.initialHands ?? {},
+    trickHistory: room.trickHistory ?? [],
+  });
+
+  recordGameStats(room, winnerId, reason, isSeriesFinished, seriesWinnerId);
 
   // Diffusé avant `game_over` : le client empile la mise en scène du coup
   // spécial puis l'écran de fin, dans cet ordre.
@@ -440,15 +477,19 @@ function finishGame(
     reason,
     specialMove: room.specialMove,
     seriesTarget: room.seriesTarget,
+    seriesRound: room.seriesRound ?? 1,
     seriesScores: room.seriesScores,
+    isSeriesFinished,
+    seriesWinnerId,
+    postMatchInsights: room.postMatchInsights,
   });
 
   // Tournament hook: a match room reports its winner so the bracket/standings
   // advance. Guarded downstream against double-report. Runs AFTER game_over so
   // the final snapshot reaches players before the tournament tears the room down.
-  if (room.tournamentMatchId) {
+  if (room.tournamentMatchId && isSeriesFinished) {
     try {
-      reportTournamentResult(room.tournamentMatchId, winnerId);
+      reportTournamentResult(room.tournamentMatchId, seriesWinnerId ?? winnerId);
     } catch (err) {
       console.error('[tournoi] échec du report du résultat de match :', err);
     }
@@ -465,6 +506,8 @@ function recordGameStats(
   room: RoomState,
   winnerId: string,
   reason: RoomState['winReason'],
+  isSeriesFinished: boolean,
+  seriesWinnerId: string | null,
 ): void {
   if (room.resultRecorded) return;
   room.resultRecorded = true;
@@ -488,6 +531,10 @@ function recordGameStats(
     participants,
     specialMove: room.specialMove,
     isBotMatch,
+    seriesTarget: room.seriesTarget,
+    seriesRound: room.seriesRound ?? 1,
+    isSeriesFinished,
+    seriesWinnerUserId: seriesWinnerId,
     humanTelemetry: room.humanTelemetry ? { ...room.humanTelemetry } : undefined,
   };
 
@@ -778,6 +825,18 @@ export function resolveTurn(roomCode: string): ResolveTurnResult {
   const previousLeaderId = turn.leaderId;
   room.leaderId = winnerId;
 
+  if (!room.trickHistory) room.trickHistory = [];
+  room.trickHistory.push({
+    turnNumber: turn.turnNumber,
+    leaderId: previousLeaderId,
+    demandedSuit,
+    winnerId,
+    winningCard: { ...winningCard },
+    plays: Object.fromEntries(
+      Object.entries(turn.plays).map(([pid, card]) => [pid, { ...card }]),
+    ),
+  });
+
   // Coups spéciaux : un pli remporté au 3 PAR LE MENEUR est un « 3 imbattu ».
   // On l'enregistre à chaque tour ; c'est la fin de partie qui décidera s'il
   // ouvre une Kora, une Rafale ou un Carnage (voir game/specialMoves.ts).
@@ -888,6 +947,12 @@ export function playerDumpAll(roomCode: string, playerId: string): DumpAllResult
   if (room.gamePhase !== 'playing') {
     return { ok: false, error: 'La partie n\'est pas en cours.' };
   }
+  if (room.allowQuickWins === false) {
+    return {
+      ok: false,
+      error: 'Les victoires rapides (Tout déposer / Triple 7) sont désactivées dans cette variante « Plis purs ».',
+    };
+  }
 
   const player = room.players[playerId];
   if (!player || player.eliminated) {
@@ -929,8 +994,8 @@ export function playerDumpAll(roomCode: string, playerId: string): DumpAllResult
 
   if (sum <= 21) {
     if (room.turn) clearTurnTimers(room.turn);
-    finishGame(room, playerId, 'dump_all');
     emitTurnEvent(roomCode, 'dump_all', { playerId, sum, won: true, cards: dumpedCards });
+    finishGame(room, playerId, 'dump_all');
     return { ok: true, room, won: true };
   }
 
@@ -945,7 +1010,13 @@ export function playerDumpAll(roomCode: string, playerId: string): DumpAllResult
 
   const active = getActivePlayerIds(room);
   if (active.length === 0) {
+    if (room.turn) clearTurnTimers(room.turn);
     finishGame(room, '', 'dump_all');
+    return { ok: true, room, eliminated: true };
+  }
+  if (active.length === 1) {
+    if (room.turn) clearTurnTimers(room.turn);
+    finishGame(room, active[0], 'dump_all');
     return { ok: true, room, eliminated: true };
   }
 
@@ -978,6 +1049,12 @@ export function playerDeclareTriple7(roomCode: string, playerId: string): DumpAl
   if (room.gamePhase !== 'playing') {
     return { ok: false, error: "La partie n'est pas en cours." };
   }
+  if (room.allowQuickWins === false) {
+    return {
+      ok: false,
+      error: 'Les victoires rapides (Tout déposer / Triple 7) sont désactivées dans cette variante « Plis purs ».',
+    };
+  }
 
   const player = room.players[playerId];
   if (!player || player.eliminated) {
@@ -1004,11 +1081,11 @@ export function playerDeclareTriple7(roomCode: string, playerId: string): DumpAl
   }
 
   if (room.turn) clearTurnTimers(room.turn);
-  finishGame(room, playerId, 'triple_7');
   emitTurnEvent(roomCode, 'triple_7_win', {
     winnerId: playerId,
     cards: sevens.slice(0, 3),
   });
+  finishGame(room, playerId, 'triple_7');
   return { ok: true, room, won: true };
 }
 
@@ -1022,11 +1099,11 @@ export function applyTriple7WinIfAny(roomCode: string): string | null {
   for (const playerId of getActivePlayerIds(room)) {
     const sevens = room.players[playerId].hand.filter((c) => c.rank === 7);
     if (sevens.length >= 3) {
-      finishGame(room, playerId, 'triple_7');
       emitTurnEvent(roomCode, 'triple_7_win', {
         winnerId: playerId,
         cards: sevens.slice(0, 3),
       });
+      finishGame(room, playerId, 'triple_7');
       return playerId;
     }
   }
@@ -1310,12 +1387,19 @@ export function replayGame(roomCode: string): { ok: boolean; error?: string; roo
   clearAllGraceTimersForRoom(roomCode);
 
   if (room.seriesTarget === 2) {
-    const seriesWon = Object.values(room.seriesScores).some((score) => score >= 2);
+    const remaining = room.playerOrder.filter((id) => !room.players[id]?.left);
+    const seriesWon =
+      Object.values(room.seriesScores).some((score) => score >= 2) ||
+      remaining.length < MIN_PLAYERS;
     if (seriesWon) {
       room.seriesScores = {};
+      room.seriesRound = 1;
+    } else {
+      room.seriesRound = (room.seriesRound ?? 1) + 1;
     }
   } else {
     room.seriesScores = {};
+    room.seriesRound = 1;
   }
 
   room.winnerId = null;
@@ -1398,7 +1482,47 @@ export function setRoomSeriesTarget(
     return { ok: false, error: 'Le format est fixé par le tournoi.' };
   }
   room.seriesTarget = seriesTarget;
+  room.seriesRound = 1;
   room.seriesScores = {};
+  return { ok: true };
+}
+
+/** Updates private room variants (turnDurationSec & allowQuickWins) in lobby. */
+export function setRoomVariants(
+  roomCode: string,
+  requesterId: string,
+  variants: {
+    turnDurationSec?: TurnDurationSec;
+    allowQuickWins?: boolean;
+  },
+): { ok: boolean; error?: string } {
+  const room = getRoom(roomCode);
+  if (!room) return { ok: false, error: 'Salle introuvable.' };
+  if (room.hostId !== requesterId) {
+    return { ok: false, error: 'Seul l’hôte peut modifier les variantes.' };
+  }
+  if (room.gamePhase !== 'lobby') {
+    return { ok: false, error: 'Modification possible uniquement avant le début.' };
+  }
+  if (room.tournamentMatchId || room.tournamentId) {
+    return { ok: false, error: 'Les variantes sont verrouillées en tournoi.' };
+  }
+  if (room.visibility !== 'private') {
+    return { ok: false, error: 'Les variantes personnalisées sont réservées aux salons privés.' };
+  }
+  if (variants.turnDurationSec !== undefined) {
+    if (
+      variants.turnDurationSec !== 15 &&
+      variants.turnDurationSec !== 40 &&
+      variants.turnDurationSec !== 60
+    ) {
+      return { ok: false, error: 'Cadence invalide (15s, 40s ou 60s).' };
+    }
+    room.turnDurationSec = variants.turnDurationSec;
+  }
+  if (variants.allowQuickWins !== undefined) {
+    room.allowQuickWins = Boolean(variants.allowQuickWins);
+  }
   return { ok: true };
 }
 
