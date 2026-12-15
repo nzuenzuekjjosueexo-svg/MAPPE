@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Graffiti">
+  <defs>
+    <radialGradient id="grTbl" cx="50%" cy="50%" r="72%">
+      <stop offset="0" stop-color="#252934"/>
+      <stop offset="0.6" stop-color="#171a22"/>
+      <stop offset="1" stop-color="#0d0f14"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#grTbl)"/>
+  <circle cx="260" cy="220" r="220" fill="#f43f5e" opacity="0.1"/>
+  <circle cx="1340" cy="780" r="240" fill="#22d3ee" opacity="0.1"/>
+  <g fill="none" opacity="0.26">
+    <rect x="105" y="90" width="1390" height="820" rx="46" stroke="#f43f5e" stroke-width="3"/>
+    <circle cx="800" cy="500" r="190" stroke="#22d3ee" stroke-width="3" stroke-dasharray="18 12"/>
+  </g>
+</svg>

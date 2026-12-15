@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Textile">
+  <defs>
+    <radialGradient id="txTbl" cx="50%" cy="48%" r="70%">
+      <stop offset="0" stop-color="#691820"/>
+      <stop offset="0.62" stop-color="#450e13"/>
+      <stop offset="1" stop-color="#270609"/>
+    </radialGradient>
+    <pattern id="txWeave" width="16" height="16" patternUnits="userSpaceOnUse">
+      <path d="M0 8h16M8 0v16" stroke="#000000" stroke-width="1.2" opacity="0.14"/>
+    </pattern>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#txTbl)"/>
+  <rect width="1600" height="1000" fill="url(#txWeave)"/>
+  <g fill="none" stroke="#fda4af" opacity="0.32" stroke-linecap="round">
+    <ellipse cx="800" cy="500" rx="575" ry="325" stroke-width="3.5" stroke-dasharray="12 12"/>
+    <circle cx="800" cy="500" r="185" stroke-width="2.5" stroke-dasharray="8 10"/>
+  </g>
+</svg>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 880" width="630" height="880" role="img" aria-label="Dos Textile">
+  <defs>
+    <radialGradient id="txBg" cx="50%" cy="48%" r="70%">
+      <stop offset="0" stop-color="#7c1d24"/>
+      <stop offset="0.68" stop-color="#561117"/>
+      <stop offset="1" stop-color="#36090d"/>
+    </radialGradient>
+    <pattern id="weave" width="12" height="12" patternUnits="userSpaceOnUse">
+      <path d="M0 6h12M6 0v12" stroke="#000000" stroke-width="1" opacity="0.16"/>
+    </pattern>
+  </defs>
+  <rect width="630" height="880" rx="30" fill="#2b070a"/>
+  <rect x="20" y="20" width="590" height="840" rx="22" fill="url(#txBg)"/>
+  <rect x="20" y="20" width="590" height="840" rx="22" fill="url(#weave)"/>
+  <!-- Couture point de croix -->
+  <rect x="46" y="46" width="538" height="788" rx="16" fill="none" stroke="#fda4af" stroke-width="4" stroke-dasharray="10 10" stroke-linecap="round"/>
+  <g transform="translate(315 440)">
+    <polygon points="0,-130 96,0 0,130 -96,0" fill="#4c0f14" stroke="#fda4af" stroke-width="4" stroke-dasharray="8 8"/>
+    <polygon points="0,-78 58,0 0,78 -58,0" fill="#e11d48" stroke="#fecdd3" stroke-width="3"/>
+    <circle cx="0" cy="0" r="14" fill="#fecdd3"/>
+  </g>
+</svg>
