@@ -48,7 +48,13 @@ export type SfxName =
   /** Ouverture d'un paquet Commun / Rare / Épique. */
   | 'pack-open-rare'
   /** Ouverture d'un paquet Mythique / Légendaire. */
-  | 'pack-open-legendary';
+  | 'pack-open-legendary'
+  /** Coup spécial Kora (3 imbattu au dernier pli). */
+  | 'special-kora'
+  /** Coup spécial Rafale (deux derniers plis). */
+  | 'special-rafale'
+  /** Coup spécial Carnage (série finale de plis). */
+  | 'special-carnage';
 
 type Ctx = AudioContext;
 
@@ -102,15 +108,14 @@ function ensureContext(): void {
   }
 }
 
-/** Branche le déverrouillage sur le premier geste (obligatoire iOS Safari). */
+/** Branche le déverrouillage au premier geste ET réveille l'AudioContext si suspendu. */
 function bindFirstGesture(): void {
   if (bound || typeof window === 'undefined') return;
   bound = true;
   const handler = (): void => {
-    ensureContext();
-    window.removeEventListener('pointerdown', handler);
-    window.removeEventListener('touchstart', handler);
-    window.removeEventListener('keydown', handler);
+    if (!ctx || ctx.state === 'suspended') {
+      ensureContext();
+    }
   };
   const opts: AddEventListenerOptions = { passive: true };
   window.addEventListener('pointerdown', handler, opts);
@@ -501,6 +506,87 @@ function render(name: SfxName, c: Ctx, out: AudioNode, t: number): void {
           hold: last ? 0.22 : 0,
         });
         tone(c, lp, 'sine', f * 2, at, { a: 0.006, d: 0.12, s: 0.2, r: 0.25, peak: 0.08 });
+      });
+      break;
+    }
+
+    case 'special-kora': {
+      // Kora : frappe feutrée puis arpège cristallin de kora dorée (quinte + octave).
+      tone(c, out, 'sine', 110, t, { a: 0.004, d: 0.14, s: 0.1, r: 0.18, peak: 0.24 }, 73.4, 150);
+      const lp = lowpass(c, out, 6400);
+      [587.33, 880, 1174.66, 1760].forEach((f, i) => {
+        const at = t + 0.05 + i * 0.065;
+        const last = i === 3;
+        tone(c, lp, 'triangle', f, at, {
+          a: 0.003,
+          d: 0.16,
+          s: last ? 0.35 : 0.2,
+          r: last ? 0.65 : 0.28,
+          peak: 0.18,
+          hold: last ? 0.12 : 0,
+        });
+        tone(c, lp, 'sine', f * 2, at, { a: 0.002, d: 0.08, s: 0.1, r: 0.18, peak: 0.07 });
+      });
+      break;
+    }
+
+    case 'special-rafale': {
+      // Rafale : double rafale de vent filtrée + deux accords montants nerveux.
+      [0, 0.14].forEach((offset, idx) => {
+        noise(c, out, t + offset, { a: 0.004, d: 0.09, s: 0.05, r: 0.06, peak: 0.2 }, {
+          type: 'bandpass',
+          freq: 800 + idx * 400,
+          q: 1.2,
+          sweepTo: 3600 + idx * 800,
+          sweepMs: 110,
+        });
+      });
+      const lp = lowpass(c, out, 5000);
+      [
+        [440, 659.25],
+        [587.33, 880, 1174.66],
+      ].forEach((chord, idx) => {
+        const at = t + 0.04 + idx * 0.16;
+        const last = idx === 1;
+        chord.forEach((f) => {
+          tone(c, lp, 'sawtooth', f, at, {
+            a: 0.004,
+            d: last ? 0.16 : 0.08,
+            s: last ? 0.3 : 0.15,
+            r: last ? 0.45 : 0.12,
+            peak: 0.13,
+          });
+        });
+      });
+      break;
+    }
+
+    case 'special-carnage': {
+      // Carnage : impact lourd grave + accord puissant cuivré + craquement final.
+      tone(c, out, 'sine', 130.81, t, { a: 0.003, d: 0.24, s: 0.2, r: 0.28, peak: 0.28 }, 52, 240);
+      noise(c, out, t, { a: 0.005, d: 0.22, s: 0.12, r: 0.18, peak: 0.22 }, {
+        type: 'bandpass',
+        freq: 520,
+        q: 0.85,
+        sweepTo: 4200,
+        sweepMs: 260,
+      });
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1100, t + 0.08);
+      lp.frequency.exponentialRampToValueAtTime(4800, t + 0.55);
+      lp.connect(out);
+      [261.63, 392, 523.25, 659.25, 783.99].forEach((f, i) => {
+        const at = t + 0.08 + i * 0.055;
+        const last = i === 4;
+        tone(c, lp, 'sawtooth', f, at, {
+          a: 0.006,
+          d: last ? 0.24 : 0.11,
+          s: last ? 0.45 : 0.25,
+          r: last ? 0.6 : 0.18,
+          peak: 0.16,
+          hold: last ? 0.18 : 0,
+        });
       });
       break;
     }

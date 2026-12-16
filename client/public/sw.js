@@ -24,9 +24,22 @@ const SHELL = [
   '/icon-maskable-512.png?v=20261207',
 ];
 
+function isSafeSameOriginPath(url, requiredPrefix = '/') {
+  if (typeof url !== 'string') return false;
+  if (!url.startsWith(requiredPrefix) || url.startsWith('//') || /[\s\u0000-\u001F]/.test(url)) {
+    return false;
+  }
+  try {
+    const resolved = new URL(url, self.location.origin);
+    return resolved.origin === self.location.origin && resolved.pathname.startsWith(requiredPrefix);
+  } catch {
+    return false;
+  }
+}
+
 async function refreshShellUrls(urls) {
   const cache = await caches.open(SHELL_CACHE);
-  const unique = Array.from(new Set(urls.filter((u) => typeof u === 'string' && u.startsWith('/'))));
+  const unique = Array.from(new Set(urls.filter((u) => isSafeSameOriginPath(u, '/'))));
   await Promise.allSettled(
     unique.map(async (url) => {
       try {
@@ -43,7 +56,7 @@ async function refreshShellUrls(urls) {
 
 async function cacheSkinPackUrls(urls) {
   const unique = Array.from(
-    new Set(urls.filter((u) => typeof u === 'string' && u.startsWith('/skins/'))),
+    new Set(urls.filter((u) => isSafeSameOriginPath(u, '/skins/'))),
   );
   if (unique.length === 0) return { cached: 0, total: 0 };
 
@@ -98,10 +111,9 @@ self.addEventListener('message', (event) => {
 
   if (data && typeof data === 'object' && data.type === 'REFRESH_PWA_ASSETS') {
     const statusKey = typeof data.statusKey === 'string' ? data.statusKey : 'default';
-    const manifestUrl =
-      typeof data.manifestUrl === 'string' && data.manifestUrl.startsWith('/manifest.webmanifest')
-        ? data.manifestUrl
-        : '/manifest.webmanifest';
+    const manifestUrl = isSafeSameOriginPath(data.manifestUrl, '/manifest.webmanifest')
+      ? data.manifestUrl
+      : '/manifest.webmanifest';
     const extraIcons = Array.isArray(data.iconUrls) ? data.iconUrls : [];
     const targets = ['/manifest.webmanifest', manifestUrl, ...SHELL.slice(3), ...extraIcons];
 

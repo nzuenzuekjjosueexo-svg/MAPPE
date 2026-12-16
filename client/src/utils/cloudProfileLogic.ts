@@ -509,6 +509,7 @@ export function buildCloudSnapshotFromState(
   cosmetics: CosmeticCatalogueAck | null,
   fallbackDisplayName = '',
   friendsOverview: FriendsOverview | null = null,
+  fallbackFriends?: string[],
 ): CloudProfileSnapshot {
   return sanitizeCloudProfileInput(uid, {
     playerTag: account?.playerTag ?? '',
@@ -540,7 +541,7 @@ export function buildCloudSnapshotFromState(
     achievements: cosmetics?.achievements ?? account?.achievements ?? [],
     purchasedCosmetics:
       cosmetics?.purchasedCosmetics ?? account?.purchasedCosmetics ?? [],
-    friends: friendsOverview?.friends ?? [],
+    friends: friendsOverview ? friendsOverview.friends : (fallbackFriends ?? []),
   });
 }
 
@@ -581,15 +582,28 @@ export function shouldRestoreCloudToServer(
   if (cloud.coins > server.coins) return true;
   if (cloud.shards > server.shards) return true;
   if (cloud.elo !== server.elo && server.gamesPlayed === 0 && server.elo === 1000) return true;
-  if (cloud.achievements.length > server.achievements.length) return true;
-  if (cloud.purchasedCosmetics.length > server.purchasedCosmetics.length) return true;
-  if (cloud.seasonMeta.badges.length > server.seasonMeta.badges.length) return true;
+
+  const serverAchievements = new Set(server.achievements);
+  if (cloud.achievements.some((a) => !serverAchievements.has(a))) return true;
+
+  const serverPurchased = new Set(server.purchasedCosmetics);
+  if (cloud.purchasedCosmetics.some((k) => !serverPurchased.has(k))) return true;
+
+  const serverBadges = new Set(server.seasonMeta.badges);
+  if (cloud.seasonMeta.badges.some((b) => !serverBadges.has(b))) return true;
+
   if (cloud.dailyMeta.activePlayDays > server.dailyMeta.activePlayDays) return true;
+  if (cloud.dailyMeta.playStreakDays > server.dailyMeta.playStreakDays) return true;
   if (cloud.dailyMeta.giftStreakDays > server.dailyMeta.giftStreakDays) return true;
   if (cloud.dailyMeta.lastGiftClaimUtcKey && !server.dailyMeta.lastGiftClaimUtcKey) return true;
+
+  const cloudIsRicher =
+    server.gamesPlayed === 0 || cloud.gamesPlayed > server.gamesPlayed || cloud.xp > server.xp;
+  const serverPackIds = new Set(server.packMeta.pendingPacks.map((p) => p.id));
   if (
-    server.gamesPlayed === 0 &&
-    (cloud.packMeta.pendingPacks.length > server.packMeta.pendingPacks.length ||
+    cloudIsRicher &&
+    (cloud.packMeta.pendingPacks.some((p) => !serverPackIds.has(p.id)) ||
+      cloud.packMeta.pityMythic > server.packMeta.pityMythic ||
       cloud.packMeta.pityLegendary > server.packMeta.pityLegendary ||
       cloud.seasonMeta.seasonGamesPlayed > server.seasonMeta.seasonGamesPlayed ||
       (cloud.seasonMeta.pendingReward !== null && server.seasonMeta.pendingReward === null))
@@ -605,9 +619,25 @@ export function shouldRestoreCloudToServer(
   }
 
   if (
-    server.gamesPlayed === 0 &&
-    hasCustomCosmetics(cloud) &&
-    !hasCustomCosmetics(server)
+    (cloud.cardBack !== 'classique' && server.cardBack === 'classique') ||
+    (cloud.preferredTableTheme !== '' && server.preferredTableTheme === '') ||
+    (cloud.skin !== 'aucun' && server.skin === 'aucun') ||
+    (cloud.nameStyle !== 'classique' && server.nameStyle === 'classique') ||
+    (cloud.playerTitle !== 'aucun' && server.playerTitle === 'aucun') ||
+    (cloud.avatarFrame !== 'aucun' && server.avatarFrame === 'aucun') ||
+    (cloud.battleBanner !== 'classique' && server.battleBanner === 'classique') ||
+    (cloud.battleStat !== 'trophies' && server.battleStat === 'trophies') ||
+    (cloud.trickFx !== 'classique' && server.trickFx === 'classique') ||
+    (server.gamesPlayed === 0 &&
+      (cloud.cardBack !== server.cardBack ||
+        cloud.preferredTableTheme !== server.preferredTableTheme ||
+        cloud.skin !== server.skin ||
+        cloud.nameStyle !== server.nameStyle ||
+        cloud.playerTitle !== server.playerTitle ||
+        cloud.avatarFrame !== server.avatarFrame ||
+        cloud.battleBanner !== server.battleBanner ||
+        cloud.battleStat !== server.battleStat ||
+        cloud.trickFx !== server.trickFx))
   ) {
     return true;
   }

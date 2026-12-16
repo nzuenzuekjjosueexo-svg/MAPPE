@@ -84,6 +84,24 @@ service cloud.firestore {
         ));
     }
 
+    function isValidPendingPack(pack) {
+      return pack is map
+        && pack.keys().hasAll(['id', 'kind', 'source', 'createdAt'])
+        && pack.keys().hasOnly(['id', 'kind', 'source', 'createdAt'])
+        && pack.id is string && pack.id.size() >= 1 && pack.id.size() <= 64
+        && pack.kind in ['standard', 'epic_plus']
+        && pack.source in [
+          'daily_win_1',
+          'daily_win_3',
+          'daily_win_6',
+          'daily_quests',
+          'daily_gift',
+          'shop',
+          'season_reward'
+        ]
+        && pack.createdAt is int && pack.createdAt >= 0 && pack.createdAt <= 9999999999999;
+    }
+
     function isValidPackMeta(meta) {
       return meta is map
         && meta.keys().hasAll([
@@ -112,17 +130,32 @@ service cloud.firestore {
           'pityLegendary',
           'pendingPacks'
         ])
-        && meta.dailyUtcKey is string && meta.dailyUtcKey.size() <= 16
+        && meta.dailyUtcKey is string
+        && meta.dailyUtcKey.size() <= 16
+        && meta.dailyUtcKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && meta.dailyWins is int && meta.dailyWins >= 0 && meta.dailyWins <= 500
-        && meta.dailyMilestonesClaimed is list && meta.dailyMilestonesClaimed.size() <= 3
+        && meta.dailyMilestonesClaimed is list
+        && meta.dailyMilestonesClaimed.size() <= 3
+        && (meta.dailyMilestonesClaimed.size() == 0 || (
+          meta.dailyMilestonesClaimed[0] is int
+          && meta.dailyMilestonesClaimed.hasOnly([1, 3, 6])
+        ))
         && meta.dailyBotCoinWins is int && meta.dailyBotCoinWins >= 0 && meta.dailyBotCoinWins <= 5
         && meta.dailyShopPacksBought is int && meta.dailyShopPacksBought >= 0 && meta.dailyShopPacksBought <= 2
-        && meta.weeklyUtcKey is string && meta.weeklyUtcKey.size() <= 16
+        && meta.weeklyUtcKey is string
+        && meta.weeklyUtcKey.size() <= 16
+        && meta.weeklyUtcKey.matches('^(\\d{4}-W\\d{2}|\\d{4}-\\d{2}-\\d{2})$')
         && meta.weeklyPrestigePacksBought is int && meta.weeklyPrestigePacksBought >= 0 && meta.weeklyPrestigePacksBought <= 1
-        && (meta.questPackUtcKey == null || (meta.questPackUtcKey is string && meta.questPackUtcKey.size() <= 16))
+        && (meta.questPackUtcKey == null || (
+          meta.questPackUtcKey is string
+          && meta.questPackUtcKey.size() <= 16
+          && meta.questPackUtcKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        ))
         && meta.pityMythic is int && meta.pityMythic >= 0 && meta.pityMythic <= 15
         && meta.pityLegendary is int && meta.pityLegendary >= 0 && meta.pityLegendary <= 40
-        && meta.pendingPacks is list && meta.pendingPacks.size() <= 20;
+        && meta.pendingPacks is list
+        && meta.pendingPacks.size() <= 20
+        && (meta.pendingPacks.size() == 0 || isValidPendingPack(meta.pendingPacks[0]));
     }
 
     function isValidSeasonMeta(meta) {
@@ -170,12 +203,17 @@ service cloud.firestore {
           ])
           && meta.pendingReward.seasonId is string && meta.pendingReward.seasonId.matches('^\\d{4}-\\d{2}$')
           && meta.pendingReward.seasonLabel is string && meta.pendingReward.seasonLabel.size() <= 48
-          && meta.pendingReward.tierKey is string && meta.pendingReward.tierKey.size() <= 20
+          && meta.pendingReward.tierKey in ['bois', 'bronze', 'argent', 'or', 'prestige_1', 'prestige_2']
           && meta.pendingReward.tierLabel is string && meta.pendingReward.tierLabel.size() <= 32
           && meta.pendingReward.peakTrophies is int && meta.pendingReward.peakTrophies >= 0 && meta.pendingReward.peakTrophies <= 1000000
           && meta.pendingReward.coins is int && meta.pendingReward.coins >= 0 && meta.pendingReward.coins <= 10000
           && meta.pendingReward.shards is int && meta.pendingReward.shards >= 0 && meta.pendingReward.shards <= 10000
-          && meta.pendingReward.packKinds is list && meta.pendingReward.packKinds.size() <= 3
+          && meta.pendingReward.packKinds is list
+          && meta.pendingReward.packKinds.size() <= 3
+          && (meta.pendingReward.packKinds.size() == 0 || (
+            meta.pendingReward.packKinds[0] is string
+            && meta.pendingReward.packKinds.hasOnly(['standard', 'epic_plus'])
+          ))
           && meta.pendingReward.badgeLabel is string && meta.pendingReward.badgeLabel.size() <= 40
         ))
         && meta.badges is list
@@ -185,6 +223,28 @@ service cloud.firestore {
           && meta.badges[0].size() <= 48
           && meta.badges[0].matches('^\\d{4}-\\d{2}\\|[a-z0-9_]+\\|\\d+\\|\\d+$')
         ));
+    }
+
+    function isValidDailyGiftHistoryEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['dayKey', 'kind', 'amount', 'label'])
+        && entry.keys().hasOnly([
+          'dayKey',
+          'kind',
+          'amount',
+          'packKind',
+          'megaMilestone',
+          'label'
+        ])
+        && entry.dayKey is string
+        && entry.dayKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && entry.kind in ['coins', 'shards', 'pack_standard', 'pack_epic']
+        && entry.amount is int && entry.amount >= 1 && entry.amount <= 100
+        && (!('packKind' in entry) || entry.packKind in ['standard', 'epic_plus'])
+        && (!('megaMilestone' in entry) || entry.megaMilestone == null || (
+          entry.megaMilestone is int && entry.megaMilestone >= 7 && entry.megaMilestone <= 10000
+        ))
+        && entry.label is string && entry.label.size() <= 80;
     }
 
     function isValidDailyMeta(meta) {
@@ -211,17 +271,7 @@ service cloud.firestore {
         ))
         && meta.giftStreakDays is int && meta.giftStreakDays >= 0 && meta.giftStreakDays <= 10000
         && meta.recentGiftHistory is list && meta.recentGiftHistory.size() <= 4
-        && (meta.recentGiftHistory.size() == 0 || (
-          meta.recentGiftHistory[0] is map
-          && meta.recentGiftHistory[0].keys().hasOnly([
-            'dayKey',
-            'kind',
-            'amount',
-            'packKind',
-            'megaMilestone',
-            'label'
-          ])
-        ))
+        && (meta.recentGiftHistory.size() == 0 || isValidDailyGiftHistoryEntry(meta.recentGiftHistory[0]))
         && meta.activePlayDays is int && meta.activePlayDays >= 0 && meta.activePlayDays <= 10000
         && meta.playStreakDays is int && meta.playStreakDays >= 0 && meta.playStreakDays <= 10000
         && (meta.lastPlayUtcKey == null || (
@@ -340,6 +390,14 @@ service cloud.firestore {
         && data.ownerId == request.auth.uid
         && data.avatarUrl is string
         && data.avatarUrl.size() <= 80000
+        && (
+          data.avatarUrl == ''
+          || (
+            data.avatarUrl.size() <= 512
+            && data.avatarUrl.matches('^https://lh3\\.googleusercontent\\.com/[^\\s<>"\'`]+$')
+          )
+          || data.avatarUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$')
+        )
         && data.updatedAt is timestamp;
     }
 

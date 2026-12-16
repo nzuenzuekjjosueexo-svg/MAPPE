@@ -257,13 +257,18 @@ export function SpecialMoment({ moment, onDone }: SpecialMomentProps) {
       centerOf(panelRef.current) ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 };
 
     if (plan.reduced) {
-      sfx.play(m.kind === 'dumpFail' ? 'defeat' : 'victory');
+      sfx.play(
+        m.kind === 'triple7'
+          ? 'triple7'
+          : m.kind === 'dumpSuccess'
+            ? 'dump-ok'
+            : 'dump-fail',
+      );
     } else if (m.kind === 'triple7') {
       at(0, () => sfx.play('card-flip'));
-      at(plan.spinAt, () => sfx.play('card-place'));
+      at(plan.spinAt, () => sfx.play('triple7'));
       at(plan.flashAt, () => {
         setRevealed(true);
-        sfx.play('trick-win');
         haptics.buzz('game-over-win');
         const { x, y } = aim();
         const intensity = fxRef.current;
@@ -271,7 +276,6 @@ export function SpecialMoment({ moment, onDone }: SpecialMomentProps) {
         fx.burst('sparkle', { x, y, intensity, count: 46 });
       });
       at(plan.confettiAt, () => {
-        sfx.play('victory');
         const { x, y } = aim();
         fx.burst('confetti', { x, y, intensity: fxRef.current });
       });
@@ -288,12 +292,12 @@ export function SpecialMoment({ moment, onDone }: SpecialMomentProps) {
         const { x, y } = aim();
         const intensity = fxRef.current;
         if (m.kind === 'dumpSuccess') {
-          sfx.play('victory');
+          sfx.play('dump-ok');
           haptics.buzz('game-over-win');
           fx.shockwave(x, y, intensity, 96);
           fx.burst('sparkle', { x, y, intensity });
         } else {
-          sfx.play('defeat');
+          sfx.play('dump-fail');
           haptics.buzz('game-over-lose');
           fx.shockwave(x, y, intensity, 4);
           fx.burst('ash', { x, y, intensity });

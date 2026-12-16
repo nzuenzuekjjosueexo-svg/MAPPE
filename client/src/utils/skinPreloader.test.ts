@@ -30,11 +30,11 @@ test('allSkinAssetUrls returns 30 assets per skin and empty array for default sk
   assert.deepEqual(withoutFaces, ['/skins/royal/table.svg', '/skins/royal/back.svg']);
 });
 
-test('allSkinPackManifest lists all 17 packs (510 unique files) and every asset exists on disk', () => {
+test('allSkinPackManifest lists all 27 packs (810 unique files) and every asset exists on disk', () => {
   const { packs, allUrls } = allSkinPackManifest();
-  assert.equal(packs.length, 17);
-  assert.equal(allUrls.length, 510);
-  assert.equal(new Set(allUrls).size, 510);
+  assert.equal(packs.length, 27);
+  assert.equal(allUrls.length, 810);
+  assert.equal(new Set(allUrls).size, 810);
 
   const publicDir = path.resolve(process.cwd(), 'client', 'public');
   for (const url of allUrls) {

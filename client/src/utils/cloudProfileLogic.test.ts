@@ -269,3 +269,55 @@ test('dailyMeta normalise les récompenses quotidiennes et déclenche la restaur
   assert.equal(shouldRestoreCloudToServer(emptyServer, withDailyCloud, null, null), true);
   assert.equal(shouldRestoreCloudToServer(withDailyCloud, withDailyCloud, null, null), false);
 });
+
+test('shouldRestoreCloudToServer détecte achats distincts, slots cosmétiques par défaut et préserve fallbackFriends', () => {
+  const serverWithRoyal = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'alice.dupont',
+    gamesPlayed: 4,
+    wins: 2,
+    xp: 600,
+    level: 3,
+    purchasedCosmetics: ['skin:royal'],
+    skin: 'royal',
+    nameStyle: 'classique',
+  });
+
+  // Même longueur de purchasedCosmetics mais contenu différent ('skin:pop-comics' manquant côté serveur)
+  const cloudWithPopComics = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'alice.dupont',
+    gamesPlayed: 4,
+    wins: 2,
+    xp: 600,
+    level: 3,
+    purchasedCosmetics: ['skin:pop-comics'],
+    skin: 'royal',
+    nameStyle: 'cyan-neon',
+  });
+  assert.equal(shouldRestoreCloudToServer(serverWithRoyal, cloudWithPopComics, null, null), true);
+
+  // Même sans aucun autre diff, un slot équipé côté cloud alors que le serveur est à sa valeur par défaut déclenche la restauration
+  const cloudWithNameStyleOnly = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'alice.dupont',
+    gamesPlayed: 4,
+    wins: 2,
+    xp: 600,
+    level: 3,
+    purchasedCosmetics: ['skin:royal'],
+    skin: 'royal',
+    nameStyle: 'cyan-neon',
+  });
+  assert.equal(shouldRestoreCloudToServer(serverWithRoyal, cloudWithNameStyleOnly, null, null), true);
+
+  // fallbackFriends empêche l'écrasement par [] quand friendsOverview n'est pas encore chargé
+  const snapshot = buildCloudSnapshotFromState(
+    'uid-4',
+    null,
+    null,
+    null,
+    'Alice',
+    null,
+    ['#K7M4P9|Syntax Blade'],
+  );
+  assert.deepEqual(snapshot.friends, ['#K7M4P9|Syntax Blade']);
+});
+

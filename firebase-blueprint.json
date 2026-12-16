@@ -69,15 +69,65 @@
         },
         "packMeta": {
           "type": "object",
-          "description": "Daily/weekly progression caps, pity counters, and pending mystery packs queue."
+          "description": "Daily/weekly progression caps, pity counters, and bounded pending mystery packs queue.",
+          "properties": {
+            "dailyUtcKey": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+            "dailyWins": { "type": "integer" },
+            "dailyMilestonesClaimed": { "type": "array", "description": "Milestone IDs (1, 3, 6), max 3." },
+            "dailyBotCoinWins": { "type": "integer" },
+            "dailyShopPacksBought": { "type": "integer" },
+            "weeklyUtcKey": { "type": "string", "maxLength": 16, "pattern": "^(\\d{4}-W\\d{2}|\\d{4}-\\d{2}-\\d{2})$" },
+            "weeklyPrestigePacksBought": { "type": "integer" },
+            "questPackUtcKey": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+            "pityMythic": { "type": "integer" },
+            "pityLegendary": { "type": "integer" },
+            "pendingPacks": { "type": "array", "description": "Pending mystery packs queue (max 20)." }
+          },
+          "required": [
+            "dailyUtcKey",
+            "dailyWins",
+            "dailyMilestonesClaimed",
+            "dailyBotCoinWins",
+            "dailyShopPacksBought",
+            "weeklyUtcKey",
+            "weeklyPrestigePacksBought",
+            "questPackUtcKey",
+            "pityMythic",
+            "pityLegendary",
+            "pendingPacks"
+          ]
         },
         "seasonMeta": {
           "type": "object",
-          "description": "Monthly ranked season peak trophies, pending previous-season reward, and earned season badges."
+          "description": "Monthly ranked season peak trophies, pending previous-season reward, and earned season badges.",
+          "properties": {
+            "seasonId": { "type": "string", "pattern": "^\\d{4}-\\d{2}$" },
+            "seasonPeakTrophies": { "type": "integer" },
+            "seasonGamesPlayed": { "type": "integer" },
+            "pendingReward": { "type": "object", "description": "Optional pending reward for closed previous season." },
+            "badges": { "type": "array", "description": "Claimed season badges (max 24, format YYYY-MM|tier|peak|claimedAt)." }
+          },
+          "required": ["seasonId", "seasonPeakTrophies", "seasonGamesPlayed", "pendingReward", "badges"]
         },
         "dailyMeta": {
           "type": "object",
-          "description": "Daily gift claim streak, active play streak days, and rolling anti-repetition reward history."
+          "description": "Daily gift claim streak, active play streak days, and rolling anti-repetition reward history.",
+          "properties": {
+            "lastGiftClaimUtcKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+            "giftStreakDays": { "type": "integer" },
+            "recentGiftHistory": { "type": "array", "description": "Last 4 daily gifts claimed." },
+            "activePlayDays": { "type": "integer" },
+            "playStreakDays": { "type": "integer" },
+            "lastPlayUtcKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+          },
+          "required": [
+            "lastGiftClaimUtcKey",
+            "giftStreakDays",
+            "recentGiftHistory",
+            "activePlayDays",
+            "playStreakDays",
+            "lastPlayUtcKey"
+          ]
         },
         "cardBack": {
           "type": "string",
@@ -135,11 +185,11 @@
         },
         "achievements": {
           "type": "array",
-          "description": "Unlocked achievement IDs allowlist (max 20 entries)."
+          "description": "Unlocked achievement IDs allowlist (max 20 entries: triple_7_win, dump_all_5, special_move, wins_25, games_50)."
         },
         "purchasedCosmetics": {
           "type": "array",
-          "description": "Cosmetics purchased with gold coins in shop (format '<kind>:<id>', max 100 entries)."
+          "description": "Cosmetics purchased with gold coins or forged with shards (format '<kind>:<id>', max 100 entries)."
         },
         "friends": {
           "type": "array",

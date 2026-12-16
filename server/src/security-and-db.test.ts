@@ -482,7 +482,7 @@ test('Cloud sync hydration : restoreFirebaseProfile restaure stats, ELO, trophé
     assert.equal(restored.user.cardBack, 'or-royal');
     assert.equal(restored.user.preferredTableTheme, 'sable-royal');
 
-    // Vérifie qu'une tentative avec cosmétique non débloqué au niveau 1 est ignorée
+    // Vérifie qu'une tentative avec cosmétique ou skin payant non débloqué est rejetée sans auto-octroi
     const guest2 = await authenticate(undefined);
     const linked2 = await loginOrLinkWithFirebase(guest2.user.userId, {
       uid: 'firebase-cloud-uid-2',
@@ -499,11 +499,15 @@ test('Cloud sync hydration : restoreFirebaseProfile restaure stats, ELO, trophé
         xp: 0,
         playerTitle: 'legende', // niveau élevé requis
         nameStyle: 'chromatique',
+        skin: 'magma', // skin payant non acheté : ne doit jamais être auto-octroyé
+        purchasedCosmetics: [],
       },
     );
     assert.ok(clamped);
     assert.equal(clamped.user.displayName, 'Novice');
     assert.equal(clamped.user.playerTitle, 'aucun');
+    assert.equal(clamped.user.skin, 'aucun');
+    assert.equal(clamped.user.purchasedCosmetics?.includes('skin:magma'), false);
   } finally {
     await store.close();
   }

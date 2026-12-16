@@ -1978,6 +1978,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
 
       try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
         await ensureCosmeticCache(currentUserId);
         const storedStatus = rawName ? null : await getAccountStatus(currentUserId);
         const playerName = (rawName || storedStatus?.displayName?.trim() || 'Joueur').slice(0, 20);
@@ -2273,6 +2278,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       const rawName = sanitizeDisplayText(payload?.playerName);
 
       try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
         await ensureCosmeticCache(currentUserId);
         const storedStatus = rawName ? null : await getAccountStatus(currentUserId);
         const playerName = (rawName || storedStatus?.displayName?.trim() || 'Joueur').slice(0, 20);
@@ -2536,6 +2546,17 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         return;
       }
       const currentUserId = uid();
+      try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
+      } catch (err) {
+        console.error('[room] échec vérification statut spectateur :', err);
+        ack?.(serverError('INTERNAL_ERROR', 'Impossible d’observer ce match pour le moment.'));
+        return;
+      }
       const roomCode = normalizeRoomCode(payload?.roomCode);
       const room = roomCode ? rooms[roomCode] : undefined;
       if (!room) {
@@ -2913,6 +2934,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
       const currentUserId = uid();
       try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
         const result = await createTournament({
           name: payload?.name,
           format: payload?.format,
@@ -2953,6 +2979,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
       const currentUserId = uid();
       try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
         const name = (await getAccountStatus(currentUserId))?.displayName?.trim() || 'Joueur';
         const result = await joinTournament(payload?.tournamentId, currentUserId, name);
         ack?.(result);

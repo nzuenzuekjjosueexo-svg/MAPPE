@@ -113,16 +113,16 @@ export function SkinGallery({
   return (
     <section className="mt-1 space-y-3">
       {ownedOnly ? (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/8 px-3.5 py-2.5 text-xs">
-          <span className="text-slate-200">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/8 px-3.5 py-2.5 text-xs overflow-hidden">
+          <span className="text-slate-200 min-w-0 leading-relaxed">
             Vos skins acquis ({visibleEntries.length}). Débloquez-en davantage via la boutique, les Paquets Mystères ou la Forge.
           </span>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0 min-w-0">
             {onOpenShop && (
               <button
                 type="button"
                 onClick={onOpenShop}
-                className="btn-primary min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap"
+                className="btn-primary inline-flex items-center gap-1.5 min-h-[34px] max-w-full px-3 py-1.5 rounded-lg text-xs font-bold text-left leading-tight"
               >
                 <IconShop className="w-3.5 h-3.5 shrink-0" />
                 <span>Obtenir plus de skins en Boutique</span>
@@ -133,7 +133,7 @@ export function SkinGallery({
               onClick={() => void handleDownloadAll()}
               disabled={downloading}
               className={[
-                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.72rem] font-semibold transition min-h-[34px]',
+                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.72rem] font-semibold transition min-h-[34px] max-w-full whitespace-nowrap',
                 isComplete
                   ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
                   : 'border border-[#00D4FF]/40 bg-[#00D4FF]/12 text-[#7CEBFF]',

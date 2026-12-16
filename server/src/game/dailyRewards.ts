@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import {
   MAX_PENDING_PACKS,
   normalizeEconomyState,
@@ -245,9 +245,13 @@ function pickWeightedCandidate(
   return pool[pool.length - 1]!;
 }
 
+function cryptoRandomFloat(): number {
+  return randomInt(0, 0x1_0000_0000) / 0x1_0000_0000;
+}
+
 export function selectNonRepeatingDailyCandidate(
   recentHistory: readonly DailyGiftHistoryEntry[],
-  rng: () => number = Math.random,
+  rng: () => number = cryptoRandomFloat,
 ): RewardCandidate {
   const window4 = recentHistory.slice(-DAILY_GIFT_HISTORY_WINDOW);
   const window3 = recentHistory.slice(-3);
@@ -345,7 +349,7 @@ export function claimDailyGift(params: {
   idFactory?: () => string;
 }): ClaimDailyGiftResult {
   const nowMs = params.nowMs ?? Date.now();
-  const rng = params.rng ?? Math.random;
+  const rng = params.rng ?? cryptoRandomFloat;
   const idFactory = params.idFactory ?? randomUUID;
 
   const state = normalizeDailyRewardsState(params.dailyRewards);
