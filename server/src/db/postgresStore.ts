@@ -434,11 +434,35 @@ function mapMatch(row: MatchRow): StoredMatch {
   };
 }
 
+export interface PgStructuredConfig {
+  host: string;
+  user: string;
+  password: string;
+  database: string;
+  ssl?: boolean;
+  manageSchema?: boolean;
+}
+
+export type PgConnectionInput = string | PgStructuredConfig;
+
 // [MODIF] Configuration SSL adaptée à Supabase / Neon / Render sans exposer de secrets.
-export function buildPgPoolConfig(connectionString: string): PoolConfig {
+export function buildPgPoolConfig(input: PgConnectionInput): PoolConfig {
+  if (typeof input !== 'string') {
+    return {
+      host: input.host,
+      user: input.user,
+      password: input.password,
+      database: input.database,
+      max: Number(process.env.PG_POOL_MAX) || 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 15_000,
+      ssl: input.ssl ? { rejectUnauthorized: false } : false,
+    };
+  }
+
   let useSsl = true;
   try {
-    const url = new URL(connectionString);
+    const url = new URL(input);
     const sslMode = url.searchParams.get('sslmode');
     if (sslMode === 'disable' || process.env.PGSSLMODE === 'disable') {
       useSsl = false;
@@ -453,7 +477,7 @@ export function buildPgPoolConfig(connectionString: string): PoolConfig {
   }
 
   return {
-    connectionString,
+    connectionString: input,
     max: Number(process.env.PG_POOL_MAX) || 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 8_000,
@@ -462,24 +486,36 @@ export function buildPgPoolConfig(connectionString: string): PoolConfig {
 }
 
 /**
- * [MODIF] Stockage PostgreSQL distant (Supabase, Neon, Render Postgres) via pg.Pool.
+ * [MODIF] Stockage PostgreSQL (Cloud SQL, Supabase, Neon, Render Postgres) via pg.Pool.
  */
 export class PostgresStore implements PersistenceStore {
   private readonly pool: pg.Pool;
+  private readonly manageSchema: boolean;
   private closed = false;
 
-  constructor(connectionString: string) {
-    if (!connectionString.trim()) {
-      throw new Error('DATABASE_URL manquante pour PostgresStore.');
+  constructor(connection: PgConnectionInput) {
+    if (typeof connection === 'string') {
+      if (!connection.trim()) {
+        throw new Error('DATABASE_URL manquante pour PostgresStore.');
+      }
+      this.manageSchema = true;
+    } else {
+      if (!connection.host?.trim() || !connection.database?.trim() || !connection.user?.trim()) {
+        throw new Error('Configuration PostgreSQL structurée (SQL_HOST, SQL_USER, SQL_DB_NAME) incomplète.');
+      }
+      this.manageSchema = Boolean(connection.manageSchema);
     }
-    this.pool = new Pool(buildPgPoolConfig(connectionString));
+    this.pool = new Pool(buildPgPoolConfig(connection));
     this.pool.on('error', (err) => {
       console.error('[postgres] erreur sur client inactif :', err.message);
     });
   }
 
-  /** Crée les tables et index si absents (idempotent). */
+  /** Crée les tables et index si absents (idempotent ; ignoré pour Cloud SQL géré par Drizzle). */
   async init(): Promise<void> {
+    if (!this.manageSchema) {
+      return;
+    }
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS users (
         user_id TEXT PRIMARY KEY,

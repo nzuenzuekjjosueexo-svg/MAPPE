@@ -7,7 +7,7 @@ import compression from 'compression';
 import express from 'express';
 import { Server } from 'socket.io';
 import { registerSocketHandlers } from './socket/handlers.js';
-import { getStore, initStoreAsync } from './db/index.js';
+import { getStore, getStoreKind, initStoreAsync } from './db/index.js';
 import { recover as recoverTournaments } from './tournament/tournamentManager.js';
 import {
   extractClientIpFromHeaders,
@@ -121,7 +121,7 @@ app.use((req, res, next) => {
 app.get('/health', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const start = Date.now();
-  const backend = process.env.DATABASE_URL?.trim() ? 'postgres' : 'sqlite';
+  const backend = getStoreKind();
   try {
     const dbOk = await getStore().ping();
     const latencyMs = Date.now() - start;
