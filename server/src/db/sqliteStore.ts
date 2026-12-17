@@ -2939,7 +2939,65 @@ export class SqliteStore implements PersistenceStore {
     });
   }
 
+  private promoteWaitingCloudFriendLinksSync(userId: string): void {
+    const now = Date.now();
+    const userRow = this.db
+      .prepare('SELECT player_tag FROM users WHERE user_id = ? LIMIT 1')
+      .get(userId) as { player_tag: string | null } | undefined;
+    const myTag = normalizePlayerTag(userRow?.player_tag);
+
+    const promotePair = (otherUserId: string, requestedBy: string) => {
+      if (!otherUserId || otherUserId === userId) return;
+      const [low, high] = userId < otherUserId ? [userId, otherUserId] : [otherUserId, userId];
+      const existing = this.db
+        .prepare('SELECT status FROM friendships WHERE user_low = ? AND user_high = ? LIMIT 1')
+        .get(low, high) as { status: string } | undefined;
+      if (!existing) {
+        this.db
+          .prepare(
+            `INSERT INTO friendships (user_low, user_high, status, requested_by, created_at, updated_at)
+             VALUES (?, ?, 'accepted', ?, ?, ?)`,
+          )
+          .run(low, high, requestedBy, now, now);
+      } else if (existing.status !== 'accepted') {
+        this.db
+          .prepare(
+            "UPDATE friendships SET status = 'accepted', updated_at = ? WHERE user_low = ? AND user_high = ?",
+          )
+          .run(now, low, high);
+      }
+    };
+
+    if (myTag && myTag !== '#000000') {
+      const incoming = this.db
+        .prepare('SELECT owner_user_id FROM cloud_friend_links WHERE friend_tag = ? AND owner_user_id != ?')
+        .all(myTag, userId) as Array<{ owner_user_id: string }>;
+      if (incoming.length > 0) {
+        for (const row of incoming) {
+          promotePair(row.owner_user_id, row.owner_user_id);
+        }
+        this.db.prepare('DELETE FROM cloud_friend_links WHERE friend_tag = ?').run(myTag);
+      }
+    }
+
+    const outgoing = this.db
+      .prepare(
+        `SELECT c.friend_tag, u.user_id AS matched_user_id
+         FROM cloud_friend_links c
+         JOIN users u ON u.player_tag = c.friend_tag
+         WHERE c.owner_user_id = ? AND u.user_id != ?`,
+      )
+      .all(userId, userId) as Array<{ friend_tag: string; matched_user_id: string }>;
+    for (const row of outgoing) {
+      promotePair(row.matched_user_id, userId);
+      this.db
+        .prepare('DELETE FROM cloud_friend_links WHERE owner_user_id = ? AND friend_tag = ?')
+        .run(userId, row.friend_tag);
+    }
+  }
+
   async listFriends(userId: string): Promise<FriendsOverview> {
+    this.promoteWaitingCloudFriendLinksSync(userId);
     const rows = this.db
       .prepare(
         `SELECT f.user_low, f.user_high, f.status, f.requested_by, f.created_at,

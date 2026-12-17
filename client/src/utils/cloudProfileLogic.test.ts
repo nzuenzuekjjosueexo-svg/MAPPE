@@ -319,5 +319,38 @@ test('shouldRestoreCloudToServer détecte achats distincts, slots cosmétiques p
     ['#K7M4P9|Syntax Blade'],
   );
   assert.deepEqual(snapshot.friends, ['#K7M4P9|Syntax Blade']);
-});
 
+  // Plafond à 200 cosmétiques achetés et restauration du skin graffiti acheté après niveau 2 (170 XP)
+  const manyCosmetics = Array.from({ length: 130 }, (_, i) => `skin:item-${i}`);
+  const largeSanitized = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'SyntaxBlade',
+    purchasedCosmetics: manyCosmetics,
+  });
+  assert.equal(largeSanitized.purchasedCosmetics.length, 130);
+
+  const serverAtLevel2 = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'SyntaxBlade',
+    gamesPlayed: 4,
+    wins: 2,
+    xp: 170,
+    level: 2,
+    shards: 50,
+    skin: 'aucun',
+    purchasedCosmetics: [],
+  });
+  const cloudAtLevel3WithGraffiti = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'SyntaxBlade',
+    gamesPlayed: 6,
+    wins: 3,
+    xp: 620,
+    level: 3,
+    shards: 14,
+    skin: 'graffiti',
+    purchasedCosmetics: ['skin:graffiti'],
+    friends: ['#FRND77|OrdiProfil'],
+  });
+  assert.equal(
+    shouldRestoreCloudToServer(serverAtLevel2, cloudAtLevel3WithGraffiti, null, null),
+    true,
+  );
+});

@@ -58,7 +58,7 @@ service cloud.firestore {
 
     function isValidPurchasedCosmeticsList(listVal) {
       return listVal is list
-        && listVal.size() <= 100
+        && listVal.size() <= 200
         && (listVal.size() == 0 || (
           listVal[0] is string
           && listVal[0].size() >= 3
@@ -419,9 +419,12 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidUserProfile(incoming())
         && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
+        && (
+          (('createdAt' in existing()) && existing().createdAt is timestamp && incoming().createdAt == existing().createdAt)
+          || ((!('createdAt' in existing()) || !(existing().createdAt is timestamp)) && incoming().createdAt == request.time)
+        )
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && incoming().diff(existing()).addedKeys().hasOnly([
           'playerTag',
           'displayName',
           'gamesPlayed',
@@ -450,6 +453,39 @@ service cloud.firestore {
           'achievements',
           'purchasedCosmetics',
           'friends',
+          'createdAt',
+          'updatedAt'
+        ])
+        && incoming().diff(existing()).changedKeys().hasOnly([
+          'playerTag',
+          'displayName',
+          'gamesPlayed',
+          'wins',
+          'losses',
+          'triple7Wins',
+          'dumpAllWins',
+          'elo',
+          'xp',
+          'level',
+          'trophies',
+          'coins',
+          'shards',
+          'packMeta',
+          'seasonMeta',
+          'dailyMeta',
+          'cardBack',
+          'preferredTableTheme',
+          'skin',
+          'nameStyle',
+          'playerTitle',
+          'avatarFrame',
+          'battleBanner',
+          'battleStat',
+          'trickFx',
+          'achievements',
+          'purchasedCosmetics',
+          'friends',
+          'createdAt',
           'updatedAt'
         ]);
 

@@ -186,6 +186,44 @@ test(
 
         const reloadedStats = await storeB.getStats(testUserId);
         assert.equal(reloadedStats.coins, purchase.coins);
+
+        // Vérifie aussi achat par éclats (graffiti) + niveau 3 XP + promotion d'amis via listFriends
+        await storeB.restoreProfileSnapshot(testUserId, { shards: 60 });
+        const shardPurchase = await storeB.purchaseCosmetic(testUserId, 'skin', 'graffiti', 'shards');
+        assert.equal(shardPurchase.ok, true);
+        await storeB.setSkin(testUserId, 'graffiti');
+        await storeB.restoreProfileSnapshot(testUserId, {
+          xp: 620,
+          gamesPlayed: 5,
+          wins: 3,
+          friends: ['#PGFRN7|AmiPG'],
+        });
+
+        const friendId = `pg-friend-${randomUUID()}`;
+        try {
+          await storeB.createGuestUser({
+            userId: friendId,
+            deviceToken: `tok-fr-${randomUUID()}`,
+            displayName: 'AmiPG',
+          });
+          await storeB.restoreProfileSnapshot(friendId, {
+            playerTag: '#PGFRN7',
+            displayName: 'AmiPG',
+          });
+
+          const friendsAfter = await storeB.listFriends(testUserId);
+          assert.equal(friendsAfter.friends.length, 1);
+          assert.equal(friendsAfter.friends[0]?.playerTag, '#PGFRN7');
+          assert.equal(friendsAfter.friends[0]?.pendingCloud, undefined);
+
+          const finalUser = await storeB.getUserById(testUserId);
+          const finalStats = await storeB.getStats(testUserId);
+          assert.equal(finalUser?.skin, 'graffiti');
+          assert.ok(finalUser?.purchasedCosmetics?.includes('skin:graffiti'));
+          assert.equal(finalStats.level, 3);
+        } finally {
+          await storeB.deleteUser(friendId).catch(() => false);
+        }
       } finally {
         await storeB.deleteUser(testUserId).catch(() => false);
         await storeB.close();

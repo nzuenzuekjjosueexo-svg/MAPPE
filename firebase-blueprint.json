@@ -189,7 +189,7 @@
         },
         "purchasedCosmetics": {
           "type": "array",
-          "description": "Cosmetics purchased with gold coins or forged with shards (format '<kind>:<id>', max 100 entries)."
+          "description": "Cosmetics purchased with gold coins or forged with shards (format '<kind>:<id>', max 200 entries)."
         },
         "friends": {
           "type": "array",

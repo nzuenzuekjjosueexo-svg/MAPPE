@@ -4,6 +4,7 @@ import {
   getDoc,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -23,13 +24,98 @@ export {
   shouldRestoreCloudToServer,
 } from './cloudProfileLogic';
 
+const CURRENT_PROFILE_KEYS = new Set<string>([
+  'ownerId',
+  'playerTag',
+  'displayName',
+  'gamesPlayed',
+  'wins',
+  'losses',
+  'triple7Wins',
+  'dumpAllWins',
+  'elo',
+  'xp',
+  'level',
+  'trophies',
+  'coins',
+  'shards',
+  'packMeta',
+  'seasonMeta',
+  'dailyMeta',
+  'cardBack',
+  'preferredTableTheme',
+  'skin',
+  'nameStyle',
+  'playerTitle',
+  'avatarFrame',
+  'battleBanner',
+  'battleStat',
+  'trickFx',
+  'achievements',
+  'purchasedCosmetics',
+  'friends',
+  'createdAt',
+  'updatedAt',
+]);
+
 const knownExistingProfiles = new Set<string>();
+const knownCreatedAt = new Map<string, Timestamp>();
+const schemaCleanProfiles = new Set<string>();
 const knownExistingAvatars = new Set<string>();
+
+// Single-flight write serialization per UID so rapid consecutive flushes never
+// race or drop the latest snapshot.
+const inFlightProfileSaves = new Map<string, Promise<void>>();
+const queuedProfileSnapshots = new Map<string, CloudProfileSnapshot>();
 
 function isNotFoundFirestoreError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const code = 'code' in error ? String((error as { code?: unknown }).code) : '';
   return code === 'not-found' || code.endsWith('/not-found');
+}
+
+function isPermissionDeniedFirestoreError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code) : '';
+  return code === 'permission-denied' || code.endsWith('/permission-denied');
+}
+
+function extractValidTimestamp(value: unknown): Timestamp | null {
+  if (value instanceof Timestamp) return value;
+  if (
+    value &&
+    typeof value === 'object' &&
+    typeof (value as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    return value as Timestamp;
+  }
+  return null;
+}
+
+function hasExactCurrentSchema(rawData: Record<string, unknown> | undefined): boolean {
+  if (!rawData) return false;
+  const keys = Object.keys(rawData);
+  if (keys.length !== CURRENT_PROFILE_KEYS.size) return false;
+  for (const k of keys) {
+    if (!CURRENT_PROFILE_KEYS.has(k)) return false;
+  }
+  return extractValidTimestamp(rawData.createdAt) !== null;
+}
+
+export function clearCloudProfileCache(uid?: string): void {
+  if (uid) {
+    knownExistingProfiles.delete(uid);
+    knownCreatedAt.delete(uid);
+    schemaCleanProfiles.delete(uid);
+    knownExistingAvatars.delete(uid);
+    queuedProfileSnapshots.delete(uid);
+    return;
+  }
+  knownExistingProfiles.clear();
+  knownCreatedAt.clear();
+  schemaCleanProfiles.clear();
+  knownExistingAvatars.clear();
+  queuedProfileSnapshots.clear();
 }
 
 function sanitizeAvatarUrlForCloud(avatarUrl: string | null): string {
@@ -90,13 +176,92 @@ export async function loadCloudProfile(uid: string): Promise<CloudProfileSnapsho
     const snap = await getDoc(doc(db, 'users', uid));
     if (!snap.exists()) {
       knownExistingProfiles.delete(uid);
+      knownCreatedAt.delete(uid);
+      schemaCleanProfiles.delete(uid);
       return null;
     }
+    const rawData = snap.data() as Record<string, unknown>;
     knownExistingProfiles.add(uid);
-    const data = snap.data() as Partial<Record<keyof CloudProfileSnapshot, unknown>>;
-    return sanitizeCloudProfileInput(uid, data);
+    const createdAtTs = extractValidTimestamp(rawData.createdAt);
+    if (createdAtTs) {
+      knownCreatedAt.set(uid, createdAtTs);
+    } else {
+      knownCreatedAt.delete(uid);
+    }
+    if (hasExactCurrentSchema(rawData)) {
+      schemaCleanProfiles.add(uid);
+    } else {
+      schemaCleanProfiles.delete(uid);
+    }
+    return sanitizeCloudProfileInput(
+      uid,
+      rawData as Partial<Record<keyof CloudProfileSnapshot, unknown>>,
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+async function performSaveCloudProfile(
+  uid: string,
+  snapshot: CloudProfileSnapshot,
+): Promise<void> {
+  const clean = sanitizeCloudProfileInput(uid, snapshot);
+  const path = `users/${uid}`;
+  const ref = doc(db, 'users', uid);
+
+  const writeFullCleanDoc = async (preservedCreatedAt: Timestamp | null) => {
+    await setDoc(ref, {
+      ...clean,
+      createdAt: preservedCreatedAt ?? serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    knownExistingProfiles.add(uid);
+    schemaCleanProfiles.add(uid);
+    if (preservedCreatedAt) {
+      knownCreatedAt.set(uid, preservedCreatedAt);
+    }
+  };
+
+  try {
+    if (knownExistingProfiles.has(uid) && schemaCleanProfiles.has(uid)) {
+      try {
+        await updateDoc(ref, buildProfileUpdateFields(clean));
+        return;
+      } catch (err) {
+        if (!isNotFoundFirestoreError(err) && !isPermissionDeniedFirestoreError(err)) {
+          throw err;
+        }
+        knownExistingProfiles.delete(uid);
+        schemaCleanProfiles.delete(uid);
+      }
+    }
+
+    if (knownExistingProfiles.has(uid) && knownCreatedAt.has(uid)) {
+      await writeFullCleanDoc(knownCreatedAt.get(uid) ?? null);
+      return;
+    }
+
+    const existing = await getDoc(ref);
+    if (!existing.exists()) {
+      await writeFullCleanDoc(null);
+      return;
+    }
+
+    const existingCreatedAt = extractValidTimestamp(existing.data()?.createdAt);
+    if (hasExactCurrentSchema(existing.data() as Record<string, unknown>)) {
+      if (existingCreatedAt) knownCreatedAt.set(uid, existingCreatedAt);
+      knownExistingProfiles.add(uid);
+      schemaCleanProfiles.add(uid);
+      await updateDoc(ref, buildProfileUpdateFields(clean));
+      return;
+    }
+
+    // Legacy document or missing/invalid createdAt: perform full non-merged setDoc
+    // to strip deprecated keys and migrate cleanly to the current schema.
+    await writeFullCleanDoc(existingCreatedAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -105,35 +270,27 @@ export async function saveCloudProfile(
   snapshot: CloudProfileSnapshot,
 ): Promise<void> {
   if (!uid) return;
-  const clean = sanitizeCloudProfileInput(uid, snapshot);
-  const path = `users/${uid}`;
-  const ref = doc(db, 'users', uid);
+  queuedProfileSnapshots.set(uid, snapshot);
 
-  try {
-    if (knownExistingProfiles.has(uid)) {
-      try {
-        await updateDoc(ref, buildProfileUpdateFields(clean));
-        return;
-      } catch (err) {
-        if (!isNotFoundFirestoreError(err)) throw err;
-        knownExistingProfiles.delete(uid);
-      }
-    }
-
-    const existing = await getDoc(ref);
-    if (!existing.exists()) {
-      await setDoc(ref, {
-        ...clean,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, buildProfileUpdateFields(clean));
-    }
-    knownExistingProfiles.add(uid);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+  const active = inFlightProfileSaves.get(uid);
+  if (active) {
+    return active;
   }
+
+  const runner = (async () => {
+    try {
+      while (queuedProfileSnapshots.has(uid)) {
+        const nextSnapshot = queuedProfileSnapshots.get(uid)!;
+        queuedProfileSnapshots.delete(uid);
+        await performSaveCloudProfile(uid, nextSnapshot);
+      }
+    } finally {
+      inFlightProfileSaves.delete(uid);
+    }
+  })();
+
+  inFlightProfileSaves.set(uid, runner);
+  return runner;
 }
 
 export async function loadCloudAvatar(uid: string): Promise<string | null> {
@@ -174,6 +331,7 @@ export async function saveCloudAvatar(
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        schemaCleanProfiles.add(uid);
       }
       knownExistingProfiles.add(uid);
     }
@@ -212,8 +370,7 @@ export async function saveCloudAvatar(
 
 export async function deleteCloudProfile(uid: string): Promise<void> {
   if (!uid) return;
-  knownExistingProfiles.delete(uid);
-  knownExistingAvatars.delete(uid);
+  clearCloudProfileCache(uid);
   try {
     await deleteDoc(doc(db, 'users', uid, 'media', 'avatar')).catch(() => undefined);
     await deleteDoc(doc(db, 'users', uid));

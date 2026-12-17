@@ -122,6 +122,10 @@ test('firestore.rules enforces all Eight Pillars and blueprint boundaries', () =
   assert.match(rules, /allow list:\s*if false;/);
   assert.match(rules, /request\.time/);
   assert.match(rules, /affectedKeys\(\)\.hasOnly\(/);
+  assert.match(rules, /addedKeys\(\)\.hasOnly\(/);
+  assert.match(rules, /changedKeys\(\)\.hasOnly\(/);
+  assert.match(rules, /listVal\.size\(\) <= 200/);
+  assert.match(rules, /!\('createdAt' in existing\(\)\) \|\| !\(existing\(\)\.createdAt is timestamp\)/);
   assert.match(rules, /exists\(\/databases\/\$\(database\)\/documents\/users\/\$\(userId\)\)/);
   assert.match(rules, /mediaId == 'avatar'/);
 

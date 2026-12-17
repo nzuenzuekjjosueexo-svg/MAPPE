@@ -461,6 +461,7 @@ export function buildPgPoolConfig(input: PgConnectionInput): PoolConfig {
   }
 
   let useSsl = true;
+  let connectionString = input;
   try {
     const url = new URL(input);
     const sslMode = url.searchParams.get('sslmode');
@@ -471,13 +472,16 @@ export function buildPgPoolConfig(input: PgConnectionInput): PoolConfig {
       process.env.PGSSLMODE !== 'require'
     ) {
       useSsl = false;
+    } else if (sslMode === 'require' || sslMode === 'prefer' || sslMode === 'allow') {
+      url.searchParams.delete('sslmode');
+      connectionString = url.toString();
     }
   } catch {
     useSsl = process.env.PGSSLMODE !== 'disable';
   }
 
   return {
-    connectionString: input,
+    connectionString,
     max: Number(process.env.PG_POOL_MAX) || 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 8_000,
@@ -3055,7 +3059,59 @@ export class PostgresStore implements PersistenceStore {
     return out;
   }
 
+  private async promoteWaitingCloudFriendLinks(userId: string): Promise<void> {
+    const now = Date.now();
+    const userRes = await this.pool.query<{ player_tag: string | null }>(
+      'SELECT player_tag FROM users WHERE user_id = $1 LIMIT 1',
+      [userId],
+    );
+    const myTag = normalizePlayerTag(userRes.rows[0]?.player_tag);
+
+    const promotePair = async (otherUserId: string, requestedBy: string) => {
+      if (!otherUserId || otherUserId === userId) return;
+      const [low, high] = userId < otherUserId ? [userId, otherUserId] : [otherUserId, userId];
+      await this.pool.query(
+        `INSERT INTO friendships (user_low, user_high, status, requested_by, created_at, updated_at)
+         VALUES ($1, $2, 'accepted', $3, $4, $5)
+         ON CONFLICT (user_low, user_high) DO UPDATE SET
+           status = 'accepted',
+           updated_at = EXCLUDED.updated_at
+         WHERE friendships.status != 'accepted'`,
+        [low, high, requestedBy, now, now],
+      );
+    };
+
+    if (myTag && myTag !== '#000000') {
+      const incoming = await this.pool.query<{ owner_user_id: string }>(
+        'SELECT owner_user_id FROM cloud_friend_links WHERE friend_tag = $1 AND owner_user_id != $2',
+        [myTag, userId],
+      );
+      if (incoming.rows.length > 0) {
+        for (const row of incoming.rows) {
+          await promotePair(row.owner_user_id, row.owner_user_id);
+        }
+        await this.pool.query('DELETE FROM cloud_friend_links WHERE friend_tag = $1', [myTag]);
+      }
+    }
+
+    const outgoing = await this.pool.query<{ friend_tag: string; matched_user_id: string }>(
+      `SELECT c.friend_tag, u.user_id AS matched_user_id
+       FROM cloud_friend_links c
+       JOIN users u ON u.player_tag = c.friend_tag
+       WHERE c.owner_user_id = $1 AND u.user_id != $1`,
+      [userId],
+    );
+    for (const row of outgoing.rows) {
+      await promotePair(row.matched_user_id, userId);
+      await this.pool.query(
+        'DELETE FROM cloud_friend_links WHERE owner_user_id = $1 AND friend_tag = $2',
+        [userId, row.friend_tag],
+      );
+    }
+  }
+
   async listFriends(userId: string): Promise<FriendsOverview> {
+    await this.promoteWaitingCloudFriendLinks(userId);
     const res = await this.pool.query<{
       status: string;
       requested_by: string;

@@ -465,7 +465,7 @@ export function sanitizeCloudProfileInput(
         .map((k) => k.trim().toLowerCase())
         .filter((k) => /^[a-z_]+:[a-z0-9\-]+$/.test(k) && k.length <= 64),
     ),
-  ).slice(0, 100);
+  ).slice(0, 200);
 
   const friends = sanitizeFriendsList(raw.friends);
 

@@ -102,6 +102,15 @@ test('buildPgPoolConfig active SSL pour Postgres distant et le désactive en loc
     'postgresql://user:pass@db.internal:5432/lamappe?sslmode=disable',
   );
   assert.equal(disabledQueryCfg.ssl, false);
+
+  const neonRequireCfg = buildPgPoolConfig(
+    'postgresql://user:pass@ep-cool-123.eu-west-2.aws.neon.tech/neondb?sslmode=require',
+  );
+  assert.deepEqual(neonRequireCfg.ssl, { rejectUnauthorized: false });
+  assert.equal(
+    neonRequireCfg.connectionString,
+    'postgresql://user:pass@ep-cool-123.eu-west-2.aws.neon.tech/neondb',
+  );
 });
 
 test('Identity & SqliteStore : création, revendication, connexion et suppression complète', async () => {
@@ -513,3 +522,96 @@ test('Cloud sync hydration : restoreFirebaseProfile restaure stats, ELO, trophé
   }
 });
 
+test('Persistance promo graffiti (éclats), niveau 3 XP et promotion cloud_friend_links via listFriends', async () => {
+  const store = initStore({ filename: ':memory:' });
+  try {
+    // 1. Profil A (téléphone) atteint le niveau 3 (XP >= 240) et restaure un ami (#TAG_PC) avant même que B soit lié
+    const phoneGuest = await authenticate(undefined);
+    const phoneLinked = await loginOrLinkWithFirebase(phoneGuest.user.userId, {
+      uid: 'uid-syntaxblade-phone',
+      email: 'phone@exemple.com',
+      emailVerified: true,
+      name: 'SyntaxBlade',
+    });
+    const phoneId = phoneLinked.userId!;
+
+    const pcGuest = await authenticate(undefined);
+    const pcLinked = await loginOrLinkWithFirebase(pcGuest.user.userId, {
+      uid: 'uid-pc-ordi',
+      email: 'pc@exemple.com',
+      emailVerified: true,
+      name: 'OrdiProfil',
+    });
+    const pcId = pcLinked.userId!;
+    const pcStatus = await store.getUserById(pcId);
+    assert.ok(pcStatus?.playerTag);
+
+    // 2. Achat du skin graffiti via éclats
+    await store.restoreProfileSnapshot(pcId, { shards: 50 });
+    const graffitiBuy = await store.purchaseCosmetic(pcId, 'skin', 'graffiti', 'shards');
+    assert.equal(graffitiBuy.ok, true);
+    assert.ok(graffitiBuy.purchasedCosmetics.includes('skin:graffiti'));
+    await store.setSkin(pcId, 'graffiti');
+
+    // 3. Restauration sur un serveur où A a été lié et possède B en ami cloud par son tag
+    await restoreFirebaseProfile(
+      phoneId,
+      { uid: 'uid-syntaxblade-phone', email: 'phone@exemple.com', name: 'SyntaxBlade', emailVerified: true },
+      {
+        displayName: 'SyntaxBlade',
+        gamesPlayed: 6,
+        wins: 3,
+        xp: 620,
+        friends: [`${pcStatus.playerTag}|OrdiProfil`],
+      },
+    );
+
+    const restoredPhone = await store.getStats(phoneId);
+    assert.equal(restoredPhone.level, 3);
+    assert.equal(restoredPhone.xp, 620);
+
+    // Vérifie qu'un serveur vierge gardant un cloud_friend_link le promeut dès que listFriends est appelé côté ami
+    const orphanGuest = await authenticate(undefined);
+    const orphanLinked = await loginOrLinkWithFirebase(orphanGuest.user.userId, {
+      uid: 'uid-orphan-friend',
+      email: 'orphan@exemple.com',
+      emailVerified: true,
+      name: 'Orphan',
+    });
+    const orphanId = orphanLinked.userId!;
+    await restoreFirebaseProfile(
+      orphanId,
+      { uid: 'uid-orphan-friend', email: null, name: 'Orphan', emailVerified: true },
+      {
+        displayName: 'Orphan',
+        friends: ['#FUTUR7|FutureFriend'],
+      },
+    );
+    const beforeFriendExists = await store.listFriends(orphanId);
+    assert.equal(beforeFriendExists.friends[0]?.pendingCloud, true);
+
+    const futureGuest = await authenticate(undefined);
+    await restoreFirebaseProfile(
+      futureGuest.user.userId,
+      { uid: 'uid-syntaxblade-phone', email: null, name: null, emailVerified: true },
+      { displayName: 'Ignore' },
+    );
+    // Crée directement l'utilisateur cible portant #FUTUR7 et vérifie que listFriends promeut cloud_friend_links -> accepted
+    const futureUser = await store.restoreProfileSnapshot(futureGuest.user.userId, {
+      playerTag: '#FUTUR7',
+      displayName: 'FutureFriend',
+    });
+    assert.equal(futureUser?.user.playerTag, '#FUTUR7');
+    const afterFriendExists = await store.listFriends(orphanId);
+    assert.equal(afterFriendExists.friends.length, 1);
+    assert.equal(afterFriendExists.friends[0]?.pendingCloud, undefined);
+    assert.equal(afterFriendExists.friends[0]?.playerTag, '#FUTUR7');
+
+    // Vérifie aussi que le skin graffiti acheté côté PC survit à restoreFirebaseProfile
+    const pcCheck = await store.getUserById(pcId);
+    assert.equal(pcCheck?.skin, 'graffiti');
+    assert.ok(pcCheck?.purchasedCosmetics?.includes('skin:graffiti'));
+  } finally {
+    await store.close();
+  }
+});
