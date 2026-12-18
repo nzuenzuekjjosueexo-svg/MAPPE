@@ -158,8 +158,14 @@
     background-image:
       radial-gradient(54rem 24rem at 22% 108%, rgba(37, 99, 235, 0.14), transparent 70%),
       radial-gradient(48rem 24rem at 82% 108%, rgba(0, 212, 255, 0.1), transparent 70%);
-    background-attachment: fixed;
+    background-attachment: scroll;
     -webkit-font-smoothing: antialiased;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    body {
+      background-attachment: fixed;
+    }
   }
 
   /* Verrou plein écran : posé uniquement pendant la partie. */
@@ -266,10 +272,12 @@
       filter 0.2s ease,
       box-shadow 0.2s ease;
   }
-  .btn-primary:hover:not(:disabled) {
-    filter: brightness(1.06);
-    transform: translateY(-1px);
-    box-shadow: 0 8px 24px rgba(0, 212, 255, 0.32);
+  @media (hover: hover) and (pointer: fine) {
+    .btn-primary:hover:not(:disabled) {
+      filter: brightness(1.06);
+      transform: translateY(-1px);
+      box-shadow: 0 8px 24px rgba(0, 212, 255, 0.32);
+    }
   }
   .btn-primary:active:not(:disabled) {
     transform: scale(0.985);
@@ -293,9 +301,11 @@
       background-color 0.2s ease,
       border-color 0.2s ease;
   }
-  .btn-secondary:hover:not(:disabled) {
-    background: #222634;
-    border-color: rgba(255, 255, 255, 0.16);
+  @media (hover: hover) and (pointer: fine) {
+    .btn-secondary:hover:not(:disabled) {
+      background: #222634;
+      border-color: rgba(255, 255, 255, 0.16);
+    }
   }
   .btn-secondary:disabled {
     opacity: 0.42;
@@ -326,8 +336,10 @@
     color: #8d98a8;
     border: 1px solid transparent;
   }
-  .seg-btn[data-active='false']:hover {
-    color: #f8fafc;
+  @media (hover: hover) and (pointer: fine) {
+    .seg-btn[data-active='false']:hover {
+      color: #f8fafc;
+    }
   }
 
   /* Contenu réservé aux lecteurs d'écran. */
@@ -351,6 +363,13 @@
     padding-right: calc(0.75rem + var(--sar));
     padding-bottom: calc(0.75rem + var(--sab));
     padding-left: calc(0.75rem + var(--sal));
+  }
+
+  @media (max-width: 1023px) {
+    .mobile-hub-shell .app-shell {
+      padding-top: 0.5rem;
+      padding-bottom: calc(4.75rem + var(--sab));
+    }
   }
 
   .app-shell--game {
@@ -436,9 +455,13 @@
     min-height: 44px;
   }
 
-  .card[data-interactive='true']:hover .card__lift,
   .card[data-interactive='true']:focus-within .card__lift {
     --lift: calc(var(--card-w) * -0.18);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .card[data-interactive='true']:hover .card__lift {
+      --lift: calc(var(--card-w) * -0.18);
+    }
   }
 
   .card[data-selected='true'] .card__lift {
@@ -768,9 +791,13 @@
   .hand-fan--flat .card[data-size] {
     --card-w: var(--mobile-card-w, var(--cw-xl));
   }
-  .hand-fan--flat .card[data-interactive='true']:hover .card__lift,
   .hand-fan--flat .card[data-interactive='true']:focus-within .card__lift {
     --lift: 0px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .hand-fan--flat .card[data-interactive='true']:hover .card__lift {
+      --lift: 0px;
+    }
   }
   .hand-fan--flat .card[data-selected='true'] .card__lift {
     --lift: calc(var(--card-w) * -0.18);
@@ -1739,6 +1766,13 @@
     flex-wrap: nowrap;
   }
 
+  @media (max-width: 430px) {
+    .hand-actions {
+      flex-wrap: wrap;
+      gap: 0.35rem;
+    }
+  }
+
   .game-alert {
     grid-area: board;
     align-self: start;
@@ -2259,9 +2293,11 @@
       color var(--hover-ms) ease-out,
       background-color var(--hover-ms) ease-out;
   }
-  .side-panel__close:hover {
-    color: #fff;
-    background: rgba(255, 255, 255, 0.1);
+  @media (hover: hover) and (pointer: fine) {
+    .side-panel__close:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.1);
+    }
   }
 
   .side-panel__body {

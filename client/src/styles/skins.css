@@ -148,10 +148,12 @@
     transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
   }
 
-  .skin-card:hover:not([aria-disabled='true']) {
-    transform: translateY(-1px);
-    background: #222634;
-    border-color: color-mix(in oklab, var(--skin-accent, #00d4ff) 55%, transparent);
+  @media (hover: hover) and (pointer: fine) {
+    .skin-card:hover:not([aria-disabled='true']) {
+      transform: translateY(-1px);
+      background: #222634;
+      border-color: color-mix(in oklab, var(--skin-accent, #00d4ff) 55%, transparent);
+    }
   }
 
   .skin-card[aria-pressed='true'] {

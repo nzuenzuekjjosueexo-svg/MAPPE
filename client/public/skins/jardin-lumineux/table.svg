@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Jardin Lumineux">
+  <defs>
+    <radialGradient id="jlTbl" cx="50%" cy="48%" r="70%">
+      <stop offset="0" stop-color="#172c27"/>
+      <stop offset="0.6" stop-color="#0d1816"/>
+      <stop offset="1" stop-color="#070d0c"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#jlTbl)"/>
+  <g fill="none" stroke="#c5a467" opacity="0.3">
+    <ellipse cx="800" cy="500" rx="580" ry="325" stroke-width="2.2"/>
+    <circle cx="800" cy="500" r="190" stroke-width="1.8"/>
+  </g>
+  <g opacity="0.22">
+    <circle cx="240" cy="210" r="90" fill="#fb7185"/>
+    <circle cx="1360" cy="210" r="90" fill="#2dd4bf"/>
+    <circle cx="240" cy="790" r="90" fill="#2dd4bf"/>
+    <circle cx="1360" cy="790" r="90" fill="#fb7185"/>
+  </g>
+</svg>

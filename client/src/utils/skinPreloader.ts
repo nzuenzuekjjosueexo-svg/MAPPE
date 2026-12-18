@@ -9,6 +9,7 @@
 
 import { RANKS, SUITS } from '../types';
 import { SKIN_CACHE_NAME, requestSwCacheSkinPack } from '../pwa';
+import { isNativePlatform } from './native';
 import { SKINS, cardFaceUrl, resolveSkin, skinAssetUrl, type SkinId } from './skins';
 
 export interface SkinPackManifestEntry {
@@ -33,6 +34,7 @@ export interface PreloadSkinOptions {
 }
 
 const PRELOAD_BATCH_SIZE = 8;
+const MAX_RETAINED_IMAGES = 75;
 
 const retainedImages = new Map<string, HTMLImageElement>();
 const readyUrls = new Set<string>();
@@ -164,7 +166,14 @@ export function orderUrlsWithPriority(
  */
 export function preloadAssetUrl(url: string | null | undefined): Promise<boolean> {
   if (!url) return Promise.resolve(false);
-  if (readyUrls.has(url)) return Promise.resolve(true);
+  if (readyUrls.has(url)) {
+    const existingImg = retainedImages.get(url);
+    if (existingImg) {
+      retainedImages.delete(url);
+      retainedImages.set(url, existingImg);
+    }
+    return Promise.resolve(true);
+  }
   if (typeof window === 'undefined' || typeof Image === 'undefined') {
     return Promise.resolve(false);
   }
@@ -182,6 +191,15 @@ export function preloadAssetUrl(url: string | null | undefined): Promise<boolean
       settled = true;
       inFlight.delete(url);
       if (ok && img.naturalWidth > 0) {
+        if (retainedImages.has(url)) {
+          retainedImages.delete(url);
+        } else if (retainedImages.size >= MAX_RETAINED_IMAGES) {
+          const oldestUrl = retainedImages.keys().next().value;
+          if (oldestUrl !== undefined) {
+            retainedImages.delete(oldestUrl);
+            readyUrls.delete(oldestUrl);
+          }
+        }
         retainedImages.set(url, img);
         markAssetReady(url);
         resolve(true);
@@ -293,6 +311,9 @@ export function preloadPlayerVisuals(
 export async function getLocalSkinCacheStatus(): Promise<LocalSkinCacheStatus> {
   const { allUrls } = allSkinPackManifest();
   const total = allUrls.length;
+  if (isNativePlatform()) {
+    return { cached: total, total, complete: total > 0 };
+  }
   if (typeof window === 'undefined' || !('caches' in window)) {
     const memReady = allUrls.filter((u) => readyUrls.has(u)).length;
     return { cached: memReady, total, complete: total > 0 && memReady >= total };

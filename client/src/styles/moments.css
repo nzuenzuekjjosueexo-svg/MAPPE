@@ -94,7 +94,7 @@
 .intro-stage {
   position: relative;
   width: min(100%, 62rem);
-  height: min(78vh, 34rem);
+  height: min(78dvh, 34rem);
 }
 
 /* — Les joueurs entrent en scène sous forme de Carte de combat — */
@@ -523,7 +523,6 @@
   0% {
     opacity: 0;
     transform: translate(var(--from-x, 0px), var(--from-y, 0px)) scale(0.72);
-    filter: blur(4px);
   }
   70% {
     opacity: 1;
@@ -531,20 +530,17 @@
   100% {
     opacity: 1;
     transform: none;
-    filter: none;
   }
 }
 
 @keyframes intro-title {
   0% {
     opacity: 0;
-    transform: scale(1.35);
-    filter: blur(10px);
+    transform: scale(1.28);
   }
   22% {
     opacity: 1;
     transform: scale(1);
-    filter: none;
   }
   72% {
     opacity: 1;
@@ -553,20 +549,17 @@
   100% {
     opacity: 0;
     transform: scale(0.88);
-    filter: blur(6px);
   }
 }
 
 @keyframes intro-digit {
   0% {
     opacity: 0;
-    transform: scale(1.75);
-    filter: blur(8px);
+    transform: scale(1.65);
   }
   18% {
     opacity: 1;
     transform: scale(1);
-    filter: none;
   }
   62% {
     opacity: 1;
@@ -610,7 +603,6 @@
   0% {
     opacity: 0;
     transform: translateY(52px) scale(0.8);
-    filter: blur(3px);
   }
   65% {
     opacity: 1;
@@ -618,7 +610,6 @@
   100% {
     opacity: 1;
     transform: none;
-    filter: none;
   }
 }
 
@@ -652,12 +643,10 @@
   0% {
     opacity: 0;
     transform: scale(0.6);
-    filter: blur(10px);
   }
   60% {
     opacity: 1;
     transform: scale(1.08);
-    filter: none;
   }
   100% {
     opacity: 1;

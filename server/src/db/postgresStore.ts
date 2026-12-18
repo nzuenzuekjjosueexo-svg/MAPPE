@@ -434,11 +434,36 @@ function mapMatch(row: MatchRow): StoredMatch {
   };
 }
 
+export interface PgStructuredConfig {
+  host: string;
+  user: string;
+  password: string;
+  database: string;
+  ssl?: boolean;
+  manageSchema?: boolean;
+}
+
+export type PgConnectionInput = string | PgStructuredConfig;
+
 // [MODIF] Configuration SSL adaptée à Supabase / Neon / Render sans exposer de secrets.
-export function buildPgPoolConfig(connectionString: string): PoolConfig {
+export function buildPgPoolConfig(input: PgConnectionInput): PoolConfig {
+  if (typeof input !== 'string') {
+    return {
+      host: input.host,
+      user: input.user,
+      password: input.password,
+      database: input.database,
+      max: Number(process.env.PG_POOL_MAX) || 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 15_000,
+      ssl: input.ssl ? { rejectUnauthorized: false } : false,
+    };
+  }
+
   let useSsl = true;
+  let connectionString = input;
   try {
-    const url = new URL(connectionString);
+    const url = new URL(input);
     const sslMode = url.searchParams.get('sslmode');
     if (sslMode === 'disable' || process.env.PGSSLMODE === 'disable') {
       useSsl = false;
@@ -447,6 +472,9 @@ export function buildPgPoolConfig(connectionString: string): PoolConfig {
       process.env.PGSSLMODE !== 'require'
     ) {
       useSsl = false;
+    } else if (sslMode === 'require' || sslMode === 'prefer' || sslMode === 'allow') {
+      url.searchParams.delete('sslmode');
+      connectionString = url.toString();
     }
   } catch {
     useSsl = process.env.PGSSLMODE !== 'disable';
@@ -462,24 +490,36 @@ export function buildPgPoolConfig(connectionString: string): PoolConfig {
 }
 
 /**
- * [MODIF] Stockage PostgreSQL distant (Supabase, Neon, Render Postgres) via pg.Pool.
+ * [MODIF] Stockage PostgreSQL (Cloud SQL, Supabase, Neon, Render Postgres) via pg.Pool.
  */
 export class PostgresStore implements PersistenceStore {
   private readonly pool: pg.Pool;
+  private readonly manageSchema: boolean;
   private closed = false;
 
-  constructor(connectionString: string) {
-    if (!connectionString.trim()) {
-      throw new Error('DATABASE_URL manquante pour PostgresStore.');
+  constructor(connection: PgConnectionInput) {
+    if (typeof connection === 'string') {
+      if (!connection.trim()) {
+        throw new Error('DATABASE_URL manquante pour PostgresStore.');
+      }
+      this.manageSchema = true;
+    } else {
+      if (!connection.host?.trim() || !connection.database?.trim() || !connection.user?.trim()) {
+        throw new Error('Configuration PostgreSQL structurée (SQL_HOST, SQL_USER, SQL_DB_NAME) incomplète.');
+      }
+      this.manageSchema = Boolean(connection.manageSchema);
     }
-    this.pool = new Pool(buildPgPoolConfig(connectionString));
+    this.pool = new Pool(buildPgPoolConfig(connection));
     this.pool.on('error', (err) => {
       console.error('[postgres] erreur sur client inactif :', err.message);
     });
   }
 
-  /** Crée les tables et index si absents (idempotent). */
+  /** Crée les tables et index si absents (idempotent ; ignoré pour Cloud SQL géré par Drizzle). */
   async init(): Promise<void> {
+    if (!this.manageSchema) {
+      return;
+    }
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS users (
         user_id TEXT PRIMARY KEY,
@@ -1781,84 +1821,6 @@ export class PostgresStore implements PersistenceStore {
         wins,
         Math.max(curStats.dumpAllWins, clamp(input.dumpAllWins, 0, 1_000_000, 0)),
       );
-      const maxPlausibleXp = Math.max(curStats.xp, gamesPlayed * 5000 + 500);
-      const xp = Math.min(
-        maxPlausibleXp,
-        Math.max(curStats.xp, clamp(input.xp, 0, 100_000_000, 0)),
-      );
-      const level = levelFromXp(xp);
-      const maxPlausibleTrophies = Math.max(curStats.trophies, wins * 35 + 250);
-      const trophies = isFreshServerProfile
-        ? Math.min(maxPlausibleTrophies, clamp(input.trophies, 0, 1_000_000, curStats.trophies))
-        : Math.min(maxPlausibleTrophies, Math.max(curStats.trophies, clamp(input.trophies, 0, 1_000_000, 0)));
-      const elo =
-        isFreshServerProfile && curStats.elo === ELO_DEFAULT && input.elo !== undefined
-          ? clamp(input.elo, 100, 3_500, ELO_DEFAULT)
-          : curStats.elo;
-      const winStreak = Math.min(
-        wins,
-        Math.max(curStats.winStreak ?? 0, clamp(input.winStreak, 0, 10_000, 0)),
-      );
-      const bestWinStreak = Math.min(
-        wins,
-        Math.max(curStats.bestWinStreak ?? 0, winStreak, clamp(input.bestWinStreak, 0, 10_000, 0)),
-      );
-      const koraWins = Math.min(
-        gamesPlayed,
-        Math.max(curStats.koraWins ?? 0, clamp(input.koraWins, 0, 100_000, 0)),
-      );
-      const curCoins = Math.max(0, curStats.coins ?? 0);
-      const maxPlausibleCoins = Math.max(curCoins, wins * 120 + gamesPlayed * 15 + 1_000);
-      const coins = isFreshServerProfile
-        ? Math.min(maxPlausibleCoins, Math.max(curCoins, clamp(input.coins, 0, 100_000_000, curCoins)))
-        : Math.min(maxPlausibleCoins, Math.max(curCoins, clamp(input.coins, 0, 100_000_000, 0)));
-
-      const curShards = Math.max(0, curStats.shards ?? 0);
-      const maxPlausibleShards = Math.max(curShards, wins * 50 + gamesPlayed * 10 + 400);
-      const shards = isFreshServerProfile
-        ? Math.min(maxPlausibleShards, Math.max(curShards, clamp(input.shards, 0, 10_000_000, curShards)))
-        : Math.min(maxPlausibleShards, Math.max(curShards, clamp(input.shards, 0, 10_000_000, 0)));
-
-      const now = Date.now();
-      const serverEcon = normalizeEconomyState(curStats.economy, now);
-      const economy =
-        isFreshServerProfile && input.packMeta
-          ? normalizeEconomyState(input.packMeta, now)
-          : serverEcon;
-      const baseSeason =
-        isFreshServerProfile && input.seasonMeta
-          ? normalizeUserSeasonState(input.seasonMeta, trophies, now)
-          : normalizeUserSeasonState(curStats.seasonState, trophies, now);
-      const rolledSeason = evaluateSeasonRollover(baseSeason, trophies, now);
-      const seasonState = rolledSeason.nextState;
-
-      const mergedAch = new Set<AchievementId>(existing.achievements ?? []);
-      if (Array.isArray(input.achievements)) {
-        for (const a of input.achievements) {
-          if (a === 'special_move' && (koraWins >= 1 || gamesPlayed >= 1)) {
-            mergedAch.add(a);
-          }
-        }
-      }
-      if (triple7Wins >= 1) mergedAch.add('triple_7_win');
-      if (dumpAllWins >= 5) mergedAch.add('dump_all_5');
-      if (koraWins >= 1) mergedAch.add('special_move');
-      if (wins >= 25) mergedAch.add('wins_25');
-      if (gamesPlayed >= 50) mergedAch.add('games_50');
-      const achievements = Array.from(mergedAch);
-
-      const mergedPurchased = new Set<string>(existing.purchasedCosmetics ?? []);
-      if (Array.isArray(input.purchasedCosmetics)) {
-        for (const key of input.purchasedCosmetics) {
-          if (isValidPurchaseKey(key)) mergedPurchased.add(key);
-        }
-      }
-
-      const cleanName = input.displayName ? sanitizeDisplayText(input.displayName).slice(0, 20) : '';
-      const displayName =
-        cleanName && (!existing.displayName || isFreshServerProfile)
-          ? cleanName
-          : existing.displayName;
 
       const baseDaily = normalizeDailyRewardsState(curStats.dailyRewards);
       const cloudDaily = input.dailyRewards
@@ -1892,6 +1854,159 @@ export class PostgresStore implements PersistenceStore {
           }
         : baseDaily;
 
+      const maxPlausibleXp = Math.max(
+        curStats.xp,
+        gamesPlayed * 3500 +
+          8_500 +
+          dailyRewards.activePlayDays * 1_500 +
+          dailyRewards.giftStreakDays * 1_000,
+      );
+      const xp = Math.min(
+        maxPlausibleXp,
+        Math.max(curStats.xp, clamp(input.xp, 0, 100_000_000, 0)),
+      );
+      const level = levelFromXp(xp);
+      const cloudGames = clamp(input.gamesPlayed, 0, 1_000_000, 0);
+      const cloudXp = clamp(input.xp, 0, 100_000_000, 0);
+      const cloudHasMoreProgress =
+        isFreshServerProfile || cloudGames > curStats.gamesPlayed || cloudXp > curStats.xp;
+
+      const maxPlausibleTrophies = Math.max(curStats.trophies, wins * 35 + 250);
+      const trophies = isFreshServerProfile
+        ? Math.min(maxPlausibleTrophies, clamp(input.trophies, 0, 1_000_000, curStats.trophies))
+        : Math.min(maxPlausibleTrophies, Math.max(curStats.trophies, clamp(input.trophies, 0, 1_000_000, 0)));
+      const elo =
+        isFreshServerProfile && curStats.elo === ELO_DEFAULT && input.elo !== undefined
+          ? clamp(input.elo, 100, 3_500, ELO_DEFAULT)
+          : curStats.elo;
+      const winStreak = Math.min(
+        wins,
+        Math.max(curStats.winStreak ?? 0, clamp(input.winStreak, 0, 10_000, 0)),
+      );
+      const bestWinStreak = Math.min(
+        wins,
+        Math.max(curStats.bestWinStreak ?? 0, winStreak, clamp(input.bestWinStreak, 0, 10_000, 0)),
+      );
+      const koraWins = Math.min(
+        gamesPlayed,
+        Math.max(curStats.koraWins ?? 0, clamp(input.koraWins, 0, 100_000, 0)),
+      );
+      const curCoins = Math.max(0, curStats.coins ?? 0);
+      const maxPlausibleCoins = Math.max(
+        curCoins,
+        wins * 120 +
+          gamesPlayed * 15 +
+          dailyRewards.activePlayDays * 150 +
+          dailyRewards.giftStreakDays * 100 +
+          1_000,
+      );
+      const coins = isFreshServerProfile
+        ? Math.min(maxPlausibleCoins, Math.max(curCoins, clamp(input.coins, 0, 100_000_000, curCoins)))
+        : Math.min(maxPlausibleCoins, Math.max(curCoins, clamp(input.coins, 0, 100_000_000, 0)));
+
+      const curShards = Math.max(0, curStats.shards ?? 0);
+      const maxPlausibleShards = Math.max(
+        curShards,
+        wins * 50 +
+          gamesPlayed * 10 +
+          dailyRewards.activePlayDays * 80 +
+          dailyRewards.giftStreakDays * 50 +
+          500,
+      );
+      const shards = isFreshServerProfile
+        ? Math.min(maxPlausibleShards, Math.max(curShards, clamp(input.shards, 0, 10_000_000, curShards)))
+        : Math.min(maxPlausibleShards, Math.max(curShards, clamp(input.shards, 0, 10_000_000, 0)));
+
+      const now = Date.now();
+      const serverEcon = normalizeEconomyState(curStats.economy, now);
+      let economy = serverEcon;
+      if (isFreshServerProfile && input.packMeta) {
+        economy = normalizeEconomyState(input.packMeta, now);
+      } else if (input.packMeta) {
+        const cloudEcon = normalizeEconomyState(input.packMeta, now);
+        const mergedPacks = [...serverEcon.pendingPacks];
+        if (cloudHasMoreProgress) {
+          const seenPackIds = new Set(mergedPacks.map((p) => p.id));
+          for (const pack of cloudEcon.pendingPacks) {
+            if (!seenPackIds.has(pack.id) && mergedPacks.length < 20) {
+              mergedPacks.push(pack);
+              seenPackIds.add(pack.id);
+            }
+          }
+        }
+        economy = {
+          ...serverEcon,
+          pityMythic: Math.max(serverEcon.pityMythic, cloudEcon.pityMythic),
+          pityLegendary: Math.max(serverEcon.pityLegendary, cloudEcon.pityLegendary),
+          pendingPacks: mergedPacks,
+        };
+      }
+
+      const serverSeason = normalizeUserSeasonState(curStats.seasonState, trophies, now);
+      let baseSeason = serverSeason;
+      if (isFreshServerProfile && input.seasonMeta) {
+        baseSeason = normalizeUserSeasonState(input.seasonMeta, trophies, now);
+      } else if (input.seasonMeta) {
+        const cloudSeason = normalizeUserSeasonState(input.seasonMeta, trophies, now);
+        const badgeBySeason = new Map(serverSeason.badges.map((b) => [b.seasonId, b]));
+        for (const badge of cloudSeason.badges) {
+          if (!badgeBySeason.has(badge.seasonId)) {
+            badgeBySeason.set(badge.seasonId, badge);
+          }
+        }
+        baseSeason = {
+          ...serverSeason,
+          seasonPeakTrophies:
+            cloudSeason.seasonId === serverSeason.seasonId
+              ? Math.max(serverSeason.seasonPeakTrophies, cloudSeason.seasonPeakTrophies, trophies)
+              : Math.max(serverSeason.seasonPeakTrophies, trophies),
+          seasonGamesPlayed:
+            cloudSeason.seasonId === serverSeason.seasonId
+              ? Math.max(serverSeason.seasonGamesPlayed, cloudSeason.seasonGamesPlayed)
+              : serverSeason.seasonGamesPlayed,
+          pendingReward:
+            serverSeason.pendingReward ??
+            (cloudHasMoreProgress ? cloudSeason.pendingReward : null),
+          badges: Array.from(badgeBySeason.values()).slice(-24),
+        };
+      }
+      const rolledSeason = evaluateSeasonRollover(baseSeason, trophies, now);
+      const seasonState = rolledSeason.nextState;
+
+      const mergedAch = new Set<AchievementId>(existing.achievements ?? []);
+      if (Array.isArray(input.achievements)) {
+        for (const a of input.achievements) {
+          if (a === 'special_move' && (koraWins >= 1 || gamesPlayed >= 1)) {
+            mergedAch.add(a);
+          } else if (a === 'triple_7_win' && (triple7Wins >= 1 || gamesPlayed >= 1)) {
+            mergedAch.add(a);
+          } else if (a === 'wins_25' && wins >= 25) {
+            mergedAch.add(a);
+          } else if (a === 'games_50' && gamesPlayed >= 50) {
+            mergedAch.add(a);
+          }
+        }
+      }
+      if (triple7Wins >= 1) mergedAch.add('triple_7_win');
+      if (dumpAllWins >= 5) mergedAch.add('dump_all_5');
+      if (koraWins >= 1) mergedAch.add('special_move');
+      if (wins >= 25) mergedAch.add('wins_25');
+      if (gamesPlayed >= 50) mergedAch.add('games_50');
+      const achievements = Array.from(mergedAch);
+
+      const mergedPurchased = new Set<string>(existing.purchasedCosmetics ?? []);
+      if (Array.isArray(input.purchasedCosmetics)) {
+        for (const key of input.purchasedCosmetics) {
+          if (isValidPurchaseKey(key)) mergedPurchased.add(key);
+        }
+      }
+
+      const cleanName = input.displayName ? sanitizeDisplayText(input.displayName).slice(0, 20) : '';
+      const displayName =
+        cleanName && (!existing.displayName || isFreshServerProfile || cloudHasMoreProgress)
+          ? cleanName
+          : existing.displayName;
+
       const unlockStats: CosmeticUnlockStats = {
         trophies,
         wins,
@@ -1904,22 +2019,21 @@ export class PostgresStore implements PersistenceStore {
         playStreakDays: dailyRewards.playStreakDays,
       };
 
-      const skinCandidate = isSkinId(input.skin) ? input.skin : existing.skin;
       const purchasedCosmetics = ensureEquippedSkinInPurchased(
-        skinCandidate,
+        existing.skin,
         Array.from(mergedPurchased),
       );
 
       const cardBack: CardBackId =
         isCardBackId(input.cardBack) &&
-        (isFreshServerProfile || existing.cardBack === DEFAULT_CARD_BACK) &&
+        (isFreshServerProfile || existing.cardBack === DEFAULT_CARD_BACK || cloudHasMoreProgress) &&
         isCosmeticUnlocked('card_back', input.cardBack, level, achievements, unlockStats, purchasedCosmetics)
           ? input.cardBack
           : existing.cardBack;
 
       const preferredTableTheme: TableTheme | null =
         isTableTheme(input.preferredTableTheme) &&
-        (isFreshServerProfile || existing.preferredTableTheme === null) &&
+        (isFreshServerProfile || existing.preferredTableTheme === null || cloudHasMoreProgress) &&
         isCosmeticUnlocked(
           'table_theme',
           input.preferredTableTheme,
@@ -1933,14 +2047,16 @@ export class PostgresStore implements PersistenceStore {
 
       const skin: SkinId =
         isSkinId(input.skin) &&
-        (isFreshServerProfile || existing.skin === DEFAULT_SKIN) &&
+        (isFreshServerProfile || existing.skin === DEFAULT_SKIN || cloudHasMoreProgress) &&
         isCosmeticUnlocked('skin', input.skin, level, achievements, unlockStats, purchasedCosmetics)
           ? input.skin
           : existing.skin;
 
       const nameStyle: NameStyleId =
         isNameStyleId(input.nameStyle) &&
-        (isFreshServerProfile || (existing.nameStyle ?? DEFAULT_NAME_STYLE) === DEFAULT_NAME_STYLE) &&
+        (isFreshServerProfile ||
+          (existing.nameStyle ?? DEFAULT_NAME_STYLE) === DEFAULT_NAME_STYLE ||
+          cloudHasMoreProgress) &&
         isCosmeticUnlocked('name_style', input.nameStyle, level, achievements, unlockStats, purchasedCosmetics)
           ? input.nameStyle
           : (existing.nameStyle ?? DEFAULT_NAME_STYLE);
@@ -1948,7 +2064,8 @@ export class PostgresStore implements PersistenceStore {
       const playerTitle: PlayerTitleId =
         isPlayerTitleId(input.playerTitle) &&
         (isFreshServerProfile ||
-          (existing.playerTitle ?? DEFAULT_PLAYER_TITLE) === DEFAULT_PLAYER_TITLE) &&
+          (existing.playerTitle ?? DEFAULT_PLAYER_TITLE) === DEFAULT_PLAYER_TITLE ||
+          cloudHasMoreProgress) &&
         isCosmeticUnlocked('player_title', input.playerTitle, level, achievements, unlockStats, purchasedCosmetics)
           ? input.playerTitle
           : (existing.playerTitle ?? DEFAULT_PLAYER_TITLE);
@@ -1956,7 +2073,8 @@ export class PostgresStore implements PersistenceStore {
       const avatarFrame: AvatarFrameId =
         isAvatarFrameId(input.avatarFrame) &&
         (isFreshServerProfile ||
-          (existing.avatarFrame ?? DEFAULT_AVATAR_FRAME) === DEFAULT_AVATAR_FRAME) &&
+          (existing.avatarFrame ?? DEFAULT_AVATAR_FRAME) === DEFAULT_AVATAR_FRAME ||
+          cloudHasMoreProgress) &&
         isCosmeticUnlocked('avatar_frame', input.avatarFrame, level, achievements, unlockStats, purchasedCosmetics)
           ? input.avatarFrame
           : (existing.avatarFrame ?? DEFAULT_AVATAR_FRAME);
@@ -1964,7 +2082,8 @@ export class PostgresStore implements PersistenceStore {
       const battleBanner: BattleBannerId =
         isBattleBannerId(input.battleBanner) &&
         (isFreshServerProfile ||
-          (existing.battleBanner ?? DEFAULT_BATTLE_BANNER) === DEFAULT_BATTLE_BANNER) &&
+          (existing.battleBanner ?? DEFAULT_BATTLE_BANNER) === DEFAULT_BATTLE_BANNER ||
+          cloudHasMoreProgress) &&
         isCosmeticUnlocked('battle_banner', input.battleBanner, level, achievements, unlockStats, purchasedCosmetics)
           ? input.battleBanner
           : (existing.battleBanner ?? DEFAULT_BATTLE_BANNER);
@@ -1972,14 +2091,17 @@ export class PostgresStore implements PersistenceStore {
       const battleStat: BattleStatId =
         isBattleStatId(input.battleStat) &&
         (isFreshServerProfile ||
-          (existing.battleStat ?? DEFAULT_BATTLE_STAT) === DEFAULT_BATTLE_STAT) &&
+          (existing.battleStat ?? DEFAULT_BATTLE_STAT) === DEFAULT_BATTLE_STAT ||
+          cloudHasMoreProgress) &&
         isCosmeticUnlocked('battle_stat', input.battleStat, level, achievements, unlockStats, purchasedCosmetics)
           ? input.battleStat
           : (existing.battleStat ?? DEFAULT_BATTLE_STAT);
 
       const trickFx: TrickFxId =
         isTrickFxId(input.trickFx) &&
-        (isFreshServerProfile || (existing.trickFx ?? DEFAULT_TRICK_FX) === DEFAULT_TRICK_FX) &&
+        (isFreshServerProfile ||
+          (existing.trickFx ?? DEFAULT_TRICK_FX) === DEFAULT_TRICK_FX ||
+          cloudHasMoreProgress) &&
         isCosmeticUnlocked('trick_fx', input.trickFx, level, achievements, unlockStats, purchasedCosmetics)
           ? input.trickFx
           : (existing.trickFx ?? DEFAULT_TRICK_FX);
@@ -2937,7 +3059,59 @@ export class PostgresStore implements PersistenceStore {
     return out;
   }
 
+  private async promoteWaitingCloudFriendLinks(userId: string): Promise<void> {
+    const now = Date.now();
+    const userRes = await this.pool.query<{ player_tag: string | null }>(
+      'SELECT player_tag FROM users WHERE user_id = $1 LIMIT 1',
+      [userId],
+    );
+    const myTag = normalizePlayerTag(userRes.rows[0]?.player_tag);
+
+    const promotePair = async (otherUserId: string, requestedBy: string) => {
+      if (!otherUserId || otherUserId === userId) return;
+      const [low, high] = userId < otherUserId ? [userId, otherUserId] : [otherUserId, userId];
+      await this.pool.query(
+        `INSERT INTO friendships (user_low, user_high, status, requested_by, created_at, updated_at)
+         VALUES ($1, $2, 'accepted', $3, $4, $5)
+         ON CONFLICT (user_low, user_high) DO UPDATE SET
+           status = 'accepted',
+           updated_at = EXCLUDED.updated_at
+         WHERE friendships.status != 'accepted'`,
+        [low, high, requestedBy, now, now],
+      );
+    };
+
+    if (myTag && myTag !== '#000000') {
+      const incoming = await this.pool.query<{ owner_user_id: string }>(
+        'SELECT owner_user_id FROM cloud_friend_links WHERE friend_tag = $1 AND owner_user_id != $2',
+        [myTag, userId],
+      );
+      if (incoming.rows.length > 0) {
+        for (const row of incoming.rows) {
+          await promotePair(row.owner_user_id, row.owner_user_id);
+        }
+        await this.pool.query('DELETE FROM cloud_friend_links WHERE friend_tag = $1', [myTag]);
+      }
+    }
+
+    const outgoing = await this.pool.query<{ friend_tag: string; matched_user_id: string }>(
+      `SELECT c.friend_tag, u.user_id AS matched_user_id
+       FROM cloud_friend_links c
+       JOIN users u ON u.player_tag = c.friend_tag
+       WHERE c.owner_user_id = $1 AND u.user_id != $1`,
+      [userId],
+    );
+    for (const row of outgoing.rows) {
+      await promotePair(row.matched_user_id, userId);
+      await this.pool.query(
+        'DELETE FROM cloud_friend_links WHERE owner_user_id = $1 AND friend_tag = $2',
+        [userId, row.friend_tag],
+      );
+    }
+  }
+
   async listFriends(userId: string): Promise<FriendsOverview> {
+    await this.promoteWaitingCloudFriendLinks(userId);
     const res = await this.pool.query<{
       status: string;
       requested_by: string;

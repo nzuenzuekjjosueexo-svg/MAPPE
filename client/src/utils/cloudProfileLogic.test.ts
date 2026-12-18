@@ -269,3 +269,88 @@ test('dailyMeta normalise les récompenses quotidiennes et déclenche la restaur
   assert.equal(shouldRestoreCloudToServer(emptyServer, withDailyCloud, null, null), true);
   assert.equal(shouldRestoreCloudToServer(withDailyCloud, withDailyCloud, null, null), false);
 });
+
+test('shouldRestoreCloudToServer détecte achats distincts, slots cosmétiques par défaut et préserve fallbackFriends', () => {
+  const serverWithRoyal = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'alice.dupont',
+    gamesPlayed: 4,
+    wins: 2,
+    xp: 600,
+    level: 3,
+    purchasedCosmetics: ['skin:royal'],
+    skin: 'royal',
+    nameStyle: 'classique',
+  });
+
+  // Même longueur de purchasedCosmetics mais contenu différent ('skin:pop-comics' manquant côté serveur)
+  const cloudWithPopComics = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'alice.dupont',
+    gamesPlayed: 4,
+    wins: 2,
+    xp: 600,
+    level: 3,
+    purchasedCosmetics: ['skin:pop-comics'],
+    skin: 'royal',
+    nameStyle: 'cyan-neon',
+  });
+  assert.equal(shouldRestoreCloudToServer(serverWithRoyal, cloudWithPopComics, null, null), true);
+
+  // Même sans aucun autre diff, un slot équipé côté cloud alors que le serveur est à sa valeur par défaut déclenche la restauration
+  const cloudWithNameStyleOnly = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'alice.dupont',
+    gamesPlayed: 4,
+    wins: 2,
+    xp: 600,
+    level: 3,
+    purchasedCosmetics: ['skin:royal'],
+    skin: 'royal',
+    nameStyle: 'cyan-neon',
+  });
+  assert.equal(shouldRestoreCloudToServer(serverWithRoyal, cloudWithNameStyleOnly, null, null), true);
+
+  // fallbackFriends empêche l'écrasement par [] quand friendsOverview n'est pas encore chargé
+  const snapshot = buildCloudSnapshotFromState(
+    'uid-4',
+    null,
+    null,
+    null,
+    'Alice',
+    null,
+    ['#K7M4P9|Syntax Blade'],
+  );
+  assert.deepEqual(snapshot.friends, ['#K7M4P9|Syntax Blade']);
+
+  // Plafond à 200 cosmétiques achetés et restauration du skin graffiti acheté après niveau 2 (170 XP)
+  const manyCosmetics = Array.from({ length: 130 }, (_, i) => `skin:item-${i}`);
+  const largeSanitized = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'SyntaxBlade',
+    purchasedCosmetics: manyCosmetics,
+  });
+  assert.equal(largeSanitized.purchasedCosmetics.length, 130);
+
+  const serverAtLevel2 = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'SyntaxBlade',
+    gamesPlayed: 4,
+    wins: 2,
+    xp: 170,
+    level: 2,
+    shards: 50,
+    skin: 'aucun',
+    purchasedCosmetics: [],
+  });
+  const cloudAtLevel3WithGraffiti = sanitizeCloudProfileInput('uid-4', {
+    displayName: 'SyntaxBlade',
+    gamesPlayed: 6,
+    wins: 3,
+    xp: 620,
+    level: 3,
+    shards: 14,
+    skin: 'graffiti',
+    purchasedCosmetics: ['skin:graffiti'],
+    friends: ['#FRND77|OrdiProfil'],
+  });
+  assert.equal(
+    shouldRestoreCloudToServer(serverAtLevel2, cloudAtLevel3WithGraffiti, null, null),
+    true,
+  );
+});

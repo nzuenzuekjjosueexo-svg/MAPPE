@@ -1,4 +1,4 @@
-import { PostgresStore } from './postgresStore.js';
+import { PostgresStore, type PgConnectionInput } from './postgresStore.js';
 import { SqliteStore, type SqliteStoreOptions } from './sqliteStore.js';
 import type { PersistenceStore } from './types.js';
 
@@ -25,16 +25,41 @@ export function getStoreKind(): 'postgres' | 'sqlite' {
   return backendKind;
 }
 
+export function resolvePostgresConnectionInput(): PgConnectionInput | null {
+  const sqlHost = process.env.SQL_HOST?.trim();
+  const sqlDbName = process.env.SQL_DB_NAME?.trim();
+  const sqlUser = process.env.SQL_USER?.trim();
+  const sqlPassword = process.env.SQL_PASSWORD ?? '';
+
+  if (sqlHost && sqlDbName && sqlUser) {
+    return {
+      host: sqlHost,
+      user: sqlUser,
+      password: sqlPassword,
+      database: sqlDbName,
+      ssl: false,
+      manageSchema: false,
+    };
+  }
+
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (databaseUrl) {
+    return databaseUrl;
+  }
+
+  return null;
+}
+
 /**
- * [MODIF] Sélectionne automatiquement PostgreSQL si `DATABASE_URL` est défini,
- * sinon SQLite local (aucune config requise en développement).
+ * Sélectionne automatiquement Cloud SQL (SQL_*), PostgreSQL externe (DATABASE_URL),
+ * sinon SQLite local (aucune config requise en développement hors cloud).
  */
 export async function initStoreAsync(
   options: SqliteStoreOptions = {},
 ): Promise<{ store: PersistenceStore; kind: 'postgres' | 'sqlite' }> {
-  const databaseUrl = process.env.DATABASE_URL?.trim();
-  if (databaseUrl) {
-    const pgStore = new PostgresStore(databaseUrl);
+  const pgConfig = resolvePostgresConnectionInput();
+  if (pgConfig) {
+    const pgStore = new PostgresStore(pgConfig);
     await pgStore.init();
     store = pgStore;
     backendKind = 'postgres';

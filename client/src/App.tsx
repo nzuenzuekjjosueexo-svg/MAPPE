@@ -7,10 +7,23 @@ import { FriendsModal } from './components/FriendsModal';
 import { PublicProfileModal } from './components/PublicProfileModal';
 import { MysteryPackModal } from './components/MysteryPackModal';
 import { DailyGiftModal } from './components/DailyGiftModal';
+import { RulesPanel } from './components/RulesPanel';
+import { SettingsPanel } from './components/SettingsPanel';
+import {
+  HUB_VIEWS,
+  MobileBottomNav,
+  MobileTopBar,
+  type HubView,
+} from './components/MobileAppChrome';
 import type { PackKind } from './types';
 import { useGame } from './hooks/useGame';
 import { applyPwaGlobalStatus, derivePwaStatus } from './utils/pwaStatusSync';
 import { forceSyncPwaAssets } from './pwa';
+import {
+  exitNativeApp,
+  initNativeChrome,
+  subscribeNativeBackButton,
+} from './utils/native';
 import {
   clearLocalPlayerName,
   persistLocalPlayerName,
@@ -121,6 +134,9 @@ export function App() {
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [mysteryPackModalOpen, setMysteryPackModalOpen] = useState(false);
   const [dailyGiftOpen, setDailyGiftOpen] = useState(false);
+  const [mobileDrawer, setMobileDrawer] = useState<'none' | 'rules' | 'settings'>('none');
+  const [exitToastVisible, setExitToastVisible] = useState(false);
+  const lastBackExitAttemptRef = useRef(0);
   const tutorialOpenRef = useRef(tutorialOpen);
   tutorialOpenRef.current = tutorialOpen;
 
@@ -128,9 +144,36 @@ export function App() {
   const appViewRef = useRef(appView);
   appViewRef.current = appView;
 
+  const modalStateRef = useRef({
+    friendsOpen,
+    mysteryPackModalOpen,
+    dailyGiftOpen,
+    mobileDrawer,
+    hasPublicProfile: Boolean(game.publicProfile),
+    joinedViaQuickMatch: game.joinedViaQuickMatch,
+    isTournamentRoom: Boolean(game.room?.tournamentId),
+  });
+  modalStateRef.current = {
+    friendsOpen,
+    mysteryPackModalOpen,
+    dailyGiftOpen,
+    mobileDrawer,
+    hasPublicProfile: Boolean(game.publicProfile),
+    joinedViaQuickMatch: game.joinedViaQuickMatch,
+    isTournamentRoom: Boolean(game.room?.tournamentId),
+  };
+
+  useEffect(() => {
+    void initNativeChrome();
+  }, []);
+
   useEffect(() => {
     if (appView === 'waiting' || appView === 'game') {
       setTutorialOpen(false);
+      setMobileDrawer('none');
+    }
+    if (appView !== 'game' && typeof document !== 'undefined') {
+      delete document.body.dataset.inGame;
     }
   }, [appView]);
 
@@ -195,6 +238,66 @@ export function App() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, [clearError, closeTableBrowser, exitTournamentView, setAppView]);
+
+  useEffect(() => {
+    let toastTimer: number | null = null;
+    const unsub = subscribeNativeBackButton(() => {
+      const m = modalStateRef.current;
+      if (m.hasPublicProfile) {
+        game.closePublicProfile();
+        return;
+      }
+      if (m.friendsOpen) {
+        setFriendsOpen(false);
+        return;
+      }
+      if (m.mysteryPackModalOpen) {
+        setMysteryPackModalOpen(false);
+        return;
+      }
+      if (m.dailyGiftOpen) {
+        setDailyGiftOpen(false);
+        return;
+      }
+      if (m.mobileDrawer !== 'none') {
+        setMobileDrawer('none');
+        return;
+      }
+      if (tutorialOpenRef.current) {
+        setTutorialOpen(false);
+        return;
+      }
+      const cur = appViewRef.current;
+      if (cur === 'waiting') {
+        if (m.isTournamentRoom) void game.returnToTournament();
+        else if (m.joinedViaQuickMatch) void game.cancelQuickMatch();
+        else void game.leaveRoom();
+        return;
+      }
+      if (SUB_VIEWS.has(cur)) {
+        if (cur === 'tables') closeTableBrowser();
+        else if (cur === 'tournaments') exitTournamentView();
+        else {
+          clearError();
+          setAppView('home');
+        }
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBackExitAttemptRef.current < 2000) {
+        void exitNativeApp();
+        return;
+      }
+      lastBackExitAttemptRef.current = now;
+      setExitToastVisible(true);
+      if (toastTimer !== null) window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => setExitToastVisible(false), 2000);
+    });
+    return () => {
+      unsub();
+      if (toastTimer !== null) window.clearTimeout(toastTimer);
+    };
+  }, [clearError, closeTableBrowser, exitTournamentView, game, setAppView]);
 
   const handleJoinTable = useCallback(
     (code: string) => {
@@ -296,6 +399,38 @@ export function App() {
   const closeTutorial = useCallback(() => {
     setTutorialOpen(false);
   }, []);
+
+  const navigateHubView = useCallback(
+    (target: HubView) => {
+      clearError();
+      if (target === 'home') {
+        if (appViewRef.current === 'tables') closeTableBrowser();
+        else if (appViewRef.current === 'tournaments') exitTournamentView();
+        else setAppView('home');
+        return;
+      }
+      if (target === 'tables') {
+        void game.openTableBrowser();
+        return;
+      }
+      if (target === 'tournaments') {
+        void game.openTournaments();
+        return;
+      }
+      if (target === 'leaderboard') {
+        void game.openLeaderboard();
+        return;
+      }
+      if (target === 'shop') {
+        void openShop();
+        return;
+      }
+      if (target === 'profile') {
+        openProfile();
+      }
+    },
+    [clearError, closeTableBrowser, exitTournamentView, game, openProfile, openShop, setAppView],
+  );
 
   const renderScreen = () => {
     if (tutorialOpen) {
@@ -610,11 +745,62 @@ export function App() {
     }
   }, [game.appView]);
 
+  const showMobileHubChrome = !tutorialOpen && HUB_VIEWS.has(game.appView);
+
   return (
     <>
-      <Suspense fallback={null}>{renderScreen()}</Suspense>
+      {showMobileHubChrome && (
+        <MobileTopBar
+          activeView={game.appView}
+          playerName={playerName}
+          account={game.account}
+          rank={game.rank}
+          level={game.progression?.level ?? game.stats?.level ?? 1}
+          coins={game.stats?.coins ?? game.cosmetics?.coins ?? 0}
+          connected={game.connected}
+          incomingFriendCount={game.friends?.incoming.length ?? 0}
+          onNavigate={navigateHubView}
+          onBackFromTables={closeTableBrowser}
+          onOpenFriends={() => setFriendsOpen(true)}
+          onOpenRules={() => setMobileDrawer('rules')}
+          onOpenSettings={() => setMobileDrawer('settings')}
+        />
+      )}
+
+      <div className={showMobileHubChrome ? 'mobile-hub-shell' : undefined}>
+        <Suspense fallback={null}>{renderScreen()}</Suspense>
+      </div>
+
+      {showMobileHubChrome && (
+        <MobileBottomNav
+          activeView={game.appView}
+          connected={game.connected}
+          pendingPacksCount={
+            game.stats?.economy?.pendingPacks?.length ??
+            game.cosmetics?.economy?.pendingPacks?.length ??
+            0
+          }
+          hasPendingSeasonReward={Boolean(game.stats?.seasonState?.pendingReward)}
+          dailyGiftAvailable={game.dailyGiftStatus?.canClaimToday !== false}
+          onNavigate={navigateHubView}
+        />
+      )}
+
       <FxLayer />
       <OfflineIndicator />
+
+      <RulesPanel
+        open={mobileDrawer === 'rules'}
+        onClose={() => setMobileDrawer('none')}
+        onStartTutorial={() => {
+          setMobileDrawer('none');
+          openTutorial();
+        }}
+      />
+      <SettingsPanel
+        open={mobileDrawer === 'settings'}
+        onClose={() => setMobileDrawer('none')}
+      />
 
       <FriendsModal
         open={friendsOpen}
@@ -669,12 +855,24 @@ export function App() {
         onClose={() => setDailyGiftOpen(false)}
       />
 
+      {exitToastVisible &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="status"
+            className="fixed left-1/2 -translate-x-1/2 bottom-[calc(4.75rem+var(--sab))] z-[90] px-4 py-2 rounded-full bg-[#1b1f2c]/95 border border-white/15 text-xs font-semibold text-slate-100 shadow-2xl whitespace-nowrap"
+          >
+            Appuyez encore pour quitter La Mappe
+          </div>,
+          document.body,
+        )}
+
       {game.roomInvite &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
             role="status"
-            className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl bg-[#151822]/95 backdrop-blur-md border border-[#00D4FF]/45 p-4 shadow-2xl animate-pop-in space-y-2.5"
+            className="fixed bottom-[calc(4.5rem+var(--sab))] lg:bottom-4 right-[calc(1rem+var(--sar))] z-50 max-w-sm rounded-2xl bg-[#151822]/95 backdrop-blur-md border border-[#00D4FF]/45 p-4 shadow-2xl animate-pop-in space-y-2.5"
           >
             <p className="text-xs font-bold text-slate-50">
               {game.roomInvite.fromName} vous invite à sa table ({game.roomInvite.roomCode})
@@ -704,7 +902,7 @@ export function App() {
         createPortal(
           <div
             role="status"
-            className="fixed top-4 right-4 z-50 max-w-sm rounded-2xl bg-[#151822]/95 backdrop-blur-md border border-emerald-400/45 p-4 shadow-2xl animate-pop-in space-y-2"
+            className="fixed top-[calc(3.85rem+var(--sat))] lg:top-4 right-[calc(1rem+var(--sar))] z-50 max-w-sm rounded-2xl bg-[#151822]/95 backdrop-blur-md border border-emerald-400/45 p-4 shadow-2xl animate-pop-in space-y-2"
           >
             <div className="flex items-start justify-between gap-3">
               <div>

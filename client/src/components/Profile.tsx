@@ -404,7 +404,7 @@ export function Profile({
   return (
     <div className="app-shell">
       <div className="w-full max-w-4xl mx-auto px-2 sm:px-5 py-3.5 sm:py-6 animate-fade-in min-w-0 space-y-4">
-        <header className="flex items-center justify-between gap-3">
+        <header className="hidden lg:flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBack}
@@ -521,9 +521,9 @@ export function Profile({
                 <span className="text-[#B4BECB] font-mono tabular-nums text-[0.72rem]">
                   {activeProg
                     ? activeProg.isMaxLevel
-                      ? `${activeProg.xp} XP · Max`
-                      : `${activeProg.xpIntoLevel} / ${activeProg.xpForNextLevel} XP`
-                    : `${stats?.xp ?? 0} XP`}
+                      ? `${activeProg.xp.toLocaleString('fr-FR')} XP · Max`
+                      : `${activeProg.xpIntoLevel.toLocaleString('fr-FR')} / ${activeProg.xpForNextLevel.toLocaleString('fr-FR')} XP`
+                    : `${(stats?.xp ?? 0).toLocaleString('fr-FR')} XP`}
                 </span>
               </div>
               <div className="mt-1.5 h-1.5 rounded-full bg-black/40 overflow-hidden">

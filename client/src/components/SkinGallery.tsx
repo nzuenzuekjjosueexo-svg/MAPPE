@@ -8,6 +8,7 @@ import {
   preloadSkinGalleryPreviews,
   type LocalSkinCacheStatus,
 } from '../utils/skinPreloader';
+import { isNativePlatform } from '../utils/native';
 import { IconCheck, IconCoin, IconLock, IconShop, IconTrophy } from './Icons';
 
 export interface SkinGalleryProps {
@@ -40,8 +41,11 @@ export function SkinGallery({
     total: number;
   } | null>(null);
 
+  const isNative = isNativePlatform();
+
   useEffect(() => {
     preloadSkinGalleryPreviews();
+    if (isNative) return;
     let cancelled = false;
     void getLocalSkinCacheStatus().then((status) => {
       if (!cancelled) setCacheStatus(status);
@@ -49,7 +53,7 @@ export function SkinGallery({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isNative]);
 
   const visibleEntries = entries.filter((e) => {
     if (resolveSkin(e.id).placeholder) return false;
@@ -113,90 +117,94 @@ export function SkinGallery({
   return (
     <section className="mt-1 space-y-3">
       {ownedOnly ? (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/8 px-3.5 py-2.5 text-xs">
-          <span className="text-slate-200">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/8 px-3.5 py-2.5 text-xs overflow-hidden">
+          <span className="text-slate-200 min-w-0 leading-relaxed">
             Vos skins acquis ({visibleEntries.length}). Débloquez-en davantage via la boutique, les Paquets Mystères ou la Forge.
           </span>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0 min-w-0">
             {onOpenShop && (
               <button
                 type="button"
                 onClick={onOpenShop}
-                className="btn-primary min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap"
+                className="btn-primary inline-flex items-center gap-1.5 min-h-[34px] max-w-full px-3 py-1.5 rounded-lg text-xs font-bold text-left leading-tight"
               >
                 <IconShop className="w-3.5 h-3.5 shrink-0" />
                 <span>Obtenir plus de skins en Boutique</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => void handleDownloadAll()}
-              disabled={downloading}
-              className={[
-                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.72rem] font-semibold transition min-h-[34px]',
-                isComplete
-                  ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
-                  : 'border border-[#00D4FF]/40 bg-[#00D4FF]/12 text-[#7CEBFF]',
-                downloading ? 'opacity-65 cursor-wait' : 'cursor-pointer',
-              ].join(' ')}
-            >
-              {isComplete && !downloading && <IconCheck className="w-3.5 h-3.5 shrink-0" />}
-              <span>
-                {downloading
-                  ? `${progressPct}%`
-                  : isComplete
-                    ? 'Cache prêt'
-                    : `Précharger (${cachedAssets}/${totalAssets})`}
-              </span>
-            </button>
+            {!isNative && (
+              <button
+                type="button"
+                onClick={() => void handleDownloadAll()}
+                disabled={downloading}
+                className={[
+                  'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.72rem] font-semibold transition min-h-[34px] max-w-full whitespace-nowrap',
+                  isComplete
+                    ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
+                    : 'border border-[#00D4FF]/40 bg-[#00D4FF]/12 text-[#7CEBFF]',
+                  downloading ? 'opacity-65 cursor-wait' : 'cursor-pointer',
+                ].join(' ')}
+              >
+                {isComplete && !downloading && <IconCheck className="w-3.5 h-3.5 shrink-0" />}
+                <span>
+                  {downloading
+                    ? `${progressPct}%`
+                    : isComplete
+                      ? 'Cache prêt'
+                      : `Précharger (${cachedAssets}/${totalAssets})`}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-[#151822]/90 px-3.5 py-2.5">
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-100">
-                Téléchargement hors ligne des skins
-              </div>
-              <div className="text-[0.72rem] text-[#8D98A8]">
-                {downloading && downloadProgress
-                  ? `Mise en cache des textures… ${downloadProgress.completed} / ${downloadProgress.total}`
-                  : isComplete
-                    ? `Les ${packCount} packs (${totalAssets} cartes et plateaux) sont stockés localement.`
-                    : `Préchargez les ${packCount} packs (${cachedAssets}/${totalAssets} en cache) pour supprimer tout délai.`}
-              </div>
-              {downloading && (
-                <div className="mt-1.5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full bg-[#00D4FF] transition-[width] duration-150"
-                    style={{ width: `${progressPct}%` }}
-                  />
+          {!isNative && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-[#151822]/90 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-100">
+                  Téléchargement hors ligne des skins
                 </div>
-              )}
-            </div>
+                <div className="text-[0.72rem] text-[#8D98A8]">
+                  {downloading && downloadProgress
+                    ? `Mise en cache des textures… ${downloadProgress.completed} / ${downloadProgress.total}`
+                    : isComplete
+                      ? `Les ${packCount} packs (${totalAssets} cartes et plateaux) sont stockés localement.`
+                      : `Préchargez les ${packCount} packs (${cachedAssets}/${totalAssets} en cache) pour supprimer tout délai.`}
+                </div>
+                {downloading && (
+                  <div className="mt-1.5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-[#00D4FF] transition-[width] duration-150"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                )}
+              </div>
 
-            <button
-              type="button"
-              onClick={() => void handleDownloadAll()}
-              disabled={downloading}
-              className={[
-                'shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-                isComplete
-                  ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/20'
-                  : 'border border-[#00D4FF]/45 bg-[#00D4FF]/15 text-[#7CEBFF] hover:bg-[#00D4FF]/25',
-                downloading ? 'opacity-65 cursor-wait' : 'cursor-pointer',
-              ].join(' ')}
-            >
-              {isComplete && !downloading && <IconCheck className="w-3.5 h-3.5 shrink-0" />}
-              <span>
-                {downloading
-                  ? `${progressPct}%`
-                  : isComplete
-                    ? 'Tous les skins téléchargés'
-                    : 'Télécharger tous les skins'}
-              </span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => void handleDownloadAll()}
+                disabled={downloading}
+                className={[
+                  'shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
+                  isComplete
+                    ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/20'
+                    : 'border border-[#00D4FF]/45 bg-[#00D4FF]/15 text-[#7CEBFF] hover:bg-[#00D4FF]/25',
+                  downloading ? 'opacity-65 cursor-wait' : 'cursor-pointer',
+                ].join(' ')}
+              >
+                {isComplete && !downloading && <IconCheck className="w-3.5 h-3.5 shrink-0" />}
+                <span>
+                  {downloading
+                    ? `${progressPct}%`
+                    : isComplete
+                      ? 'Tous les skins téléchargés'
+                      : 'Télécharger tous les skins'}
+                </span>
+              </button>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-[#8D98A8]">

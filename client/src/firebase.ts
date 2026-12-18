@@ -10,13 +10,16 @@ import {
   onAuthStateChanged,
   sendPasswordResetEmail,
   setPersistence,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type User,
 } from 'firebase/auth';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { isNativePlatform } from './utils/native';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const firebaseAuth = getAuth(app);
@@ -77,10 +80,11 @@ export function handleFirestoreError(
 
 async function testConnection(): Promise<void> {
   if (typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
+    if (!isNativePlatform() && error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
     }
   }
@@ -135,6 +139,18 @@ export function formatFirebaseAuthError(err: unknown): string {
 export async function signInWithGoogle(): Promise<string> {
   try {
     await persistenceReady;
+    if (isNativePlatform()) {
+      const nativeResult = await FirebaseAuthentication.signInWithGoogle();
+      const idToken = nativeResult.credential?.idToken;
+      if (!idToken) {
+        throw new Error(
+          'Connexion Google native indisponible : ajoutez google-services.json et votre empreinte SHA-1 dans Firebase Console.',
+        );
+      }
+      const credential = GoogleAuthProvider.credential(idToken);
+      const userCredential = await signInWithCredential(firebaseAuth, credential);
+      return await userCredential.user.getIdToken();
+    }
     const credential = await signInWithPopup(firebaseAuth, googleProvider);
     return await credential.user.getIdToken();
   } catch (err) {
@@ -217,6 +233,9 @@ export function subscribeFirebaseUser(listener: (user: User | null) => void): ()
 export async function signOutFirebase(): Promise<void> {
   try {
     await persistenceReady;
+    if (isNativePlatform()) {
+      await FirebaseAuthentication.signOut().catch(() => {});
+    }
     await signOut(firebaseAuth);
   } catch {
     /* Ignorer si déjà déconnecté */

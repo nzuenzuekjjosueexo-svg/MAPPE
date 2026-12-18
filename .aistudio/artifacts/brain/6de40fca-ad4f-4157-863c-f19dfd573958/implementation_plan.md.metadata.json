@@ -1,0 +1,6 @@
+{
+  "summary":  "Plan complet de correction de la persistance : déblocage des documents Firestore figés par les anciennes règles/champs, suppression de la course critique dans useGame.ts qui annulait ou écrasait la synchro cloud, sauvegarde cloud immédiate après achats/XP/amis, fiabilisation de la restauration des amis/tags sur Cloud SQL et PostgreSQL externe (Render).",
+  "updatedAt":  "2026-12-17T13:23:56.310017758Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

@@ -7,6 +7,11 @@
     "androidScheme": "https",
     "iosScheme": "capacitor"
   },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "backgroundColor": "#0D0F14"
+  },
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 1200,
@@ -14,8 +19,13 @@
       "showSpinner": false
     },
     "StatusBar": {
+      "overlaysWebView": false,
       "style": "DARK",
       "backgroundColor": "#0D0F14"
+    },
+    "FirebaseAuthentication": {
+      "skipNativeAuth": false,
+      "providers": ["google.com"]
     }
   }
 }

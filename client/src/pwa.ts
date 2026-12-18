@@ -3,6 +3,8 @@
  * synchronisation forcée du manifeste / des icônes lors des transitions d'état.
  */
 
+import { isNativePlatform } from './utils/native';
+
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
@@ -82,6 +84,7 @@ function maybeCheckSwUpdate(): void {
 }
 
 export function forceSyncPwaAssets(statusKey: string, manifestUrl: string): void {
+  if (isNativePlatform()) return;
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
   if (IS_VITE_HMR) return;
   if (lastSyncedStatusKey === statusKey) return;
@@ -101,6 +104,7 @@ export function forceSyncPwaAssets(statusKey: string, manifestUrl: string): void
 }
 
 export function requestSwCacheSkinPack(urls: readonly string[]): void {
+  if (isNativePlatform()) return;
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
   if (IS_VITE_HMR) return;
   const filtered = urls.filter((u) => typeof u === 'string' && u.startsWith('/skins/'));
@@ -124,6 +128,13 @@ export function requestSwCacheSkinPack(urls: readonly string[]): void {
 export function registerServiceWorker(): void {
   if (typeof window === 'undefined') return;
   if (!('serviceWorker' in navigator)) return;
+  if (isNativePlatform()) {
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .catch(() => {});
+    return;
+  }
   if (IS_VITE_HMR) return;
 
   const register = () => {

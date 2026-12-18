@@ -34,6 +34,7 @@ import {
 import { formatTrophyDelta, rankStyle } from '../utils/rank';
 import { SkinContext, cardFaceUrl, resolveSkin, skinProps } from '../utils/skins';
 import { preloadPlayerVisuals, preloadSkinPack } from '../utils/skinPreloader';
+import { registerBackHandler } from '../utils/native';
 import { Card, CardBack } from './Card';
 import { SpecialMoveOverlay, SpecialMoveRecap } from './SpecialMoveOverlay';
 import { MatchIntro, type MatchIntroPlayer } from './MatchIntro';
@@ -233,6 +234,39 @@ export function GameTable({
   useEffect(() => {
     if (hasGameOver) setPanel('none');
   }, [hasGameOver]);
+
+  const backStateRef = useRef({
+    panel,
+    confirmLeave,
+    isPlayingActive: !tutorial && room.gamePhase === 'playing' && !hasGameOver && !room.isSpectator,
+    onLeave,
+  });
+  backStateRef.current = {
+    panel,
+    confirmLeave,
+    isPlayingActive: !tutorial && room.gamePhase === 'playing' && !hasGameOver && !room.isSpectator,
+    onLeave,
+  };
+
+  useEffect(() => {
+    return registerBackHandler(() => {
+      const s = backStateRef.current;
+      if (s.panel !== 'none') {
+        setPanel('none');
+        return true;
+      }
+      if (s.confirmLeave) {
+        setConfirmLeave(false);
+        return true;
+      }
+      if (s.isPlayingActive) {
+        setConfirmLeave(true);
+        return true;
+      }
+      s.onLeave();
+      return true;
+    });
+  }, []);
 
   /* ── Ouverture & distribution à chaque donne / manche BO3 ───────────────── */
   const introKey = `${room.code}:${room.seriesRound ?? 1}`;
@@ -651,6 +685,7 @@ export function GameTable({
     <div
       ref={gameRootRef}
       className="game-root"
+      onContextMenu={(e) => e.preventDefault()}
       data-tutorial={tutorial ? 'true' : undefined}
       data-table-theme={room.tableTheme}
       data-card-back={room.players[playerId]?.cardBack || undefined}

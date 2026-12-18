@@ -90,8 +90,15 @@ export function XpBar({ fromXp, toXp, fromLevel, toLevel, levelBounds, onDone }:
       fill.style.width = `${(clamp01(ratio) * 100).toFixed(2)}%`;
       if (levelRef.current) levelRef.current.textContent = String(level);
       if (numsRef.current) {
-        const max = bounds(level).max;
-        numsRef.current.textContent = `${NUM.format(Math.round(xp))} / ${NUM.format(Math.round(max))} XP`;
+        const b = bounds(level);
+        const span = Math.max(1, Math.round(b.max - b.min));
+        const isMax = bounds(level + 1).max === b.max && xp >= b.max;
+        if (isMax) {
+          numsRef.current.textContent = `${NUM.format(Math.round(xp))} XP · Max`;
+        } else {
+          const intoLevel = Math.max(0, Math.min(span, Math.round(xp - b.min)));
+          numsRef.current.textContent = `${NUM.format(intoLevel)} / ${NUM.format(span)} XP`;
+        }
       }
       if (gainRef.current && gain > 0) {
         gainRef.current.textContent = `+${NUM.format(Math.round(xp - fromXp))} XP`;
@@ -219,7 +226,16 @@ export function XpBar({ fromXp, toXp, fromLevel, toLevel, levelBounds, onDone }:
     };
   }, [fromXp, toXp, fromLevel, toLevel, paceMult]);
 
-  const finalBounds = levelBounds(Math.max(fromLevel, toLevel));
+  const startBounds = levelBounds(fromLevel);
+  const startSpan = Math.max(1, Math.round(startBounds.max - startBounds.min));
+  const startIsMax = levelBounds(fromLevel + 1).max === startBounds.max && fromXp >= startBounds.max;
+  const startInto = Math.max(0, Math.min(startSpan, Math.round(fromXp - startBounds.min)));
+
+  const endLevelShown = Math.max(fromLevel, toLevel);
+  const finalBounds = levelBounds(endLevelShown);
+  const finalSpan = Math.max(1, Math.round(finalBounds.max - finalBounds.min));
+  const finalIsMax = levelBounds(endLevelShown + 1).max === finalBounds.max && toXp >= finalBounds.max;
+  const finalInto = Math.max(0, Math.min(finalSpan, Math.round(toXp - finalBounds.min)));
   const gain = Math.max(0, toXp - fromXp);
 
   return (
@@ -239,10 +255,14 @@ export function XpBar({ fromXp, toXp, fromLevel, toLevel, levelBounds, onDone }:
         className="xpbar__track"
         role="progressbar"
         aria-label="Progression d’expérience"
-        aria-valuemin={finalBounds.min}
-        aria-valuemax={finalBounds.max}
-        aria-valuenow={toXp}
-        aria-valuetext={`${NUM.format(toXp)} XP, niveau ${Math.max(fromLevel, toLevel)}`}
+        aria-valuemin={0}
+        aria-valuemax={finalSpan}
+        aria-valuenow={finalIsMax ? finalSpan : finalInto}
+        aria-valuetext={
+          finalIsMax
+            ? `${NUM.format(Math.round(toXp))} XP, niveau ${endLevelShown} (Max)`
+            : `${NUM.format(finalInto)} / ${NUM.format(finalSpan)} XP, niveau ${endLevelShown}`
+        }
       >
         <div className="xpbar__fill" ref={fillRef}>
           <span className="xpbar__shine" aria-hidden="true" />
@@ -251,7 +271,9 @@ export function XpBar({ fromXp, toXp, fromLevel, toLevel, levelBounds, onDone }:
       </div>
 
       <div className="xpbar__nums" ref={numsRef} aria-hidden="true">
-        {NUM.format(fromXp)} / {NUM.format(levelBounds(fromLevel).max)} XP
+        {startIsMax
+          ? `${NUM.format(Math.round(fromXp))} XP · Max`
+          : `${NUM.format(startInto)} / ${NUM.format(startSpan)} XP`}
       </div>
     </div>
   );

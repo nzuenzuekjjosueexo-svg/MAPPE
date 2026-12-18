@@ -4,6 +4,7 @@ import type {
   TournamentMatchView,
   TournamentSnapshot,
 } from '../types';
+import { isNativePlatform } from '../utils/native';
 import { IconArrowLeft, IconBolt, IconCrown, IconTrophy } from './Icons';
 
 interface TournamentBracketProps {
@@ -42,7 +43,9 @@ export function TournamentBracket({
   const completed = tournament.status === 'completed';
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [notifPerm, setNotifPerm] = useState<string>(() =>
-    typeof Notification !== 'undefined' ? Notification.permission : 'denied',
+    !isNativePlatform() && typeof Notification !== 'undefined'
+      ? Notification.permission
+      : 'denied',
   );
 
   const nameOf = useMemo(() => {
@@ -166,7 +169,7 @@ export function TournamentBracket({
           <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 text-center truncate px-2 min-w-0">
             {tournament.name}
           </h1>
-          {!completed && notifPerm === 'default' ? (
+          {!isNativePlatform() && !completed && notifPerm === 'default' ? (
             <button
               type="button"
               onClick={async () => {

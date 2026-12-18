@@ -108,7 +108,7 @@ export function Tournaments({
           <button
             type="button"
             onClick={onBack}
-            className="btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm shrink-0"
+            className="hidden lg:inline-flex btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm shrink-0"
           >
             <IconArrowLeft className="w-4 h-4" />
             <span>Accueil</span>

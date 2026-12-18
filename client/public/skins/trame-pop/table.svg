@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Trame Pop">
+  <defs>
+    <radialGradient id="tpTbl" cx="50%" cy="48%" r="72%">
+      <stop offset="0" stop-color="#27272a"/>
+      <stop offset="0.65" stop-color="#18181b"/>
+      <stop offset="1" stop-color="#09090b"/>
+    </radialGradient>
+    <pattern id="tpGrid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="3" fill="#f43f5e" opacity="0.14"/>
+    </pattern>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#tpTbl)"/>
+  <rect width="1600" height="1000" fill="url(#tpGrid)"/>
+  <g fill="none" opacity="0.32">
+    <ellipse cx="800" cy="500" rx="570" ry="320" stroke="#f43f5e" stroke-width="3.5"/>
+    <circle cx="800" cy="500" r="188" stroke="#22d3ee" stroke-width="3"/>
+  </g>
+</svg>

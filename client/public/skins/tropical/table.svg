@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000" role="img" aria-label="Plateau Tropical">
+  <defs>
+    <radialGradient id="trTbl" cx="50%" cy="48%" r="72%">
+      <stop offset="0" stop-color="#115e59"/>
+      <stop offset="0.62" stop-color="#0d4a46"/>
+      <stop offset="1" stop-color="#072b29"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#trTbl)"/>
+  <g fill="none" stroke="#f472b6" opacity="0.28">
+    <ellipse cx="800" cy="500" rx="575" ry="325" stroke-width="3"/>
+    <circle cx="800" cy="500" r="190" stroke-width="2.5"/>
+    <polyline points="710,120 800,170 890,120" stroke-width="3"/>
+    <polyline points="710,880 800,830 890,880" stroke-width="3"/>
+  </g>
+</svg>

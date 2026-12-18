@@ -1,9 +1,11 @@
 /**
- * Retour haptique via `navigator.vibrate`.
+ * Retour haptique via @capacitor/haptics en mode natif ou `navigator.vibrate` sur le web.
  *
- * L'API n'existe pas sur iOS Safari (aucun équivalent web) : on détecte une
- * seule fois et le module devient un no-op silencieux. Aucun appel ne lève.
+ * Aucun appel ne lève : sur les environnements sans moteur haptique, tout devient un no-op.
  */
+
+import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
+import { isNativePlatform } from './native';
 
 export type HapticPattern =
   | 'your-turn'
@@ -39,9 +41,11 @@ const PATTERNS: Record<HapticPattern, number | number[]> = {
   'game-over-lose': 120,
 };
 
-const supported: boolean =
+const isNative = isNativePlatform();
+const webVibrateSupported: boolean =
   typeof navigator !== 'undefined' &&
   typeof (navigator as Navigator & { vibrate?: unknown }).vibrate === 'function';
+const supported: boolean = isNative || webVibrateSupported;
 
 /** Activation pilotée par les préférences (`PrefsProvider`). */
 let enabled = true;
@@ -51,11 +55,9 @@ let enabled = true;
  * et journalise une erreur de console à chaque tentative. On s'arme donc au
  * premier vrai geste — même logique que le déverrouillage de l'AudioContext.
  */
-let armed = false;
+let armed = isNative;
 
-if (typeof window !== 'undefined' && supported) {
-  // `isTrusted` : Chrome n'accepte que les vrais gestes ; un événement
-  // synthétique armerait le module sans débloquer l'API.
+if (typeof window !== 'undefined' && webVibrateSupported && !isNative) {
   const arm = (e: Event) => {
     if (!e.isTrusted) return;
     armed = true;
@@ -73,8 +75,37 @@ function now(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
+function triggerNative(pattern: HapticPattern): void {
+  switch (pattern) {
+    case 'select':
+    case 'card-pick':
+      void Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+      return;
+    case 'card-place':
+    case 'drop-ready':
+    case 'urgent':
+    case 'timer-urgent':
+      void Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
+      return;
+    case 'your-turn':
+      void Haptics.impact({ style: ImpactStyle.Heavy }).catch(() => {});
+      return;
+    case 'trick-win':
+    case 'trick-won':
+    case 'game-over-win':
+      void Haptics.notification({ type: NotificationType.Success }).catch(() => {});
+      return;
+    case 'invalid':
+      void Haptics.notification({ type: NotificationType.Warning }).catch(() => {});
+      return;
+    case 'game-over-lose':
+      void Haptics.notification({ type: NotificationType.Error }).catch(() => {});
+      return;
+  }
+}
+
 export const haptics = {
-  /** false sur iOS : afficher le réglage grisé plutôt que le masquer. */
+  /** false sur iOS web : afficher le réglage grisé plutôt que le masquer. */
   get supported(): boolean {
     return supported;
   },
@@ -85,6 +116,10 @@ export const haptics = {
     // Évite l'empilement : Chrome tronque les motifs qui se chevauchent.
     if (t - lastAt < MIN_GAP_MS) return;
     lastAt = t;
+    if (isNative) {
+      triggerNative(pattern);
+      return;
+    }
     try {
       navigator.vibrate(PATTERNS[pattern]);
     } catch {
@@ -98,7 +133,7 @@ export const haptics = {
   },
 
   stop(): void {
-    if (!supported || !armed) return;
+    if (!webVibrateSupported || !armed || isNative) return;
     try {
       navigator.vibrate(0);
     } catch {

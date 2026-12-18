@@ -13,6 +13,7 @@ import {
   isStandaloneDisplay,
   type PWAPlatform,
 } from '../utils/pwaPlatform';
+import { isNativePlatform } from '../utils/native';
 
 declare global {
   interface Navigator {
@@ -103,7 +104,10 @@ export function usePWAInstall(): PWAInstallState {
     }
   }, [deferredPrompt]);
 
-  const canInstall = canShowInstallAction({ isStandalone: isInstalled });
+  const nativeInstalled = isNativePlatform();
+  const canInstall = nativeInstalled
+    ? false
+    : canShowInstallAction({ isStandalone: isInstalled });
 
   return {
     canInstall,

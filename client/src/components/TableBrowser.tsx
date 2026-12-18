@@ -146,7 +146,7 @@ export function TableBrowser({
   return (
     <div className="app-shell">
       <div className="w-full max-w-4xl mx-auto px-1 sm:px-4 py-3 sm:py-6 animate-fade-in min-w-0">
-        <header className="flex items-center justify-between gap-2 mb-5">
+        <header className="hidden lg:flex items-center justify-between gap-2 mb-5">
           <button
             type="button"
             onClick={onBack}
@@ -207,11 +207,22 @@ export function TableBrowser({
           </div>
         )}
 
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center justify-between gap-2 mb-3">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8D98A8]">
             {rooms.length} table{rooms.length > 1 ? 's' : ''} disponible{rooms.length > 1 ? 's' : ''}
           </h2>
-          {ago && <span className="text-xs text-[#8D98A8]">Actualisé {ago}</span>}
+          <div className="flex items-center gap-2">
+            {ago && <span className="text-xs text-[#8D98A8]">Actualisé {ago}</span>}
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              aria-label="Actualiser les tables"
+              className="lg:hidden btn-secondary min-h-[32px] min-w-[32px] px-2 rounded-lg text-xs"
+            >
+              <IconRefresh className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
         </div>
 
         {rooms.length === 0 ? (

@@ -229,10 +229,51 @@ interface AddBotPayload {
 interface PlayCardPayload {
   roomCode: string;
   card: unknown;
+  clientActionId?: string;
 }
 
 interface RoomActionPayload {
   roomCode: string;
+  clientActionId?: string;
+}
+
+const ACTION_DEDUP_TTL_MS = 30_000;
+const ACTION_DEDUP_MAX_ENTRIES = 2000;
+const processedClientActions = new Map<string, { ack: unknown; expiresAt: number }>();
+
+function buildActionDedupKey(
+  userId: string,
+  event: string,
+  clientActionId: unknown,
+): string | null {
+  if (typeof clientActionId !== 'string') return null;
+  const trimmed = clientActionId.trim();
+  if (!trimmed || trimmed.length > 64) return null;
+  return `${userId}:${event}:${trimmed}`;
+}
+
+function readCachedActionAck(key: string): unknown | undefined {
+  const entry = processedClientActions.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    processedClientActions.delete(key);
+    return undefined;
+  }
+  return entry.ack;
+}
+
+function writeCachedActionAck(key: string, ack: unknown): void {
+  const now = Date.now();
+  if (processedClientActions.size >= ACTION_DEDUP_MAX_ENTRIES) {
+    for (const [k, v] of processedClientActions) {
+      if (v.expiresAt <= now) processedClientActions.delete(k);
+    }
+    if (processedClientActions.size >= ACTION_DEDUP_MAX_ENTRIES) {
+      const oldest = processedClientActions.keys().next().value;
+      if (oldest) processedClientActions.delete(oldest);
+    }
+  }
+  processedClientActions.set(key, { ack, expiresAt: now + ACTION_DEDUP_TTL_MS });
 }
 
 interface ClaimAccountPayload {
@@ -1978,6 +2019,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
 
       try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
         await ensureCosmeticCache(currentUserId);
         const storedStatus = rawName ? null : await getAccountStatus(currentUserId);
         const playerName = (rawName || storedStatus?.displayName?.trim() || 'Joueur').slice(0, 20);
@@ -2273,6 +2319,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       const rawName = sanitizeDisplayText(payload?.playerName);
 
       try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
         await ensureCosmeticCache(currentUserId);
         const storedStatus = rawName ? null : await getAccountStatus(currentUserId);
         const playerName = (rawName || storedStatus?.displayName?.trim() || 'Joueur').slice(0, 20);
@@ -2386,6 +2437,14 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         return;
       }
       const currentUserId = uid();
+      const actionKey = buildActionDedupKey(currentUserId, 'play_card', payload?.clientActionId);
+      if (actionKey) {
+        const cachedAck = readCachedActionAck(actionKey);
+        if (cachedAck !== undefined) {
+          ack?.(cachedAck);
+          return;
+        }
+      }
       const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
       if (!roomCode) {
         ack?.({ ok: false, error: 'Code de salle requis.' });
@@ -2399,7 +2458,9 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
 
       ensureJoinedAndReattached(roomCode, currentUserId);
       const result = playerPlayCard(roomCode, currentUserId, card);
-      ack?.(sanitizeActionAck(result));
+      const sanitized = sanitizeActionAck(result);
+      if (actionKey) writeCachedActionAck(actionKey, sanitized);
+      ack?.(sanitized);
       if (result.ok) emitRoomState(io, roomCode);
     });
 
@@ -2409,6 +2470,14 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         return;
       }
       const currentUserId = uid();
+      const actionKey = buildActionDedupKey(currentUserId, 'dump_all', payload?.clientActionId);
+      if (actionKey) {
+        const cachedAck = readCachedActionAck(actionKey);
+        if (cachedAck !== undefined) {
+          ack?.(cachedAck);
+          return;
+        }
+      }
       const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
       if (!roomCode) {
         ack?.({ ok: false, error: 'Code de salle requis.' });
@@ -2416,7 +2485,9 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
       ensureJoinedAndReattached(roomCode, currentUserId);
       const result = playerDumpAll(roomCode, currentUserId);
-      ack?.(sanitizeActionAck(result));
+      const sanitized = sanitizeActionAck(result);
+      if (actionKey) writeCachedActionAck(actionKey, sanitized);
+      ack?.(sanitized);
       if (result.ok) emitRoomState(io, roomCode);
     });
 
@@ -2426,6 +2497,14 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         return;
       }
       const currentUserId = uid();
+      const actionKey = buildActionDedupKey(currentUserId, 'declare_triple_7', payload?.clientActionId);
+      if (actionKey) {
+        const cachedAck = readCachedActionAck(actionKey);
+        if (cachedAck !== undefined) {
+          ack?.(cachedAck);
+          return;
+        }
+      }
       const roomCode = typeof payload?.roomCode === 'string' ? payload.roomCode.trim().toUpperCase() : '';
       if (!roomCode) {
         ack?.({ ok: false, error: 'Code de salle requis.' });
@@ -2433,7 +2512,9 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
       ensureJoinedAndReattached(roomCode, currentUserId);
       const result = playerDeclareTriple7(roomCode, currentUserId);
-      ack?.(sanitizeActionAck(result));
+      const sanitized = sanitizeActionAck(result);
+      if (actionKey) writeCachedActionAck(actionKey, sanitized);
+      ack?.(sanitized);
       if (result.ok) emitRoomState(io, roomCode);
     });
 
@@ -2536,6 +2617,17 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
         return;
       }
       const currentUserId = uid();
+      try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
+      } catch (err) {
+        console.error('[room] échec vérification statut spectateur :', err);
+        ack?.(serverError('INTERNAL_ERROR', 'Impossible d’observer ce match pour le moment.'));
+        return;
+      }
       const roomCode = normalizeRoomCode(payload?.roomCode);
       const room = roomCode ? rooms[roomCode] : undefined;
       if (!room) {
@@ -2913,6 +3005,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
       const currentUserId = uid();
       try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
         const result = await createTournament({
           name: payload?.name,
           format: payload?.format,
@@ -2953,6 +3050,11 @@ export function registerSocketHandlers(io: Server, options: SocketHandlerOptions
       }
       const currentUserId = uid();
       try {
+        const storedUser = await getStore().getUserById(currentUserId);
+        if (isUserBanned(storedUser)) {
+          ack?.(serverError('ACCOUNT_BANNED', formatBanMessage(storedUser)));
+          return;
+        }
         const name = (await getAccountStatus(currentUserId))?.displayName?.trim() || 'Joueur';
         const result = await joinTournament(payload?.tournamentId, currentUserId, name);
         ack?.(result);

@@ -74,11 +74,13 @@
     opacity 140ms ease-out;
 }
 
-.emote-fab:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow:
-    0 0 0 1px rgba(0, 212, 255, 0.45),
-    0 10px 24px -10px rgba(0, 212, 255, 0.45);
+@media (hover: hover) and (pointer: fine) {
+  .emote-fab:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow:
+      0 0 0 1px rgba(0, 212, 255, 0.45),
+      0 10px 24px -10px rgba(0, 212, 255, 0.45);
+  }
 }
 
 .emote-fab:focus-visible {

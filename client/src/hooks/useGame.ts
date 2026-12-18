@@ -88,6 +88,7 @@ import {
 } from '../firebase';
 import {
   buildCloudSnapshotFromState,
+  clearCloudProfileCache,
   computeCloudSnapshotHash,
   deleteCloudProfile,
   expandCloudSeasonMetaToServer,
@@ -109,14 +110,31 @@ import {
 } from '../utils/identityStorage';
 import { DEFAULT_EMOTES } from '../components/EmoteWheel';
 import type { SeatEmote } from '../components/SeatBadge';
+import {
+  isNativePlatform,
+  subscribeAppLifecycle,
+  subscribeNativeNetwork,
+} from '../utils/native';
 
 const EMOTE_META = new Map(DEFAULT_EMOTES.map((e) => [e.id, { glyph: e.glyph, label: e.label }]));
 const EMOTE_DISPLAY_MS = 2400;
+const DEFAULT_PRODUCTION_SERVER_URL = 'https://mappe-s1tu.onrender.com';
 
-/** Same origin for tunnel (ngrok/localtunnel); override via VITE_SERVER_URL for split dev ports. */
+function nextClientActionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Same origin on web; Render production backend in native APK unless overridden via VITE_SERVER_URL. */
 const SERVER_URL =
-  import.meta.env.VITE_SERVER_URL ??
-  (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
+  import.meta.env.VITE_SERVER_URL?.trim() ||
+  (isNativePlatform()
+    ? DEFAULT_PRODUCTION_SERVER_URL
+    : typeof window !== 'undefined'
+      ? window.location.origin
+      : 'http://localhost:3000');
 
 /** Un ack qui n'arrive jamais bloquerait un bouton « à vie » (audit §5.22). */
 const EMIT_TIMEOUT_MS = 8_000;
@@ -1086,11 +1104,131 @@ export function useGame() {
   const [firebaseUid, setFirebaseUid] = useState<string | null>(
     () => firebaseAuth.currentUser?.uid ?? null,
   );
+  const firebaseUidRef = useRef<string | null>(firebaseAuth.currentUser?.uid ?? null);
   const cloudHydratedUidRef = useRef<string | null>(null);
   const cloudHydratingUidRef = useRef<string | null>(null);
   const lastSyncedCloudHashRef = useRef<string | null>(null);
   const lastSyncedAvatarRef = useRef<string | null | undefined>(undefined);
-  const pendingCloudSyncRef = useRef<{ uid: string; timerId: number } | null>(null);
+  const cloudFriendsFallbackRef = useRef<string[]>([]);
+  const pendingCloudSyncRef = useRef<{
+    uid: string;
+    timerId: number;
+    flush: () => void;
+  } | null>(null);
+  const cloudRetryTimerRef = useRef<number | null>(null);
+  const cloudRetryCountRef = useRef<number>(0);
+  const [cloudSyncRetryTick, setCloudSyncRetryTick] = useState(0);
+
+  const flushCloudSyncNow = useCallback(
+    async (
+      override?: Partial<{
+        account: AccountStatus | null;
+        stats: UserStats | null;
+        cosmetics: CosmeticCatalogueAck | null;
+        friends: FriendsOverview | null;
+      }>,
+    ): Promise<void> => {
+      const uid = firebaseUidRef.current;
+      if (!uid || loggingOutRef.current || cloudHydratedUidRef.current !== uid) {
+        return;
+      }
+
+      if (pendingCloudSyncRef.current) {
+        window.clearTimeout(pendingCloudSyncRef.current.timerId);
+        pendingCloudSyncRef.current = null;
+      }
+
+      const cur = stateRef.current;
+      if (!cur.connected) return;
+      const account = override && 'account' in override ? (override.account ?? null) : cur.account;
+      if (!account?.hasFirebase) return;
+      const stats = override && 'stats' in override ? (override.stats ?? null) : cur.stats;
+      const cosmetics =
+        override && 'cosmetics' in override ? (override.cosmetics ?? null) : cur.cosmetics;
+      const friends = override && 'friends' in override ? (override.friends ?? null) : cur.friends;
+
+      if (friends) {
+        cloudFriendsFallbackRef.current = friends.friends.map(
+          (f) => `${f.playerTag}|${f.displayName}`,
+        );
+      }
+
+      const nextSnapshot = buildCloudSnapshotFromState(
+        uid,
+        account,
+        stats,
+        cosmetics,
+        '',
+        friends,
+        cloudFriendsFallbackRef.current,
+      );
+      const nextHash = computeCloudSnapshotHash(nextSnapshot);
+      const nextAvatar = account.avatarUrl ?? null;
+      const profileDirty = nextHash !== lastSyncedCloudHashRef.current;
+      const avatarDirty =
+        lastSyncedAvatarRef.current !== undefined && nextAvatar !== lastSyncedAvatarRef.current;
+
+      if (!profileDirty && !avatarDirty) return;
+
+      const scheduleRetry = (err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err ?? '');
+        const isQuotaError = /Quota exceeded|resource-exhausted/i.test(msg);
+        if (isQuotaError || cloudRetryCountRef.current >= 3) {
+          applyState((s) => ({
+            ...s,
+            error: isQuotaError
+              ? 'Quota de sauvegarde cloud quotidien atteint. Votre progression locale reste active et reprendra demain.'
+              : 'Sauvegarde cloud temporairement indisponible. Vérifiez votre connexion.',
+          }));
+          return;
+        }
+        const attempt = cloudRetryCountRef.current;
+        cloudRetryCountRef.current += 1;
+        const delayMs = 2500 * Math.pow(2, attempt);
+        if (cloudRetryTimerRef.current !== null) {
+          window.clearTimeout(cloudRetryTimerRef.current);
+        }
+        cloudRetryTimerRef.current = window.setTimeout(() => {
+          cloudRetryTimerRef.current = null;
+          setCloudSyncRetryTick((n) => n + 1);
+        }, delayMs);
+      };
+
+      const tasks: Promise<void>[] = [];
+      if (profileDirty) {
+        lastSyncedCloudHashRef.current = nextHash;
+        tasks.push(
+          saveCloudProfile(uid, nextSnapshot)
+            .then(() => {
+              cloudRetryCountRef.current = 0;
+            })
+            .catch((err) => {
+              if (lastSyncedCloudHashRef.current === nextHash) {
+                lastSyncedCloudHashRef.current = null;
+              }
+              scheduleRetry(err);
+            }),
+        );
+      }
+      if (avatarDirty) {
+        lastSyncedAvatarRef.current = nextAvatar;
+        tasks.push(
+          saveCloudAvatar(uid, nextAvatar, nextSnapshot)
+            .then(() => {
+              cloudRetryCountRef.current = 0;
+            })
+            .catch((err) => {
+              if (lastSyncedAvatarRef.current === nextAvatar) {
+                lastSyncedAvatarRef.current = undefined;
+              }
+              scheduleRetry(err);
+            }),
+        );
+      }
+      await Promise.all(tasks);
+    },
+    [applyState],
+  );
 
   // ── Préférences (rythme, sons, vibration) lues via des refs dans le moteur ──
   const { prefs, reducedMotion, paceMult } = usePrefs();
@@ -1141,6 +1279,8 @@ export function useGame() {
     });
   }, [applyDisplay]);
 
+  const trickWinStreakRef = useRef<number>(0);
+
   const laterSfx = useCallback((name: Parameters<typeof sfx.play>[0], delayMs: number) => {
     const id = window.setTimeout(() => sfx.play(name), delayMs);
     timeoutsRef.current.push(id);
@@ -1152,6 +1292,8 @@ export function useGame() {
       const self = playerIdRef.current;
       switch (step.kind) {
         case 'deal':
+          trickWinStreakRef.current = 0;
+          sfx.resetStreak();
           sfx.play('shuffle');
           laterSfx('deal', 420);
           break;
@@ -1163,16 +1305,37 @@ export function useGame() {
           sfx.play('card-flip');
           break;
         case 'winner_highlight':
-          sfx.play('trick-win');
-          if (step.winnerId === self) haptics.buzz('trick-win');
+          if (step.winnerId === self) {
+            trickWinStreakRef.current += 1;
+            sfx.play('trick-win');
+            if (trickWinStreakRef.current >= 2) {
+              laterSfx('streak', 170);
+            }
+            haptics.buzz('trick-win');
+          } else {
+            trickWinStreakRef.current = 0;
+            sfx.resetStreak();
+            sfx.play('trick-win');
+          }
           break;
-        case 'special_move':
-          // Le coup part, puis la fanfare : deux temps, comme au jeu réel.
+        case 'collect_to_bank':
+          sfx.play('collect');
+          break;
+        case 'special_move': {
+          const specialSfx =
+            step.move.kind === 'kora'
+              ? 'special-kora'
+              : step.move.kind === 'rafale'
+                ? 'special-rafale'
+                : 'special-carnage';
           sfx.play('trick-win');
-          laterSfx('victory', 520);
+          laterSfx(specialSfx, 180);
           haptics.buzz(step.move.authorUserId === self ? 'game-over-win' : 'game-over-lose');
           break;
+        }
         case 'game_over': {
+          trickWinStreakRef.current = 0;
+          sfx.resetStreak();
           const isIntermediateRound = step.seriesTarget === 2 && !step.isSeriesFinished;
           if (isIntermediateRound) {
             if (step.winnerId === self) sfx.play('trick-win');
@@ -1195,21 +1358,39 @@ export function useGame() {
     [laterSfx],
   );
 
-  const enqueue = useCallback((...steps: AnimStep[]) => {
-    if (steps.length === 0) return;
-    const q = qRef.current;
-    const t = nowMs();
-    for (const step of steps) {
-      q.pending.push({ step, seq: q.nextSeq, enqueuedAt: t });
-      q.nextSeq += 1;
-    }
+  // ── Le moteur : une seule boucle requestAnimationFrame à la demande ───────
+  const rafRef = useRef<number | null>(null);
+  const tickRef = useRef<() => void>(() => {});
+  const scheduleTick = useCallback(() => {
+    if (rafRef.current !== null || typeof requestAnimationFrame !== 'function') return;
+    rafRef.current = requestAnimationFrame(() => tickRef.current());
   }, []);
 
-  const setSnapshot = useCallback((room: RoomView) => {
-    const q = qRef.current;
-    q.snapshot = room;
-    if (!q.current && q.pending.length === 0) q.needsAdopt = true;
-  }, []);
+  const enqueue = useCallback(
+    (...steps: AnimStep[]) => {
+      if (steps.length === 0) return;
+      const q = qRef.current;
+      const t = nowMs();
+      for (const step of steps) {
+        q.pending.push({ step, seq: q.nextSeq, enqueuedAt: t });
+        q.nextSeq += 1;
+      }
+      scheduleTick();
+    },
+    [scheduleTick],
+  );
+
+  const setSnapshot = useCallback(
+    (room: RoomView) => {
+      const q = qRef.current;
+      q.snapshot = room;
+      if (!q.current && q.pending.length === 0) {
+        q.needsAdopt = true;
+        scheduleTick();
+      }
+    },
+    [scheduleTick],
+  );
 
   /**
    * Vide la file et saute à l'état serveur. Idempotent.
@@ -1234,6 +1415,7 @@ export function useGame() {
           q.catchUp = 2;
           q.needsHardResync = false;
           q.needsAdopt = false;
+          scheduleTick();
           return;
         }
       }
@@ -1277,7 +1459,7 @@ export function useGame() {
         return sameDisplay(d, next) ? d : next;
       });
     },
-    [applyDisplay, pushTrick],
+    [applyDisplay, pushTrick, scheduleTick],
   );
 
   /** Coupe tout : file, snapshot, journal, affichage (sortie de salle). */
@@ -1302,9 +1484,8 @@ export function useGame() {
     return Math.round(ANIM_BASE_MS[step.kind] * paceMultRef.current);
   }, []);
 
-  // ── Le moteur : une seule boucle requestAnimationFrame ─────────────────────
-  const rafRef = useRef<number | null>(null);
   const tick = useCallback(() => {
+    rafRef.current = null;
     const q = qRef.current;
     const now = nowMs();
 
@@ -1362,16 +1543,23 @@ export function useGame() {
       if (q.durationMs > 0) break;
     }
 
-    rafRef.current = requestAnimationFrame(tick);
-  }, [adoptSnapshot, applyDisplay, durationOf, hardResync, playStepFeedback, pushTrick]);
+    if (q.current !== null || q.pending.length > 0 || q.needsAdopt || q.needsHardResync) {
+      scheduleTick();
+    }
+  }, [adoptSnapshot, applyDisplay, durationOf, hardResync, playStepFeedback, pushTrick, scheduleTick]);
+
+  tickRef.current = tick;
 
   useEffect(() => {
-    rafRef.current = requestAnimationFrame(tick);
+    const q = qRef.current;
+    if (q.current !== null || q.pending.length > 0 || q.needsAdopt || q.needsHardResync) {
+      scheduleTick();
+    }
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     };
-  }, [tick]);
+  }, [scheduleTick]);
 
   // Nettoyage des minuteurs de son au démontage.
   useEffect(() => {
@@ -1440,6 +1628,10 @@ export function useGame() {
       const socket = io(SERVER_URL, {
         transports: ['websocket', 'polling'],
         withCredentials: true,
+        reconnectionDelay: 500,
+        reconnectionDelayMax: 4000,
+        randomizationFactor: 0.3,
+        timeout: 10_000,
         // Handshake : jeton local (localStorage/IndexedDB) + cookie HttpOnly éventuel.
         auth: { token: initialToken ?? undefined },
       });
@@ -1530,7 +1722,13 @@ export function useGame() {
       void syncSessionCookie(SERVER_URL, payload.deviceToken);
       // Keep the socket's auth token in sync for transparent reconnects.
       socket.auth = { token: payload.deviceToken };
+      const userChanged = playerIdRef.current !== payload.userId;
       playerIdRef.current = payload.userId;
+      if (userChanged) {
+        cloudHydratedUidRef.current = null;
+        lastSyncedCloudHashRef.current = null;
+        lastSyncedAvatarRef.current = undefined;
+      }
       applyState((s) => ({
         ...s,
         playerId: payload.userId,
@@ -1545,14 +1743,16 @@ export function useGame() {
       }));
       socket.emit('list_friends', {}, (res: { ok?: boolean } & Partial<FriendsOverview>) => {
         if (!res?.ok) return;
+        const nextFriends: FriendsOverview = {
+          friends: res.friends ?? [],
+          incoming: res.incoming ?? [],
+          outgoing: res.outgoing ?? [],
+        };
         applyState((s) => ({
           ...s,
-          friends: {
-            friends: res.friends ?? [],
-            incoming: res.incoming ?? [],
-            outgoing: res.outgoing ?? [],
-          },
+          friends: nextFriends,
         }));
+        void flushCloudSyncNow({ friends: nextFriends });
       });
     });
 
@@ -1568,6 +1768,7 @@ export function useGame() {
         season: payload.seasonSummary ?? s.season,
         seasonTiers: payload.seasonTiers ?? s.seasonTiers,
       }));
+      void flushCloudSyncNow();
     });
 
     socket.on('room_state', (room: RoomView) => {
@@ -1956,13 +2157,24 @@ export function useGame() {
             ...s,
             xpAward: payload,
             progression: payload.progression,
-            cosmetics: payload.unlocked.length > 0 ? null : s.cosmetics,
             stats: s.stats ? { ...s.stats, xp: payload.xp, level: payload.level } : s.stats,
           },
           'xp_awarded',
           payload,
         ),
       );
+      void flushCloudSyncNow();
+      if (payload.unlocked.length > 0) {
+        socket.emit('get_cosmetics', {}, (res: CosmeticCatalogueAck) => {
+          if (!res?.ok) return;
+          applyState((s) => ({
+            ...s,
+            cosmetics: res,
+            progression: res.progression ?? s.progression,
+          }));
+          void flushCloudSyncNow({ cosmetics: res });
+        });
+      }
     });
 
     socket.on('coins_awarded', (payload: CoinAward) => {
@@ -1978,6 +2190,7 @@ export function useGame() {
           payload,
         ),
       );
+      void flushCloudSyncNow();
     });
 
     socket.on('mystery_packs_earned', (payload: MysteryPacksEarnedEvent) => {
@@ -2004,6 +2217,7 @@ export function useGame() {
           payload,
         ),
       );
+      void flushCloudSyncNow();
     });
 
     // Emotes reçues en direct autour de la table.
@@ -2294,14 +2508,16 @@ export function useGame() {
     socket.on('friends_updated', () => {
       socket.emit('list_friends', {}, (res: { ok?: boolean } & Partial<FriendsOverview>) => {
         if (!res?.ok) return;
+        const nextFriends: FriendsOverview = {
+          friends: res.friends ?? [],
+          incoming: res.incoming ?? [],
+          outgoing: res.outgoing ?? [],
+        };
         applyState((s) => ({
           ...s,
-          friends: {
-            friends: res.friends ?? [],
-            incoming: res.incoming ?? [],
-            outgoing: res.outgoing ?? [],
-          },
+          friends: nextFriends,
         }));
+        void flushCloudSyncNow({ friends: nextFriends });
       });
     });
 
@@ -2323,6 +2539,7 @@ export function useGame() {
           payload,
         ),
       );
+      void flushCloudSyncNow();
     });
 
     };
@@ -2336,8 +2553,76 @@ export function useGame() {
       });
     }
 
+    let resumeProbeTimer: number | null = null;
+    const recoverSocketOnResume = () => {
+      if (cancelled) return;
+      const s = socketRef.current;
+      if (!s) return;
+      if (!s.connected) {
+        s.connect();
+        return;
+      }
+      if (stateRef.current.room !== null) {
+        if (resumeProbeTimer !== null) window.clearTimeout(resumeProbeTimer);
+        let settled = false;
+        resumeProbeTimer = window.setTimeout(() => {
+          if (settled || cancelled) return;
+          settled = true;
+          if (socketRef.current === s) {
+            s.disconnect();
+            s.connect();
+          }
+        }, 3500);
+        s.emit('rejoin_game', {}, (res: RejoinGameAck | undefined) => {
+          if (settled) return;
+          settled = true;
+          if (resumeProbeTimer !== null) {
+            window.clearTimeout(resumeProbeTimer);
+            resumeProbeTimer = null;
+          }
+          if (res?.ok && res.active) return;
+          roomRef.current = null;
+          roomCodeRef.current = null;
+          playerOrderRef.current = [];
+          appViewRef.current = 'home';
+          resetTable();
+          applyState((cur) => ({
+            ...resetToLobbyState(cur),
+            statusMessage: 'La partie précédente n’existe plus.',
+          }));
+        });
+      }
+    };
+
+    const unsubApp = subscribeAppLifecycle({
+      onActive: () => {
+        hardResync('visibility');
+        recoverSocketOnResume();
+      },
+    });
+    const unsubNet = subscribeNativeNetwork((online) => {
+      if (online) recoverSocketOnResume();
+    });
+    const onBrowserOnline = () => recoverSocketOnResume();
+    const onVisibilityResume = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        recoverSocketOnResume();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', onBrowserOnline);
+      document.addEventListener('visibilitychange', onVisibilityResume);
+    }
+
     return () => {
       cancelled = true;
+      if (resumeProbeTimer !== null) window.clearTimeout(resumeProbeTimer);
+      unsubApp();
+      unsubNet();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onBrowserOnline);
+        document.removeEventListener('visibilitychange', onVisibilityResume);
+      }
       // StrictMode double-monte cet effet en dev : on détache TOUT avant de
       // couper, sinon deux sockets alimenteraient la même file (audit §5.11).
       if (activeSocket) {
@@ -2351,6 +2636,7 @@ export function useGame() {
     applyState,
     enqueue,
     enqueueDeal,
+    flushCloudSyncNow,
     hardResync,
     resetTable,
     resetTrickLog,
@@ -2590,6 +2876,7 @@ export function useGame() {
       const res = await emit<{ ok: boolean; error?: string }>('play_card', {
         roomCode,
         card: serializeCardForSocket(card),
+        clientActionId: nextClientActionId(),
       });
 
       if (!res.ok) {
@@ -2611,7 +2898,10 @@ export function useGame() {
     const roomCode = roomCodeRef.current;
     if (!roomCode) return;
     sfx.unlock();
-    const res = await emit<{ ok: boolean; error?: string }>('dump_all', { roomCode });
+    const res = await emit<{ ok: boolean; error?: string }>('dump_all', {
+      roomCode,
+      clientActionId: nextClientActionId(),
+    });
     if (!res.ok) {
       sfx.play('invalid');
       haptics.buzz('invalid');
@@ -2623,7 +2913,10 @@ export function useGame() {
     const roomCode = roomCodeRef.current;
     if (!roomCode) return;
     sfx.unlock();
-    const res = await emit<{ ok: boolean; error?: string }>('declare_triple_7', { roomCode });
+    const res = await emit<{ ok: boolean; error?: string }>('declare_triple_7', {
+      roomCode,
+      clientActionId: nextClientActionId(),
+    });
     if (!res.ok) {
       sfx.play('invalid');
       haptics.buzz('invalid');
@@ -2794,12 +3087,13 @@ export function useGame() {
           }
         : s.cosmetics,
     }));
+    await flushCloudSyncNow();
     return {
       ok: true,
       claimedReward: res.claimedReward,
       awardedPacks: res.awardedPacks ?? [],
     };
-  }, [applyState, emit]);
+  }, [applyState, emit, flushCloudSyncNow]);
 
   const openLeaderboard = useCallback(() => {
     appViewRef.current = 'leaderboard';
@@ -2932,12 +3226,13 @@ export function useGame() {
         : s.cosmetics,
       error: null,
     }));
+    await flushCloudSyncNow();
     return {
       ok: true,
       reward: res.reward,
       dailyGiftStatus: res.dailyGiftStatus,
     };
-  }, [applyState, emit]);
+  }, [applyState, emit, flushCloudSyncNow]);
 
   /**
    * Équipe un cosmétique. Le serveur revalide le déblocage et renvoie le
@@ -2965,11 +3260,31 @@ export function useGame() {
         ...s,
         cosmetics: res,
         progression: res.progression ?? s.progression,
+        account: s.account
+          ? {
+              ...s.account,
+              cardBack: (res.selectedCardBack as AccountStatus['cardBack']) ?? s.account.cardBack,
+              preferredTableTheme:
+                res.preferredTableTheme !== undefined
+                  ? (res.preferredTableTheme as AccountStatus['preferredTableTheme'])
+                  : s.account.preferredTableTheme,
+              skin: (res.selectedSkin as AccountStatus['skin']) ?? s.account.skin,
+              nameStyle: res.selectedNameStyle ?? s.account.nameStyle,
+              playerTitle: res.selectedPlayerTitle ?? s.account.playerTitle,
+              avatarFrame: res.selectedAvatarFrame ?? s.account.avatarFrame,
+              battleBanner: res.selectedBattleBanner ?? s.account.battleBanner,
+              battleStat: res.selectedBattleStat ?? s.account.battleStat,
+              trickFx: res.selectedTrickFx ?? s.account.trickFx,
+              purchasedCosmetics: res.purchasedCosmetics ?? s.account.purchasedCosmetics,
+              achievements: res.achievements ?? s.account.achievements,
+            }
+          : s.account,
         error: null,
       }));
+      await flushCloudSyncNow();
       return true;
     },
-    [applyState, emit],
+    [applyState, emit, flushCloudSyncNow],
   );
 
   const purchaseCosmetic = useCallback(
@@ -3024,9 +3339,10 @@ export function useGame() {
             : s.account,
         error: null,
       }));
+      await flushCloudSyncNow();
       return { ok: true };
     },
-    [applyState, emit],
+    [applyState, emit, flushCloudSyncNow],
   );
 
   const purchaseMysteryPack = useCallback(
@@ -3071,9 +3387,10 @@ export function useGame() {
           : s.stats,
         error: null,
       }));
+      await flushCloudSyncNow();
       return { ok: true };
     },
-    [applyState, emit],
+    [applyState, emit, flushCloudSyncNow],
   );
 
   const openMysteryPack = useCallback(
@@ -3120,9 +3437,10 @@ export function useGame() {
             : s.account,
         error: null,
       }));
+      await flushCloudSyncNow();
       return res.outcome;
     },
-    [applyState, emit],
+    [applyState, emit, flushCloudSyncNow],
   );
 
   const openShop = useCallback(() => {
@@ -3155,9 +3473,10 @@ export function useGame() {
         rankLadder: res.rankLadder ?? s.rankLadder,
         error: null,
       }));
+      await flushCloudSyncNow();
       return true;
     },
-    [applyState, emit],
+    [applyState, emit, flushCloudSyncNow],
   );
 
   const addBotToRoom = useCallback(
@@ -3221,9 +3540,10 @@ export function useGame() {
       if (res.account?.displayName) {
         persistLocalPlayerName(res.account.displayName);
       }
+      await flushCloudSyncNow();
       return true;
     },
-    [applyState, emit],
+    [applyState, emit, flushCloudSyncNow],
   );
 
   const claimAccount = useCallback(
@@ -3382,10 +3702,17 @@ export function useGame() {
     cloudHydratingUidRef.current = null;
     lastSyncedCloudHashRef.current = null;
     lastSyncedAvatarRef.current = undefined;
+    cloudFriendsFallbackRef.current = [];
     if (pendingCloudSyncRef.current) {
       window.clearTimeout(pendingCloudSyncRef.current.timerId);
       pendingCloudSyncRef.current = null;
     }
+    if (cloudRetryTimerRef.current !== null) {
+      window.clearTimeout(cloudRetryTimerRef.current);
+      cloudRetryTimerRef.current = null;
+    }
+    cloudRetryCountRef.current = 0;
+    clearCloudProfileCache();
     try {
       await signOutFirebase();
       const res = await emit<{
@@ -3493,11 +3820,18 @@ export function useGame() {
     cloudHydratingUidRef.current = null;
     lastSyncedCloudHashRef.current = null;
     lastSyncedAvatarRef.current = undefined;
+    cloudFriendsFallbackRef.current = [];
     if (pendingCloudSyncRef.current) {
       window.clearTimeout(pendingCloudSyncRef.current.timerId);
       pendingCloudSyncRef.current = null;
     }
+    if (cloudRetryTimerRef.current !== null) {
+      window.clearTimeout(cloudRetryTimerRef.current);
+      cloudRetryTimerRef.current = null;
+    }
+    cloudRetryCountRef.current = 0;
     const cloudUidToDelete = firebaseAuth.currentUser?.uid ?? null;
+    clearCloudProfileCache(cloudUidToDelete ?? undefined);
     try {
       const res = await emit<{
         ok: boolean;
@@ -3577,15 +3911,22 @@ export function useGame() {
 
   useEffect(() => {
     return subscribeFirebaseUser((user) => {
-      setFirebaseUid(user?.uid ?? null);
+      const uid = user?.uid ?? null;
+      firebaseUidRef.current = uid;
+      setFirebaseUid(uid);
     });
   }, []);
+
+  const hasLocalAccount = Boolean(state.account);
+  const isAccountClaimed = Boolean(state.account?.claimed);
+  const hasFirebaseAccount = Boolean(state.account?.hasFirebase);
+  const accountUserId = state.account?.userId ?? null;
 
   // Restauration silencieuse du compte Firebase (Google / E-mail) au relancement :
   // si le navigateur ou l'application installée a effacé/isolé localStorage mais
   // que Firebase Auth conserve la session locale, on réassocie sans pop-up.
   useEffect(() => {
-    if (!state.connected || !state.account || state.account.claimed) return;
+    if (!state.connected || !hasLocalAccount || isAccountClaimed) return;
 
     let cancelled = false;
     void getPendingRedirectToken().then((redirectToken) => {
@@ -3621,7 +3962,7 @@ export function useGame() {
       cancelled = true;
       unsubscribe();
     };
-  }, [state.connected, state.account, authenticateWithFirebase]);
+  }, [state.connected, hasLocalAccount, isAccountClaimed, authenticateWithFirebase]);
 
   // Synchronisation bidirectionnelle Firestore : restaure stats, pseudo,
   // cosmétiques et avatar si le serveur a redémarré à neuf, puis garde le
@@ -3629,7 +3970,8 @@ export function useGame() {
   useEffect(() => {
     if (
       !state.connected ||
-      !state.account?.hasFirebase ||
+      !hasFirebaseAccount ||
+      !accountUserId ||
       !firebaseUid ||
       loggingOutRef.current
     ) {
@@ -3645,13 +3987,34 @@ export function useGame() {
     let cancelled = false;
     cloudHydratingUidRef.current = firebaseUid;
 
+    const scheduleHydrationRetry = () => {
+      if (cancelled || loggingOutRef.current || cloudRetryCountRef.current >= 3) return;
+      const attempt = cloudRetryCountRef.current;
+      cloudRetryCountRef.current += 1;
+      const delayMs = 2000 * Math.pow(2, attempt);
+      if (cloudRetryTimerRef.current !== null) {
+        window.clearTimeout(cloudRetryTimerRef.current);
+      }
+      cloudRetryTimerRef.current = window.setTimeout(() => {
+        cloudRetryTimerRef.current = null;
+        setCloudSyncRetryTick((n) => n + 1);
+      }, delayMs);
+    };
+
     void (async () => {
       try {
         const [cloudProfile, cloudAvatar] = await Promise.all([
           loadCloudProfile(firebaseUid),
-          loadCloudAvatar(firebaseUid).catch(() => null),
+          loadCloudAvatar(firebaseUid).catch((err) => {
+            console.warn('[cloud] avatar cloud indisponible :', err);
+            return null;
+          }),
         ]);
         if (cancelled || loggingOutRef.current) return;
+
+        if (cloudProfile?.friends?.length) {
+          cloudFriendsFallbackRef.current = cloudProfile.friends;
+        }
 
         let friendsOverview = stateRef.current.friends;
         if (!friendsOverview) {
@@ -3663,7 +4026,31 @@ export function useGame() {
               incoming: fRes.incoming ?? [],
               outgoing: fRes.outgoing ?? [],
             };
+            if (friendsOverview.friends.length > 0) {
+              cloudFriendsFallbackRef.current = friendsOverview.friends.map(
+                (f) => `${f.playerTag}|${f.displayName}`,
+              );
+            }
             applyState((s) => ({ ...s, friends: s.friends ?? friendsOverview }));
+          }
+        } else if (friendsOverview.friends.length > 0) {
+          cloudFriendsFallbackRef.current = friendsOverview.friends.map(
+            (f) => `${f.playerTag}|${f.displayName}`,
+          );
+        }
+
+        let cosmeticsState = stateRef.current.cosmetics;
+        if (!cosmeticsState) {
+          const cRes = await emit<CosmeticCatalogueAck>('get_cosmetics', {});
+          if (cancelled || loggingOutRef.current) return;
+          if (cRes?.ok) {
+            cosmeticsState = cRes;
+            applyState((s) => ({
+              ...s,
+              cosmetics: s.cosmetics ?? cRes,
+              progression: cRes.progression ?? s.progression,
+              dailyGiftStatus: cRes.dailyGiftStatus ?? s.dailyGiftStatus,
+            }));
           }
         }
 
@@ -3672,11 +4059,14 @@ export function useGame() {
           firebaseUid,
           curState.account,
           curState.stats,
-          curState.cosmetics,
+          cosmeticsState ?? curState.cosmetics,
           '',
           friendsOverview,
+          cloudFriendsFallbackRef.current,
         );
         const serverAvatar = curState.account?.avatarUrl ?? null;
+
+        let hydratedOk = false;
 
         if (!cloudProfile) {
           await saveCloudProfile(firebaseUid, serverSnapshot);
@@ -3687,13 +4077,16 @@ export function useGame() {
             lastSyncedAvatarRef.current = null;
           }
           lastSyncedCloudHashRef.current = computeCloudSnapshotHash(serverSnapshot);
-          cloudHydratedUidRef.current = firebaseUid;
-          return;
-        }
-
-        if (shouldRestoreCloudToServer(serverSnapshot, cloudProfile, serverAvatar, cloudAvatar)) {
+          hydratedOk = true;
+        } else if (
+          shouldRestoreCloudToServer(serverSnapshot, cloudProfile, serverAvatar, cloudAvatar)
+        ) {
           const idToken = await getCurrentFirebaseIdToken();
-          if (cancelled || !idToken || loggingOutRef.current) return;
+          if (cancelled || loggingOutRef.current) return;
+          if (!idToken) {
+            scheduleHydrationRetry();
+            return;
+          }
 
           const res = await emit<{
             ok: boolean;
@@ -3716,41 +4109,51 @@ export function useGame() {
           });
           if (cancelled || loggingOutRef.current) return;
 
-          if (res?.ok) {
-            if (res.account?.displayName) {
-              persistLocalPlayerName(res.account.displayName);
-            }
-            const resolvedFriends = res.friends ?? friendsOverview ?? null;
-            applyState((s) => ({
-              ...s,
-              account: res.account ?? s.account,
-              stats: res.stats ?? s.stats,
-              dailyGiftStatus: res.dailyGiftStatus ?? s.dailyGiftStatus,
-              progression: res.progression ?? s.progression,
-              rank: res.rank ?? s.rank,
-              rankLadder: res.rankLadder ?? s.rankLadder,
-              cosmetics: res.cosmetics ?? s.cosmetics,
-              friends: resolvedFriends ?? s.friends,
-            }));
-
-            const mergedSnapshot = buildCloudSnapshotFromState(
-              firebaseUid,
-              res.account ?? curState.account,
-              res.stats ?? curState.stats,
-              res.cosmetics ?? curState.cosmetics,
-              '',
-              resolvedFriends,
-            );
-            const cloudHash = computeCloudSnapshotHash(cloudProfile);
-            const mergedHash = computeCloudSnapshotHash(mergedSnapshot);
-            lastSyncedAvatarRef.current = res.account?.avatarUrl ?? cloudAvatar ?? null;
-            if (mergedHash !== cloudHash) {
-              await saveCloudProfile(firebaseUid, mergedSnapshot);
-              lastSyncedCloudHashRef.current = mergedHash;
-            } else {
-              lastSyncedCloudHashRef.current = cloudHash;
-            }
+          if (!res?.ok) {
+            scheduleHydrationRetry();
+            return;
           }
+
+          if (res.account?.displayName) {
+            persistLocalPlayerName(res.account.displayName);
+          }
+          const resolvedFriends = res.friends ?? friendsOverview ?? null;
+          if (resolvedFriends?.friends?.length) {
+            cloudFriendsFallbackRef.current = resolvedFriends.friends.map(
+              (f) => `${f.playerTag}|${f.displayName}`,
+            );
+          }
+          applyState((s) => ({
+            ...s,
+            account: res.account ?? s.account,
+            stats: res.stats ?? s.stats,
+            dailyGiftStatus: res.dailyGiftStatus ?? s.dailyGiftStatus,
+            progression: res.progression ?? s.progression,
+            rank: res.rank ?? s.rank,
+            rankLadder: res.rankLadder ?? s.rankLadder,
+            cosmetics: res.cosmetics ?? s.cosmetics,
+            friends: resolvedFriends ?? s.friends,
+          }));
+
+          const mergedSnapshot = buildCloudSnapshotFromState(
+            firebaseUid,
+            res.account ?? curState.account,
+            res.stats ?? curState.stats,
+            res.cosmetics ?? cosmeticsState ?? curState.cosmetics,
+            '',
+            resolvedFriends,
+            cloudFriendsFallbackRef.current,
+          );
+          const cloudHash = computeCloudSnapshotHash(cloudProfile);
+          const mergedHash = computeCloudSnapshotHash(mergedSnapshot);
+          lastSyncedAvatarRef.current = res.account?.avatarUrl ?? cloudAvatar ?? null;
+          if (mergedHash !== cloudHash) {
+            await saveCloudProfile(firebaseUid, mergedSnapshot);
+            lastSyncedCloudHashRef.current = mergedHash;
+          } else {
+            lastSyncedCloudHashRef.current = cloudHash;
+          }
+          hydratedOk = true;
         } else {
           const cloudHash = computeCloudSnapshotHash(cloudProfile);
           const serverHash = computeCloudSnapshotHash(serverSnapshot);
@@ -3765,11 +4168,16 @@ export function useGame() {
             await saveCloudAvatar(firebaseUid, serverAvatar, serverSnapshot);
             lastSyncedAvatarRef.current = serverAvatar;
           }
+          hydratedOk = true;
         }
 
-        cloudHydratedUidRef.current = firebaseUid;
+        if (hydratedOk && !cancelled) {
+          cloudHydratedUidRef.current = firebaseUid;
+          cloudRetryCountRef.current = 0;
+        }
       } catch (err) {
         console.error('[cloud] échec de synchronisation initiale :', err);
+        scheduleHydrationRetry();
       } finally {
         if (cloudHydratingUidRef.current === firebaseUid) {
           cloudHydratingUidRef.current = null;
@@ -3780,7 +4188,39 @@ export function useGame() {
     return () => {
       cancelled = true;
     };
-  }, [applyState, emit, firebaseUid, state.account, state.connected]);
+  }, [
+    accountUserId,
+    applyState,
+    cloudSyncRetryTick,
+    emit,
+    firebaseUid,
+    hasFirebaseAccount,
+    state.connected,
+  ]);
+
+  useEffect(() => {
+    const flushPendingOnHide = () => {
+      if (pendingCloudSyncRef.current) {
+        window.clearTimeout(pendingCloudSyncRef.current.timerId);
+        pendingCloudSyncRef.current.flush();
+      } else {
+        void flushCloudSyncNow();
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingOnHide();
+      }
+    };
+    window.addEventListener('pagehide', flushPendingOnHide);
+    window.addEventListener('beforeunload', flushPendingOnHide);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingOnHide);
+      window.removeEventListener('beforeunload', flushPendingOnHide);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [flushCloudSyncNow]);
 
   useEffect(() => {
     if (
@@ -3788,10 +4228,15 @@ export function useGame() {
       !state.account?.hasFirebase ||
       !firebaseUid ||
       loggingOutRef.current ||
-      cloudHydratedUidRef.current !== firebaseUid ||
-      !state.friends
+      cloudHydratedUidRef.current !== firebaseUid
     ) {
       return;
+    }
+
+    if (state.friends) {
+      cloudFriendsFallbackRef.current = state.friends.friends.map(
+        (f) => `${f.playerTag}|${f.displayName}`,
+      );
     }
 
     const nextSnapshot = buildCloudSnapshotFromState(
@@ -3801,6 +4246,7 @@ export function useGame() {
       state.cosmetics,
       '',
       state.friends,
+      cloudFriendsFallbackRef.current,
     );
     const nextHash = computeCloudSnapshotHash(nextSnapshot);
     const nextAvatar = state.account.avatarUrl ?? null;
@@ -3815,36 +4261,21 @@ export function useGame() {
     }
 
     const flush = () => {
-      pendingCloudSyncRef.current = null;
-      if (loggingOutRef.current || cloudHydratedUidRef.current !== firebaseUid) return;
-      if (profileDirty) {
-        lastSyncedCloudHashRef.current = nextHash;
-        void saveCloudProfile(firebaseUid, nextSnapshot).catch(() => {
-          lastSyncedCloudHashRef.current = null;
-        });
-      }
-      if (avatarDirty) {
-        lastSyncedAvatarRef.current = nextAvatar;
-        void saveCloudAvatar(firebaseUid, nextAvatar, nextSnapshot).catch(() => {
-          lastSyncedAvatarRef.current = undefined;
-        });
-      }
+      void flushCloudSyncNow();
     };
 
-    const timerId = window.setTimeout(flush, 1000);
-    pendingCloudSyncRef.current = { uid: firebaseUid, timerId };
-
-    const onPageHide = () => {
-      if (pendingCloudSyncRef.current?.timerId === timerId) {
-        window.clearTimeout(timerId);
-        flush();
-      }
-    };
-    window.addEventListener('pagehide', onPageHide);
-    return () => {
-      window.removeEventListener('pagehide', onPageHide);
-    };
-  }, [firebaseUid, state.account, state.connected, state.cosmetics, state.friends, state.stats]);
+    const timerId = window.setTimeout(flush, 250);
+    pendingCloudSyncRef.current = { uid: firebaseUid, timerId, flush };
+  }, [
+    cloudSyncRetryTick,
+    firebaseUid,
+    flushCloudSyncNow,
+    state.account,
+    state.connected,
+    state.cosmetics,
+    state.friends,
+    state.stats,
+  ]);
 
   const replayGame = useCallback(async () => {
     const roomCode = roomCodeRef.current;
@@ -4246,16 +4677,18 @@ export function useGame() {
   const listFriends = useCallback(async (): Promise<void> => {
     const res = await emit<{ ok: boolean } & Partial<FriendsOverview>>('list_friends', {});
     if (res.ok) {
+      const nextFriends: FriendsOverview = {
+        friends: res.friends ?? [],
+        incoming: res.incoming ?? [],
+        outgoing: res.outgoing ?? [],
+      };
       applyState((s) => ({
         ...s,
-        friends: {
-          friends: res.friends ?? [],
-          incoming: res.incoming ?? [],
-          outgoing: res.outgoing ?? [],
-        },
+        friends: nextFriends,
       }));
+      await flushCloudSyncNow({ friends: nextFriends });
     }
-  }, [applyState, emit]);
+  }, [applyState, emit, flushCloudSyncNow]);
 
   const searchPlayers = useCallback(
     async (query: string, mode: FriendSearchMode = 'auto'): Promise<PlayerSearchEntry[]> => {
@@ -4282,7 +4715,7 @@ export function useGame() {
         { target, mode },
       );
       if (res.ok) {
-        void listFriends();
+        await listFriends();
         const curProfile = stateRef.current.publicProfile;
         if (
           curProfile &&
@@ -4311,7 +4744,7 @@ export function useGame() {
         applyState((s) => ({ ...s, error: res.error ?? 'Action impossible.' }));
         return false;
       }
-      void listFriends();
+      await listFriends();
       if (stateRef.current.publicProfile?.userId === targetUserId) {
         void openPublicProfile(targetUserId);
       }

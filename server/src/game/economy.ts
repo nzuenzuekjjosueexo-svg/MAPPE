@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import {
   BOT_WIN_COINS,
   COSMETIC_CATALOGUE,
@@ -417,11 +417,15 @@ function rarityRank(rarity: PackRarity): number {
 
 export const TAPS_PER_TIER = 4;
 
+function cryptoRandomFloat(): number {
+  return randomInt(0, 0x1_0000_0000) / 0x1_0000_0000;
+}
+
 export function buildUpgradeSteps(
   startRarity: PackRarity,
   finalRarity: PackRarity,
   tapsPerTier: number = TAPS_PER_TIER,
-  rng: () => number = Math.random,
+  rng: () => number = cryptoRandomFloat,
 ): PackRarity[] {
   const safeTaps = Math.max(1, Math.floor(tapsPerTier));
   const startIdx = rarityRank(startRarity);
@@ -506,7 +510,7 @@ export function rollMysteryPackOutcome(params: {
   rng?: () => number;
 }): PackOpenOutcome {
   const nowMs = params.nowMs ?? Date.now();
-  const rng = params.rng ?? Math.random;
+  const rng = params.rng ?? cryptoRandomFloat;
   const current = normalizeEconomyState(params.economy, nowMs);
 
   const startRarity: PackRarity = params.pack.kind === 'epic_plus' ? 'epic' : 'rare';

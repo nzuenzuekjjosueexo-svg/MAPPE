@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { subscribeNativeNetwork } from '../utils/native';
 
 export function useOnlineStatus(): boolean {
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -12,10 +13,12 @@ export function useOnlineStatus(): boolean {
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    const unsubNative = subscribeNativeNetwork((connected) => setIsOnline(connected));
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      unsubNative();
     };
   }, []);
 

@@ -1,0 +1,6 @@
+{
+  "summary":  "Plan d'audit complet sécurité, Firestore, architecture et dépendances pour La Mappe, incluant les constats vérifiés, les arbitrages de conception, le diagramme des frontières de confiance et le plan de correction et de validation.",
+  "updatedAt":  "2026-12-16T11:49:50.333187088Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

@@ -4,6 +4,8 @@
  * sans jamais masquer les effets sonores ni télécharger de fichiers externes.
  */
 
+import { subscribeAppLifecycle } from '../utils/native';
+
 type Ctx = AudioContext;
 
 let ctx: Ctx | null = null;
@@ -128,6 +130,24 @@ function bindLifecycle(): void {
       if (ctx.state === 'suspended') void ctx.resume();
       masterGain.gain.setTargetAtTime(musicVolume * 0.09, ctx.currentTime, 0.25);
     }
+  });
+
+  subscribeAppLifecycle({
+    onBackground: () => {
+      if (!ctx || !masterGain) return;
+      masterGain.gain.setTargetAtTime(0, ctx.currentTime, 0.04);
+      if (ctx.state === 'running') {
+        void ctx.suspend().catch(() => {});
+      }
+    },
+    onActive: () => {
+      if (!ctx || !masterGain) return;
+      if (enabled) {
+        if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+        masterGain.gain.setTargetAtTime(musicVolume * 0.09, ctx.currentTime, 0.25);
+        startLoop();
+      }
+    },
   });
 }
 

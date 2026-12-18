@@ -356,3 +356,79 @@ test('IA adaptative ajuste facile, normal et expert selon le style observé du j
     store.close();
   }
 });
+
+test('SqliteStore restoreProfileSnapshot préserve niveau 4+, skins achetés, cosmétiques et amis même sans parties PvP', async () => {
+  const store = new SqliteStore({ filename: ':memory:' });
+  try {
+    await store.createGuestUser({ userId: 'u_lvl4', deviceToken: 'tok_lvl4', displayName: 'Joueur4' });
+    await store.createGuestUser({ userId: 'u_friend', deviceToken: 'tok_friend', displayName: 'MonAmi' });
+    const friendUser = await store.getUserById('u_friend');
+    assert.ok(friendUser);
+
+    const restored = await store.restoreProfileSnapshot('u_lvl4', {
+      displayName: 'JoueurQuatre',
+      gamesPlayed: 0,
+      wins: 0,
+      losses: 0,
+      xp: 1200, // Niveau 4 (>= 1125 XP) obtenu via robots / quêtes / bonus quotidiens
+      coins: 340,
+      shards: 95,
+      dailyRewards: {
+        lastGiftClaimUtcKey: '2026-12-15',
+        giftStreakDays: 2,
+        recentGiftHistory: [],
+        activePlayDays: 2,
+        playStreakDays: 2,
+        lastPlayUtcKey: '2026-12-15',
+      },
+      purchasedCosmetics: ['skin:pop-comics'],
+      skin: 'pop-comics',
+      nameStyle: 'cyan-neon', // débloqué au niveau 4
+      playerTitle: 'apprenti',
+      packMeta: {
+        dailyUtcKey: '2026-12-15',
+        dailyWins: 1,
+        dailyMilestonesClaimed: [1],
+        dailyBotCoinWins: 1,
+        dailyShopPacksBought: 0,
+        weeklyUtcKey: '2026-W51',
+        weeklyPrestigePacksBought: 0,
+        questPackUtcKey: null,
+        pityMythic: 3,
+        pityLegendary: 8,
+        pendingPacks: [{ id: 'pk-persist-1', kind: 'standard', source: 'daily_win_1', createdAt: 1700000000000 }],
+      },
+      friends: [`${friendUser.playerTag}|MonAmi`],
+    });
+
+    assert.ok(restored);
+    assert.equal(restored.stats.xp, 1200);
+    assert.equal(restored.stats.level, 4);
+    assert.equal(restored.stats.coins, 340);
+    assert.equal(restored.stats.shards, 95);
+    assert.ok(restored.user.purchasedCosmetics?.includes('skin:pop-comics'));
+    assert.equal(restored.user.skin, 'pop-comics');
+    assert.equal(restored.user.nameStyle, 'cyan-neon');
+    assert.equal(restored.user.playerTitle, 'apprenti');
+    assert.equal(restored.stats.economy?.pendingPacks.length, 1);
+
+    const friendsList = await store.listFriends('u_lvl4');
+    assert.equal(friendsList.friends.length, 1);
+    assert.equal(friendsList.friends[0]?.userId, 'u_friend');
+
+    // Une seconde restauration ne doit pas rétrograder le niveau ni effacer les achats
+    const secondRestore = await store.restoreProfileSnapshot('u_lvl4', {
+      xp: 1200,
+      purchasedCosmetics: ['skin:pop-comics'],
+      skin: 'pop-comics',
+      nameStyle: 'cyan-neon',
+    });
+    assert.ok(secondRestore);
+    assert.equal(secondRestore.stats.level, 4);
+    assert.equal(secondRestore.user.skin, 'pop-comics');
+    assert.equal(secondRestore.user.nameStyle, 'cyan-neon');
+  } finally {
+    store.close();
+  }
+});
+

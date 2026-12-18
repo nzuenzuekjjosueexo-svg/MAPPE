@@ -72,7 +72,7 @@
     position: absolute;
     left: 50%;
     top: 50%;
-    width: min(140vw, 140vh);
+    width: min(140vw, 140dvh);
     aspect-ratio: 1;
     transform: translate(-50%, -50%);
     background: radial-gradient(circle, var(--sm-accent-soft) 0%, transparent 62%);
@@ -355,12 +355,10 @@
   0% {
     opacity: 0;
     transform: scale(0.55);
-    filter: blur(10px);
   }
   100% {
     opacity: 1;
     transform: none;
-    filter: none;
   }
 }
 

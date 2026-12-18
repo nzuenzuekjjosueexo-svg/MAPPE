@@ -12,6 +12,7 @@ import {
 } from '../types';
 import { IconBot, IconCrown, IconGlobe, IconLock, IconShare, IconUser } from './Icons';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
+import { isNativePlatform } from '../utils/native';
 
 interface WaitingRoomProps {
   room: RoomView;
@@ -84,7 +85,10 @@ export function WaitingRoom({
   };
 
   const shareLink = async () => {
-    const url = `${window.location.origin}/?join=${encodeURIComponent(room.code)}`;
+    const shareOrigin = isNativePlatform()
+      ? 'https://mappe-s1tu.onrender.com'
+      : window.location.origin;
+    const url = `${shareOrigin}/?join=${encodeURIComponent(room.code)}`;
     try {
       if (typeof navigator.share === 'function') {
         await navigator.share({

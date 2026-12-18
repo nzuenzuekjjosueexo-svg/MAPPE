@@ -274,10 +274,10 @@ export function Home({
   const winRate = gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 100) : 0;
 
   return (
-    <div className="app-shell flex flex-col justify-center">
-      <div className="w-full max-w-5xl mx-auto px-1 sm:px-4 py-3 sm:py-6 animate-fade-in min-w-0">
-        {/* Barre supérieure studio */}
-        <header className="flex flex-wrap items-center justify-between gap-3 mb-5 sm:mb-7">
+    <div className="app-shell flex flex-col justify-start lg:justify-center">
+      <div className="w-full max-w-5xl mx-auto px-1 sm:px-4 py-2 sm:py-6 animate-fade-in min-w-0">
+        {/* Barre supérieure studio (desktop ; sur mobile, remplacée par MobileTopBar) */}
+        <header className="hidden lg:flex flex-wrap items-center justify-between gap-3 mb-5 sm:mb-7">
           <div className="flex items-center gap-3 min-w-0">
             <BrandLogo className="w-11 h-11 rounded-xl shrink-0" />
             <div className="min-w-0">
@@ -412,14 +412,14 @@ export function Home({
               <span>{busy === 'quick' ? t.common.loading : t.home.quickMatch}</span>
             </button>
 
-            {/* Modes de jeu secondaires */}
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {/* Modes de jeu secondaires — grille tactile 2x2 sur mobile */}
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => openPanel('bots')}
                 disabled={!ready}
                 className={[
-                  'min-h-[46px] px-4 py-3 rounded-xl text-sm font-semibold border transition flex items-center justify-center gap-2',
+                  'min-h-[48px] px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition active:scale-[0.98] flex items-center justify-center gap-2 whitespace-nowrap',
                   panel === 'bots'
                     ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
                     : 'btn-secondary',
@@ -427,7 +427,7 @@ export function Home({
                 ].join(' ')}
               >
                 <IconBot className="w-4 h-4 shrink-0 text-emerald-400" />
-                <span>{t.home.playVsBots}</span>
+                <span className="truncate">{t.home.playVsBots}</span>
               </button>
 
               <button
@@ -437,10 +437,10 @@ export function Home({
                   onOpenTables();
                 }}
                 disabled={!ready}
-                className="btn-secondary min-h-[46px] px-4 py-3 rounded-xl text-sm"
+                className="btn-secondary min-h-[48px] px-3 py-2.5 rounded-xl text-xs sm:text-sm active:scale-[0.98] whitespace-nowrap"
               >
                 <IconGrid className="w-4 h-4 shrink-0 text-[#00D4FF]" />
-                <span>{t.home.tablesBtn}</span>
+                <span className="truncate">{t.home.tablesBtn}</span>
               </button>
             </div>
 
@@ -636,8 +636,35 @@ export function Home({
           </section>
 
           {/* Colonne droite : Identité, progression & navigation */}
-          <aside className="flex flex-col gap-4 min-w-0">
-            <div className="studio-hero p-5 sm:p-6">
+          <aside className="flex flex-col gap-3.5 sm:gap-4 min-w-0">
+            {/* Bandeau compact mobile si le compte est encore invité */}
+            {!account?.claimed && (
+              <div className="lg:hidden studio-hero p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-display font-bold text-slate-50 truncate">
+                    Sauvegardez vos trophées
+                  </div>
+                  <div className="text-[0.68rem] text-[#B4BECB] truncate">
+                    Liez Google ou un e-mail en 1 tap
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={!connected}
+                  onClick={() => {
+                    setAuthNotice(null);
+                    onClearError();
+                    setAuthModalOpen(true);
+                  }}
+                  className="btn-secondary shrink-0 min-h-[38px] px-3 rounded-xl text-xs border-[#00D4FF]/35 active:scale-95"
+                >
+                  <IconGoogle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Connexion</span>
+                </button>
+              </div>
+            )}
+
+            <div className="hidden lg:block studio-hero p-5 sm:p-6">
               <div className="flex items-center gap-3.5">
                 <PlayerAvatar
                   size="md"
@@ -789,7 +816,7 @@ export function Home({
               </div>
             </div>
 
-            <nav className="studio-card p-3 flex flex-col gap-1.5" aria-label="Espaces du jeu">
+            <nav className="hidden lg:flex studio-card p-3 flex-col gap-1.5" aria-label="Espaces du jeu">
               <button
                 type="button"
                 onClick={onOpenProfile}
@@ -965,15 +992,15 @@ export function Home({
 
             <DailyQuestsCard stats={stats} compact />
 
-            <p className="px-1 text-xs text-[#8D98A8] leading-relaxed">
+            <p className="hidden lg:block px-1 text-xs text-[#8D98A8] leading-relaxed">
               5 cartes par joueur, du 3 au 9. Remportez le dernier pli, annoncez un Tout déposer
               (≤ 21) ou réalisez un Triple 7.
             </p>
           </aside>
         </div>
 
-        {/* [MODIF] Pied de page légal accessible + lien piège invisible anti-scraping */}
-        <footer className="mt-6 pt-4 border-t border-white/8 flex flex-wrap items-center justify-between gap-3 text-[0.72rem] text-[#8D98A8]">
+        {/* [MODIF] Pied de page légal accessible sur desktop (dans Réglages sur mobile) */}
+        <footer className="hidden lg:flex mt-6 pt-4 border-t border-white/8 flex-wrap items-center justify-between gap-3 text-[0.72rem] text-[#8D98A8]">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <button
               type="button"

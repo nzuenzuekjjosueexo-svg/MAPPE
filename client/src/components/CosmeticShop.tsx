@@ -203,7 +203,7 @@ export function CosmeticShop({
           <button
             type="button"
             onClick={onBack}
-            className="order-1 btn-secondary min-h-[40px] px-3 rounded-xl text-xs sm:text-sm shrink-0 whitespace-nowrap"
+            className="hidden lg:inline-flex order-1 btn-secondary min-h-[40px] px-3 rounded-xl text-xs sm:text-sm shrink-0 whitespace-nowrap"
           >
             <IconArrowLeft className="w-4 h-4" />
             <span>Retour</span>

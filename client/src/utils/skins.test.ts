@@ -16,12 +16,12 @@ import { SKINS as SERVER_SKINS } from '../../../server/src/types/game';
 import { findUncataloguedIds } from '../../../server/src/game/xp';
 
 test('client and server skin lists match and have zero uncatalogued IDs', () => {
-  assert.equal(SKIN_IDS.length, 18);
+  assert.equal(SKIN_IDS.length, 31);
   assert.deepEqual([...SKIN_IDS], [...SERVER_SKINS]);
   assert.deepEqual(findUncataloguedIds(), []);
 });
 
-test('all non-default skins have placeholder=false and complete PNG faces + SVG back/table files', () => {
+test('all non-default skins have placeholder=false and complete assets for asset-backed packs', () => {
   const publicDir = path.resolve(process.cwd(), 'client', 'public');
 
   for (const skin of SKINS) {
@@ -30,6 +30,17 @@ test('all non-default skins have placeholder=false and complete PNG faces + SVG 
       assert.equal(skinAssetUrl(skin.id, 'back'), null);
       assert.equal(cardFaceUrl(skin.id, 'heart-7'), null);
       assert.deepEqual(skinProps('aucun'), { 'data-skin': 'aucun', style: {} });
+      continue;
+    }
+
+    if (!skin.ext) {
+      // Pure-CSS streak skins intentionally have no image pack assets.
+      assert.equal(skinAssetUrl(skin.id, 'back'), null);
+      assert.equal(skinAssetUrl(skin.id, 'table'), null);
+      assert.equal(cardFaceUrl(skin.id, 'heart-7'), null);
+      const props = skinProps(skin.id);
+      assert.equal(props['data-skin'], skin.id);
+      assert.equal(props['data-skin-tone'], skin.faceTone);
       continue;
     }
 
