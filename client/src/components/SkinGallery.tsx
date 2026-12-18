@@ -132,6 +132,7 @@ export function SkinGallery({
                 <span>Obtenir plus de skins en Boutique</span>
               </button>
             )}
+<<<<<<< HEAD
             {!isNative && (
               <button
                 type="button"
@@ -155,6 +156,29 @@ export function SkinGallery({
                 </span>
               </button>
             )}
+=======
+            <button
+              type="button"
+              onClick={() => void handleDownloadAll()}
+              disabled={downloading}
+              className={[
+                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[0.72rem] font-semibold transition min-h-[34px] max-w-full whitespace-nowrap',
+                isComplete
+                  ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
+                  : 'border border-[#00D4FF]/40 bg-[#00D4FF]/12 text-[#7CEBFF]',
+                downloading ? 'opacity-65 cursor-wait' : 'cursor-pointer',
+              ].join(' ')}
+            >
+              {isComplete && !downloading && <IconCheck className="w-3.5 h-3.5 shrink-0" />}
+              <span>
+                {downloading
+                  ? `${progressPct}%`
+                  : isComplete
+                    ? 'Cache prêt'
+                    : `Précharger (${cachedAssets}/${totalAssets})`}
+              </span>
+            </button>
+>>>>>>> ee164e658cf78c44c994682df168660dca680275
           </div>
         </div>
       ) : (
