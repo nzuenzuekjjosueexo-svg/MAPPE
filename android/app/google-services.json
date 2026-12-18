@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "379724971013",
+    "project_id": "certain-curve-2g33w",
+    "storage_bucket": "certain-curve-2g33w.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:379724971013:android:a0f5c8ac44235fa5a1f06c",
+        "android_client_info": {
+          "package_name": "com.lamappe.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "379724971013-67kr93hfgt5tu4o81nsvniuj9rc7kuee.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.lamappe.app",
+            "certificate_hash": "e5e6f5cde52278d7ccfc8e3cee494eca4bb3765f"
+          }
+        },
+        {
+          "client_id": "379724971013-8a60vtvu7ipg77t5ucspgqiif9e86vng.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCi04MmqHnKRxU8y-T3kRR9t8JP5l1o87I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "379724971013-8a60vtvu7ipg77t5ucspgqiif9e86vng.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
