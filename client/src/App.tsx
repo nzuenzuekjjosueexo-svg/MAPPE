@@ -17,6 +17,9 @@ import {
 } from './components/MobileAppChrome';
 import type { PackKind } from './types';
 import { useGame } from './hooks/useGame';
+import { useHubSwipe } from './hooks/useHubSwipe';
+import { haptics } from './utils/haptics';
+import { HUB_SWIPE_TABS, normalizeHubTab } from './utils/hubSwipe';
 import { applyPwaGlobalStatus, derivePwaStatus } from './utils/pwaStatusSync';
 import { forceSyncPwaAssets } from './pwa';
 import {
@@ -400,8 +403,23 @@ export function App() {
     setTutorialOpen(false);
   }, []);
 
+  const [hubSlideDir, setHubSlideDir] = useState<'none' | 'left' | 'right'>('none');
+  const [hubSlideSeq, setHubSlideSeq] = useState(0);
+
   const navigateHubView = useCallback(
-    (target: HubView) => {
+    (target: HubView, explicitDirection?: -1 | 1) => {
+      const fromTab = normalizeHubTab(appViewRef.current);
+      const toTab = normalizeHubTab(target);
+      if (explicitDirection !== undefined) {
+        setHubSlideDir(explicitDirection > 0 ? 'right' : 'left');
+        setHubSlideSeq((n) => n + 1);
+      } else if (fromTab && toTab && fromTab !== toTab) {
+        const fromIdx = HUB_SWIPE_TABS.indexOf(fromTab);
+        const toIdx = HUB_SWIPE_TABS.indexOf(toTab);
+        setHubSlideDir(toIdx > fromIdx ? 'right' : 'left');
+        setHubSlideSeq((n) => n + 1);
+      }
+
       clearError();
       if (target === 'home') {
         if (appViewRef.current === 'tables') closeTableBrowser();
@@ -430,6 +448,22 @@ export function App() {
       }
     },
     [clearError, closeTableBrowser, exitTournamentView, game, openProfile, openShop, setAppView],
+  );
+
+  const hasOpenOverlay =
+    friendsOpen ||
+    mysteryPackModalOpen ||
+    dailyGiftOpen ||
+    mobileDrawer !== 'none' ||
+    Boolean(game.publicProfile) ||
+    Boolean(game.currentTournament);
+
+  const handleHubSwipeNavigate = useCallback(
+    (target: HubView, direction: -1 | 1) => {
+      haptics.buzz('select');
+      navigateHubView(target, direction);
+    },
+    [navigateHubView],
   );
 
   const renderScreen = () => {
@@ -746,6 +780,19 @@ export function App() {
   }, [game.appView]);
 
   const showMobileHubChrome = !tutorialOpen && HUB_VIEWS.has(game.appView);
+  const hubSwipeRef = useHubSwipe({
+    enabled: showMobileHubChrome && !hasOpenOverlay,
+    activeView: game.appView,
+    connected: game.connected,
+    onNavigate: handleHubSwipeNavigate,
+  });
+
+  const hubSlideClass =
+    hubSlideDir === 'right'
+      ? 'hub-slide-in-right'
+      : hubSlideDir === 'left'
+        ? 'hub-slide-in-left'
+        : '';
 
   return (
     <>
@@ -769,8 +816,16 @@ export function App() {
         />
       )}
 
-      <div className={showMobileHubChrome ? 'mobile-hub-shell' : undefined}>
-        <Suspense fallback={null}>{renderScreen()}</Suspense>
+      <div
+        ref={hubSwipeRef}
+        className={showMobileHubChrome ? 'mobile-hub-shell' : undefined}
+      >
+        <div
+          key={showMobileHubChrome ? `${game.appView}-${hubSlideSeq}` : undefined}
+          className={showMobileHubChrome ? hubSlideClass : undefined}
+        >
+          <Suspense fallback={null}>{renderScreen()}</Suspense>
+        </div>
       </div>
 
       {showMobileHubChrome && (

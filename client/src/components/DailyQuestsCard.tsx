@@ -1,5 +1,5 @@
 import type { DailyQuestState, UserStats } from '../types';
-import { IconCheck } from './Icons';
+import { IconCheck, IconGift } from './Icons';
 
 interface DailyQuestsCardProps {
   stats: UserStats | null;
@@ -18,97 +18,104 @@ export function DailyQuestsCard({ stats, compact = false }: DailyQuestsCardProps
 
   return (
     <section
-      className="arcade-mission-card p-3.5 sm:p-4 flex flex-col gap-3"
+      className="studio-card p-4 sm:p-5 flex flex-col gap-3"
       aria-label="Missions du jour et séries"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <h2 className="text-sm sm:text-base font-display font-black uppercase tracking-wider text-white drop-shadow-[0_2px_0_rgba(146,64,14,0.85)]">
-          {compact ? 'Mission du jour' : 'Missions du jour & séries'}
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-display font-bold tracking-tight text-slate-100">
+          {compact ? 'Missions du jour' : 'Missions du jour et séries'}
         </h2>
 
         {daily && (
           <span
             className={[
-              'px-2.5 py-0.5 rounded-full text-[0.68rem] font-display font-extrabold border-2 shadow-sm',
-              daily.firstWinClaimed
-                ? 'bg-emerald-500 border-emerald-100 text-white'
-                : 'bg-[#7c2d12]/80 border-[#ffea94] text-[#fff6cc]',
+              'text-[11px] font-medium whitespace-nowrap',
+              daily.firstWinClaimed ? 'text-emerald-300' : 'text-[#dfc47c]',
             ].join(' ')}
           >
-            {daily.firstWinClaimed ? '1re victoire validée ✓' : '1re vict. : +30 XP'}
+            {daily.firstWinClaimed ? '1re victoire validée' : '1re victoire · +30 XP'}
           </span>
         )}
       </div>
 
       {!compact && (
-        <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-2xl bg-[#7c2d12]/60 border-2 border-[#ffea94]/70 p-2.5 text-center">
-            <div className="text-lg font-display font-black text-[#ffe478] tabular-nums">
+        <div className="grid grid-cols-3 divide-x divide-white/[0.07] py-2 border-y border-white/[0.07]">
+          <div className="px-2 text-center">
+            <div className="text-lg font-mono font-bold text-[#f3dfb0] tabular-nums">
               {winStreak}
             </div>
-            <div className="text-[0.68rem] font-bold text-[#fff4c4]">Série actuelle</div>
+            <div className="text-[11px] text-[#93a1a8]">Série actuelle</div>
           </div>
-          <div className="rounded-2xl bg-[#7c2d12]/60 border-2 border-[#ffea94]/70 p-2.5 text-center">
-            <div className="text-lg font-display font-black text-emerald-300 tabular-nums">
+          <div className="px-2 text-center">
+            <div className="text-lg font-mono font-bold text-emerald-300 tabular-nums">
               {bestWinStreak}
             </div>
-            <div className="text-[0.68rem] font-bold text-[#fff4c4]">Record série</div>
+            <div className="text-[11px] text-[#93a1a8]">Record série</div>
           </div>
-          <div className="rounded-2xl bg-[#7c2d12]/60 border-2 border-[#ffea94]/70 p-2.5 text-center">
-            <div className="text-lg font-display font-black text-sky-200 tabular-nums">
+          <div className="px-2 text-center">
+            <div className="text-lg font-mono font-bold text-slate-200 tabular-nums">
               {koraWins}
             </div>
-            <div className="text-[0.68rem] font-bold text-[#fff4c4]">Coups Kora</div>
+            <div className="text-[11px] text-[#93a1a8]">Coups Kora</div>
           </div>
         </div>
       )}
 
       {daily && daily.quests.length > 0 ? (
-        <div className="flex flex-col gap-2">
+        <div className="divide-y divide-white/[0.065]">
           {daily.quests.map((q) => {
             const pct = q.target > 0 ? Math.min(100, Math.round((q.progress / q.target) * 100)) : 0;
             return (
               <div
                 key={q.kind}
-                className={[
-                  'p-2.5 sm:p-3 flex items-center gap-3 transition',
-                  q.completed ? 'arcade-quest-row--done' : 'arcade-quest-row',
-                ].join(' ')}
+                className="py-2.5 first:pt-1 last:pb-0 flex items-center gap-3"
               >
-                <div className="w-11 h-11 rounded-xl bg-white/95 border-2 border-white shadow-inner grid place-items-center shrink-0 overflow-hidden">
+                <div
+                  className={[
+                    'w-8 h-8 rounded-lg grid place-items-center shrink-0 border',
+                    q.completed
+                      ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-300'
+                      : 'bg-white/[0.035] border-white/[0.075] text-[#D4AF37]',
+                  ].join(' ')}
+                >
                   {q.completed ? (
-                    <IconCheck className="w-6 h-6 text-emerald-600" />
+                    <IconCheck className="w-4 h-4" />
                   ) : (
-                    <img
-                      src="/assets/ui/gift-box.jpg"
-                      alt="Récompense de mission"
-                      className="w-full h-full object-cover"
-                    />
+                    <IconGift className="w-4 h-4" />
                   )}
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs sm:text-[0.82rem] font-display font-extrabold text-white drop-shadow-[0_1px_0_rgba(0,0,0,0.45)] truncate">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span
+                      className={[
+                        'text-[13px] font-medium truncate',
+                        q.completed ? 'text-emerald-200' : 'text-slate-100',
+                      ].join(' ')}
+                    >
                       {q.title}
                     </span>
-                    <span className="text-[0.68rem] font-display font-extrabold text-[#fff2c2] shrink-0 whitespace-nowrap">
+                    <span className="text-[11px] font-mono text-[#9fb0ae] shrink-0 whitespace-nowrap tabular-nums">
                       +{q.rewardXp} XP
-                      {q.rewardTrophies > 0 ? ` · +${q.rewardTrophies}🏆` : ''}
+                      {q.rewardTrophies > 0 ? ` · +${q.rewardTrophies}` : ''}
                     </span>
                   </div>
 
-                  <div className="mt-1.5 relative h-5 arcade-progress-track flex items-center justify-center">
-                    <div
-                      className={[
-                        'absolute inset-y-0 left-0 transition-[width] duration-300',
-                        q.completed ? 'bg-emerald-300' : 'arcade-progress-fill-amber',
-                      ].join(' ')}
-                      style={{ width: `${Math.max(pct, pct > 0 ? 12 : 0)}%` }}
-                    />
-                    <span className="relative z-10 text-[10.5px] font-display font-black text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.85)] tabular-nums">
+                  <div className="mt-1.5 flex items-center gap-2.5">
+                    <div className="flex-1 h-[4px] rounded-full bg-white/[0.075] overflow-hidden">
+                      <div
+                        className={[
+                          'h-full rounded-full transition-[width] duration-300',
+                          q.completed
+                            ? 'bg-emerald-400'
+                            : 'bg-gradient-to-r from-emerald-400 to-[#D4AF37]',
+                        ].join(' ')}
+                        style={{ width: `${Math.max(pct, pct > 0 ? 10 : 0)}%` }}
+                      />
+                    </div>
+                    <span className="text-[10.5px] font-mono text-[#93a1a8] tabular-nums shrink-0">
                       {q.completed
-                        ? 'Accomplie ✓'
+                        ? 'Fait'
                         : `${Math.min(q.progress, q.target)}/${q.target}`}
                     </span>
                   </div>
@@ -118,16 +125,12 @@ export function DailyQuestsCard({ stats, compact = false }: DailyQuestsCardProps
           })}
         </div>
       ) : (
-        <div className="arcade-quest-row p-3 flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-white/95 border-2 border-white overflow-hidden shrink-0">
-            <img
-              src="/assets/ui/gift-box.jpg"
-              alt="Mission du jour"
-              className="w-full h-full object-cover"
-            />
-          </div>
-          <p className="text-xs font-bold text-white drop-shadow-[0_1px_0_rgba(0,0,0,0.4)]">
-            Joue une partie pour activer tes missions quotidiennes !
+        <div className="py-1 flex items-center gap-3">
+          <span className="w-8 h-8 rounded-lg bg-white/[0.035] border border-white/[0.075] grid place-items-center text-[#D4AF37] shrink-0">
+            <IconGift className="w-4 h-4" />
+          </span>
+          <p className="text-xs text-[#9fb0ae]">
+            Joue une partie pour activer tes missions quotidiennes.
           </p>
         </div>
       )}
