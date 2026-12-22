@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BOT_DIFFICULTIES,
@@ -17,17 +17,14 @@ import { RulesPanel } from './RulesPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { PWAInstallButton } from './PWAInstallButton';
 import { LegalModal, type LegalTab } from './LegalModal';
-import { BrandLogo } from './BrandLogo';
 import { DailyQuestsCard } from './DailyQuestsCard';
-import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
+import { StyledPlayerName } from './PlayerBadgeParts';
 import { shouldPromptTutorial, writeTutorialStatus } from '../utils/tutorialPrefs';
 import { useI18n } from '../i18n';
 import {
-  IconBolt,
   IconBot,
+  IconCamera,
   IconCards,
-  IconCoin,
-  IconGift,
   IconGlobe,
   IconGoogle,
   IconGrid,
@@ -35,10 +32,9 @@ import {
   IconLock,
   IconMedal,
   IconPack,
-  IconShard,
-  IconShop,
+  IconPlus,
   IconSliders,
-  IconTrophy,
+  IconStar,
   IconUser,
 } from './Icons';
 
@@ -109,7 +105,6 @@ export function Home({
   onCreateRoom,
   onJoinRoom,
   onOpenProfile,
-  onOpenShop,
   onOpenMysteryPacks,
   dailyGiftStatus,
   onOpenDailyGift,
@@ -127,8 +122,6 @@ export function Home({
 }: HomeProps) {
   const { t } = useI18n();
   const trophies = stats?.trophies ?? 0;
-  const coins = stats?.coins ?? 0;
-  const shards = stats?.shards ?? 0;
   const economy = stats?.economy;
   const pendingPacks = economy?.pendingPacks ?? [];
   const dailyWins = economy?.dailyWins ?? 0;
@@ -138,6 +131,7 @@ export function Home({
   );
   const shownLevel = level ?? stats?.level ?? 1;
   const badge = rankStyle(rank);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
   const [panel, setPanel] = useState<Panel>(() => (initialRoomCode ? 'join' : 'none'));
   const [drawer, setDrawer] = useState<UtilityDrawer>('none');
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -161,6 +155,8 @@ export function Home({
   const name = playerName.trim();
   const hasName = name.length > 0;
   const ready = connected && busy === null;
+  const dailyPackPct = Math.min(100, Math.round((Math.min(dailyWins, 6) / 6) * 100));
+  const dailyGiftReady = dailyGiftStatus?.canClaimToday !== false;
 
   useEffect(() => {
     if (displayName && !playerName) onPlayerNameChange(displayName);
@@ -239,12 +235,18 @@ export function Home({
   };
 
   const handleQuick = () => {
-    if (!hasName) return;
+    if (!hasName) {
+      nameInputRef.current?.focus();
+      return;
+    }
     runOrAskTutorial(() => void run('quick', () => onQuickMatch(name)));
   };
 
   const handlePlayVsBots = () => {
-    if (!hasName) return;
+    if (!hasName) {
+      nameInputRef.current?.focus();
+      return;
+    }
     runOrAskTutorial(() =>
       void run('bots', () => onPlayVsBots(name, botCount, botDifficulty, botSeriesTarget)),
     );
@@ -252,7 +254,10 @@ export function Home({
 
   const handleCreate = (e: FormEvent) => {
     e.preventDefault();
-    if (!hasName) return;
+    if (!hasName) {
+      nameInputRef.current?.focus();
+      return;
+    }
     runOrAskTutorial(() => void run('create', () => onCreateRoom(name, visibility, seriesTarget)));
   };
 
@@ -260,7 +265,11 @@ export function Home({
 
   const handleJoin = (e: FormEvent) => {
     e.preventDefault();
-    if (!hasName || !codeReady) return;
+    if (!hasName) {
+      nameInputRef.current?.focus();
+      return;
+    }
+    if (!codeReady) return;
     void run('join', () => onJoinRoom(roomCode.trim().toUpperCase(), name));
   };
 
@@ -274,59 +283,12 @@ export function Home({
   const winRate = gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 100) : 0;
 
   return (
-    <div className="app-shell flex flex-col justify-start lg:justify-center">
-      <div className="w-full max-w-5xl mx-auto px-1 sm:px-4 py-2 sm:py-6 animate-fade-in min-w-0">
-        {/* Barre supérieure studio (desktop ; sur mobile, remplacée par MobileTopBar) */}
-        <header className="hidden lg:flex flex-wrap items-center justify-between gap-3 mb-5 sm:mb-7">
-          <div className="flex items-center gap-3 min-w-0">
-            <BrandLogo className="w-11 h-11 rounded-xl shrink-0" />
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-display font-extrabold tracking-tight text-slate-50 truncate">
-                La Mappe
-              </h1>
-              <p className="text-xs text-[#8D98A8]">{t.home.subtitle}</p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <PWAInstallButton compact />
-            <button
-              type="button"
-              onClick={onOpenFriends}
-              disabled={!connected}
-              className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs relative disabled:opacity-45"
-            >
-              <IconUser className="w-4 h-4 text-[#00D4FF]" />
-              <span>{t.home.friendsBtn}</span>
-              {incomingFriendCount > 0 && (
-                <span className="ml-0.5 px-1.5 py-0.5 rounded-md bg-amber-400 text-[#09121B] text-[0.65rem] font-extrabold leading-none">
-                  {incomingFriendCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDrawer('rules')}
-              className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs"
-            >
-              <IconHelp className="w-4 h-4 text-[#8D98A8]" />
-              <span>{t.home.rulesBtn}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDrawer('settings')}
-              className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs"
-            >
-              <IconSliders className="w-4 h-4 text-[#8D98A8]" />
-              <span>{t.home.settingsBtn}</span>
-            </button>
-          </div>
-        </header>
-
+    <div className="app-shell flex flex-col justify-start">
+      <div className="w-full max-w-5xl mx-auto px-2 sm:px-4 pt-2 sm:pt-3 pb-2 animate-fade-in min-w-0">
         {!connected && (
           <div
             role="status"
-            className="mb-4 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs font-medium text-amber-200"
+            className="mb-3 px-4 py-2.5 rounded-2xl bg-amber-400/20 border-2 border-amber-300/60 text-xs font-display font-bold text-[#fff3bd] shadow-md text-center"
           >
             Connexion au serveur en cours…
           </div>
@@ -335,11 +297,11 @@ export function Home({
         {showTutorialPrompt && (
           <div className="mb-4 studio-hero px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in">
             <div className="min-w-0">
-              <p className="text-sm font-display font-bold text-slate-50">
+              <p className="text-sm font-display font-black text-white drop-shadow-[0_1px_0_rgba(0,0,0,0.4)]">
                 Nouveau sur La Mappe ?
               </p>
-              <p className="text-xs text-[#C8D1DD] mt-0.5 leading-relaxed">
-                Voulez-vous assister à un match tutoriel guidé (1 min) pour apprendre à jouer directement sur la table ?
+              <p className="text-xs text-[#e0f4ff] mt-0.5 leading-relaxed">
+                Lance le match tutoriel guidé (1 min) pour apprendre à jouer directement sur la table !
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -348,33 +310,195 @@ export function Home({
                 onClick={dismissTutorialPrompt}
                 className="btn-secondary min-h-[40px] px-3.5 rounded-xl text-xs whitespace-nowrap"
               >
-                Non merci
+                Plus tard
               </button>
               <button
                 type="button"
                 onClick={launchTutorial}
-                className="btn-primary min-h-[40px] px-4 rounded-xl text-xs whitespace-nowrap"
+                className="arcade-btn-amber min-h-[40px] px-4 rounded-xl text-xs whitespace-nowrap"
               >
-                Voir le tutoriel
+                Tutoriel
               </button>
             </div>
           </div>
         )}
 
-        {/* Grille studio 2 colonnes sur desktop, 1 colonne sur mobile */}
-        <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr] items-start">
-          {/* Colonne gauche : Jouer */}
-          <section className="studio-card p-5 sm:p-6 min-w-0">
-            <div className="flex items-center justify-between gap-3 mb-5">
-              <div>
-                <h2 className="text-lg font-display font-bold text-slate-50">Entrer en table</h2>
-                <p className="text-xs text-[#8D98A8] mt-0.5">
-                  Choisissez votre pseudo et lancez une partie.
-                </p>
-              </div>
-              <span className="text-xs font-mono text-[#8D98A8] hidden sm:inline">
-                ♠ ♥ ♣ ♦
+        {/* Grille principale : colonne héro arcade (gauche / mobile haut) + cartes récompenses (droite / mobile bas) */}
+        <div className="grid gap-4 lg:gap-5 lg:grid-cols-[1.08fr_0.92fr] items-start">
+          {/* ─── COLONNE HÉRO ARCADE ─── */}
+          <section className="flex flex-col items-center gap-3.5 min-w-0">
+            {/* Bandeau identité joueur : étoile niveau + pseudo + tag + bouton photo/profil */}
+            <div className="w-full flex items-center justify-center gap-2 flex-wrap pt-1">
+              <span className="relative inline-flex items-center justify-center w-9 h-9 rounded-xl bg-gradient-to-b from-[#6fd0ff] to-[#1177c9] border-2 border-white shadow-[0_3px_0_#074273] shrink-0">
+                <IconStar className="w-5 h-5 text-[#ffe066]" />
+                <span className="absolute text-[10px] font-display font-black text-[#082d4a] top-[11px] tabular-nums leading-none">
+                  {shownLevel}
+                </span>
               </span>
+
+              <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+                <h1 className="text-lg sm:text-xl font-display font-black tracking-wide text-white drop-shadow-[0_2px_0_rgba(4,42,74,0.85)] truncate uppercase">
+                  <StyledPlayerName
+                    name={name || 'INVITÉ'}
+                    nameStyle={account?.nameStyle}
+                    playerTitle={account?.playerTitle}
+                    showTitle={false}
+                  />
+                </h1>
+
+                {account?.playerTag && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard
+                        ?.writeText(account.playerTag!)
+                        .then(() => {
+                          setIdCopied(true);
+                          window.setTimeout(() => setIdCopied(false), 1600);
+                        })
+                        .catch(() => {});
+                    }}
+                    title={t.profile.copyIdBtn}
+                    className="px-2 py-0.5 rounded-lg bg-[#053559]/75 hover:bg-[#053559] border border-white/35 font-mono text-xs font-extrabold text-[#dff3ff] shrink-0 transition"
+                  >
+                    {idCopied ? t.profile.idCopied : account.playerTag}
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                aria-label="Ouvrir mon profil et avatar"
+                className="w-8 h-8 rounded-full bg-white/25 hover:bg-white/35 border-2 border-white/70 grid place-items-center text-white shadow shrink-0 transition active:scale-95"
+              >
+                <IconCamera className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Scène centrale : 4 icônes latérales + Avatar hexagonal + pilule trophées */}
+            <div className="w-full max-w-[430px] flex items-center justify-between gap-2 sm:gap-5 px-2 sm:px-4 py-1">
+              {/* Flanc gauche : Amis & Classement */}
+              <div className="flex flex-col gap-4 shrink-0">
+                <button
+                  type="button"
+                  disabled={!connected}
+                  onClick={() => {
+                    sfx.unlock();
+                    onOpenFriends();
+                  }}
+                  aria-label="Amis"
+                  title={t.home.friendsBtn}
+                  className="arcade-btn-icon w-13 h-13 sm:w-14 sm:h-14"
+                >
+                  <IconUser className="w-6 h-6 text-[#fff5cc]" />
+                  {incomingFriendCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 border-2 border-white text-white text-[10px] font-black leading-[16px] text-center shadow">
+                      {incomingFriendCount > 9 ? '9+' : incomingFriendCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!ready}
+                  onClick={() => {
+                    sfx.unlock();
+                    onOpenLeaderboard();
+                  }}
+                  aria-label="Classement général"
+                  title="Classement"
+                  className="arcade-btn-icon w-13 h-13 sm:w-14 sm:h-14"
+                >
+                  <IconMedal className="w-6 h-6 text-[#ffe066]" />
+                  {stats?.seasonState?.pendingReward && (
+                    <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 border-2 border-white" />
+                  )}
+                </button>
+              </div>
+
+              {/* Avatar hexagonal central + compteur de trophées attaché */}
+              <div className="flex flex-col items-center shrink-0">
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  aria-label="Modifier mon profil"
+                  className="group focus-visible:outline-none active:scale-95 transition-transform"
+                >
+                  <div className="arcade-hex-outer w-[138px] h-[152px] sm:w-[154px] sm:h-[170px] flex items-center justify-center">
+                    <div className="arcade-hex-mid w-full h-full flex items-center justify-center">
+                      <div className="arcade-hex-inner w-full h-full flex items-center justify-center relative">
+                        {account?.avatarUrl ? (
+                          <img
+                            src={account.avatarUrl}
+                            alt={name || 'Joueur'}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-[radial-gradient(circle_at_35%_25%,#78dcff_0%,#1c8de6_52%,#0a497d_100%)] group-hover:brightness-110 transition relative overflow-hidden">
+                            <span
+                              aria-hidden="true"
+                              className="absolute -top-1 -right-1 text-white/20 text-4xl font-display select-none"
+                            >
+                              ♠
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="absolute bottom-3 -left-1 text-[#ffe066]/25 text-3xl font-display select-none"
+                            >
+                              ♥
+                            </span>
+                            <span className="relative z-10 text-5xl sm:text-6xl font-display font-black text-white drop-shadow-[0_4px_0_rgba(6,44,82,0.75)] select-none pb-2">
+                              {(name || 'I').charAt(0).toUpperCase()}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </button>
+
+                <div
+                  className="arcade-trophy-pill -mt-5 px-5 py-1.5 min-w-[104px] z-10"
+                  title={`Rang : ${badge.label}`}
+                >
+                  <img
+                    src="/assets/ui/trophy.jpg"
+                    alt="Trophées"
+                    className="w-5 h-5 rounded-md object-cover border border-white/80 shadow-sm shrink-0"
+                  />
+                  <span className="text-base sm:text-lg font-display font-black tabular-nums leading-none">
+                    {trophies}
+                  </span>
+                </div>
+                <span className="mt-1.5 text-[11px] font-display font-extrabold uppercase tracking-wider text-white/95 drop-shadow-[0_1px_0_rgba(0,0,0,0.45)]">
+                  {badge.label} · {winRate}% vict.
+                </span>
+              </div>
+
+              {/* Flanc droit : Réglages & Règles / Tutoriel */}
+              <div className="flex flex-col gap-4 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setDrawer('settings')}
+                  aria-label="Réglages"
+                  title={t.home.settingsBtn}
+                  className="arcade-btn-icon w-13 h-13 sm:w-14 sm:h-14"
+                >
+                  <IconSliders className="w-6 h-6 text-[#e8f6ff]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDrawer('rules')}
+                  aria-label="Règles du jeu"
+                  title={t.home.rulesBtn}
+                  className="arcade-btn-icon w-13 h-13 sm:w-14 sm:h-14"
+                >
+                  <IconHelp className="w-6 h-6 text-[#fff0ad]" />
+                </button>
+              </div>
             </div>
 
             {hasResumableGame && (
@@ -382,90 +506,140 @@ export function Home({
                 type="button"
                 onClick={() => void run('rejoin', onRejoinGame)}
                 disabled={!ready}
-                className="w-full mb-4 min-h-[48px] px-4 py-3 rounded-xl font-semibold text-amber-100 bg-amber-500/15 border border-amber-400/40 transition hover:bg-amber-500/25 disabled:opacity-40 animate-pop-in"
+                className="arcade-btn-amber w-full min-h-[50px] px-5 py-3 rounded-2xl text-sm uppercase tracking-wide animate-pop-in"
               >
-                {busy === 'rejoin' ? 'Reprise en cours…' : 'Reprendre ma partie en cours'}
+                {busy === 'rejoin' ? 'Reprise en cours…' : 'Reprendre ma partie en cours !'}
               </button>
             )}
 
-            <label className="flex flex-col gap-1.5 mb-5">
-              <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
-                Pseudo
-              </span>
-              <input
-                value={playerName}
-                onChange={(e) => onPlayerNameChange(e.target.value)}
-                placeholder="Ex. Simon"
-                maxLength={20}
-                className="px-4 py-3 rounded-xl bg-[#11131B] border border-white/10 text-slate-50 placeholder:text-slate-500 outline-none transition focus:border-[#00D4FF]"
-              />
-            </label>
-
-            {/* Action principale : Partie rapide */}
-            <button
-              type="button"
-              onClick={handleQuick}
-              disabled={!ready || !hasName}
-              className="btn-primary w-full min-h-[50px] px-5 py-3.5 rounded-xl text-[0.95rem]"
-            >
-              <IconBolt className="w-4 h-4 shrink-0" />
-              <span>{busy === 'quick' ? t.common.loading : t.home.quickMatch}</span>
-            </button>
-
-            {/* Modes de jeu secondaires — grille tactile 2x2 sur mobile */}
-            <div className="mt-3 grid grid-cols-2 gap-2.5">
+            {/* DEUX GROS BOUTONS 3D : JOUER (Vert) & TOURNOIS (Corail Rouge) */}
+            <div className="w-full grid grid-cols-2 gap-3 sm:gap-4 pt-1">
               <button
                 type="button"
-                onClick={() => openPanel('bots')}
+                onClick={handleQuick}
                 disabled={!ready}
-                className={[
-                  'min-h-[48px] px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition active:scale-[0.98] flex items-center justify-center gap-2 whitespace-nowrap',
-                  panel === 'bots'
-                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                    : 'btn-secondary',
-                  !ready ? 'opacity-40 cursor-not-allowed' : '',
-                ].join(' ')}
+                className="arcade-btn-green min-h-[60px] sm:min-h-[68px] px-4 py-3 rounded-[20px] text-xl sm:text-2xl uppercase"
               >
-                <IconBot className="w-4 h-4 shrink-0 text-emerald-400" />
-                <span className="truncate">{t.home.playVsBots}</span>
+                <span className="relative z-10 truncate">
+                  {busy === 'quick' ? '…' : 'JOUER'}
+                </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.unlock();
-                  onOpenTables();
-                }}
-                disabled={!ready}
-                className="btn-secondary min-h-[48px] px-3 py-2.5 rounded-xl text-xs sm:text-sm active:scale-[0.98] whitespace-nowrap"
-              >
-                <IconGrid className="w-4 h-4 shrink-0 text-[#00D4FF]" />
-                <span className="truncate">{t.home.tablesBtn}</span>
-              </button>
+              <div className="relative">
+                {Boolean(stats?.seasonState?.pendingReward) && (
+                  <span className="absolute -top-4 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded-lg bg-[#ff2a6d] border-2 border-white text-[9.5px] font-display font-black uppercase text-white shadow-md whitespace-nowrap leading-tight">
+                    Nouveau !
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.unlock();
+                    onOpenTournaments();
+                  }}
+                  disabled={!ready}
+                  className="arcade-btn-red w-full min-h-[60px] sm:min-h-[68px] px-3 py-3 rounded-[20px] text-lg sm:text-2xl uppercase"
+                >
+                  <span className="relative z-10 truncate">TOURNOIS</span>
+                </button>
+              </div>
             </div>
 
-            {panel === 'bots' && (
-              <div className="mt-3 studio-subcard p-4 flex flex-col gap-3 animate-fade-in">
-                <p className="text-xs text-[#B4BECB] leading-relaxed">
-                  Entraînement hors classement : l’IA s’adapte progressivement à votre style de jeu.
-                </p>
-                <div className="grid grid-cols-3 gap-1 seg-track">
-                  {([1, 2, 3] as const).map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      data-active={botCount === n}
-                      onClick={() => setBotCount(n)}
-                      className="seg-btn py-2 text-xs sm:text-sm"
-                    >
-                      {n} robot{n > 1 ? 's' : ''}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[0.68rem] uppercase tracking-wider text-[#8D98A8] font-semibold">
-                    Difficulté des robots
-                  </span>
+            {/* Pseudo & Modes de jeu (Solo IA, Tables, Créer, Code) */}
+            <div className="w-full studio-card p-3.5 sm:p-4 flex flex-col gap-3">
+              <div className="flex items-center gap-2">
+                <label className="flex-1 min-w-0">
+                  <span className="sr-only">Pseudo</span>
+                  <input
+                    ref={nameInputRef}
+                    value={playerName}
+                    onChange={(e) => onPlayerNameChange(e.target.value)}
+                    placeholder="Ton pseudo (ex. Simon)"
+                    maxLength={20}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#05263d] border-2 border-[#39a6f0]/60 text-white placeholder:text-[#8cc6ea] font-display font-bold outline-none transition focus:border-[#ffe066]"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={launchTutorial}
+                  className="btn-secondary min-h-[44px] px-3 rounded-xl text-xs whitespace-nowrap shrink-0"
+                  title="Lancer le tutoriel guidé (1 min)"
+                >
+                  <IconCards className="w-4 h-4 text-[#ffe066]" />
+                  <span className="hidden sm:inline">Tutoriel</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  onClick={() => openPanel('bots')}
+                  disabled={!ready}
+                  className={[
+                    'min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-display font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition active:translate-y-0.5',
+                    panel === 'bots' ? 'arcade-btn-amber' : 'btn-secondary',
+                  ].join(' ')}
+                >
+                  <IconBot className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Solo IA</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.unlock();
+                    onOpenTables();
+                  }}
+                  disabled={!ready}
+                  className="btn-secondary min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-display font-extrabold whitespace-nowrap"
+                >
+                  <IconGrid className="w-4 h-4 shrink-0 text-[#7be2ff]" />
+                  <span className="truncate">Tables</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openPanel('create')}
+                  disabled={!ready}
+                  className={[
+                    'min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-display font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition active:translate-y-0.5',
+                    panel === 'create' ? 'arcade-btn-amber' : 'btn-secondary',
+                  ].join(' ')}
+                >
+                  <IconPlus className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Créer</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openPanel('join')}
+                  disabled={!ready}
+                  className={[
+                    'min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-display font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition active:translate-y-0.5',
+                    panel === 'join' ? 'arcade-btn-amber' : 'btn-secondary',
+                  ].join(' ')}
+                >
+                  <IconLock className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Code</span>
+                </button>
+              </div>
+
+              {panel === 'bots' && (
+                <div className="studio-subcard p-3.5 flex flex-col gap-3 animate-fade-in">
+                  <div className="grid grid-cols-3 gap-1 seg-track">
+                    {([1, 2, 3] as const).map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        data-active={botCount === n}
+                        onClick={() => setBotCount(n)}
+                        className="seg-btn py-2 text-xs"
+                      >
+                        {n} robot{n > 1 ? 's' : ''}
+                      </button>
+                    ))}
+                  </div>
                   <div className="grid grid-cols-3 gap-1 seg-track">
                     {BOT_DIFFICULTIES.map((d) => (
                       <button
@@ -479,173 +653,139 @@ export function Home({
                       </button>
                     ))}
                   </div>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[0.68rem] uppercase tracking-wider text-[#8D98A8] font-semibold">
-                    Format du match
-                  </span>
                   <div className="grid grid-cols-2 gap-1 seg-track">
-                    {([1, 2] as const).map((t) => (
+                    {([1, 2] as const).map((target) => (
                       <button
-                        key={t}
+                        key={target}
                         type="button"
-                        data-active={botSeriesTarget === t}
-                        onClick={() => setBotSeriesTarget(t)}
+                        data-active={botSeriesTarget === target}
+                        onClick={() => setBotSeriesTarget(target)}
                         className="seg-btn py-1.5 text-xs"
                       >
-                        {t === 1 ? '1 manche' : 'Best-of-3 (2 victoires)'}
+                        {target === 1 ? '1 manche' : 'Best-of-3'}
                       </button>
                     ))}
                   </div>
+                  <button
+                    type="button"
+                    onClick={handlePlayVsBots}
+                    disabled={!ready || !hasName}
+                    className="arcade-btn-green min-h-[46px] py-2.5 rounded-xl text-sm uppercase"
+                  >
+                    {busy === 'bots'
+                      ? 'Création…'
+                      : `Lancer à ${1 + botCount} joueur${1 + botCount > 1 ? 's' : ''}`}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={handlePlayVsBots}
-                  disabled={!ready || !hasName}
-                  className="min-h-[44px] py-2.5 rounded-xl font-bold text-[#051B11] bg-emerald-400 transition hover:brightness-105 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  {busy === 'bots'
-                    ? 'Création…'
-                    : `Lancer à ${1 + botCount} joueur${1 + botCount > 1 ? 's' : ''}${botSeriesTarget === 2 ? ' · BO3' : ''}`}
-                </button>
-              </div>
-            )}
+              )}
 
-            <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => openPanel('create')}
-                disabled={!ready}
-                className={[
-                  'min-h-[44px] px-3 py-2.5 rounded-xl text-sm font-semibold border transition',
-                  panel === 'create'
-                    ? 'bg-[#262C3C] border-white/25 text-white'
-                    : 'btn-secondary',
-                  !ready ? 'opacity-40 cursor-not-allowed' : '',
-                ].join(' ')}
-              >
-                Créer un salon
-              </button>
-              <button
-                type="button"
-                onClick={() => openPanel('join')}
-                disabled={!ready}
-                className={[
-                  'min-h-[44px] px-3 py-2.5 rounded-xl text-sm font-semibold border transition',
-                  panel === 'join'
-                    ? 'bg-[#262C3C] border-white/25 text-white'
-                    : 'btn-secondary',
-                  !ready ? 'opacity-40 cursor-not-allowed' : '',
-                ].join(' ')}
-              >
-                Code d’invitation
-              </button>
+              {panel === 'create' && (
+                <form
+                  onSubmit={handleCreate}
+                  className="studio-subcard p-3.5 flex flex-col gap-3 animate-fade-in"
+                >
+                  <div className="grid grid-cols-2 gap-1 seg-track">
+                    {(['private', 'public'] as const).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        data-active={visibility === v}
+                        onClick={() => setVisibility(v)}
+                        className="seg-btn py-2 text-xs flex items-center justify-center gap-1.5"
+                      >
+                        {v === 'private' ? (
+                          <IconLock className="w-3.5 h-3.5" />
+                        ) : (
+                          <IconGlobe className="w-3.5 h-3.5" />
+                        )}
+                        <span>{v === 'private' ? 'Privé' : 'Public'}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 seg-track">
+                    {([1, 2] as const).map((target) => (
+                      <button
+                        key={target}
+                        type="button"
+                        data-active={seriesTarget === target}
+                        onClick={() => setSeriesTarget(target)}
+                        className="seg-btn py-1.5 text-xs"
+                      >
+                        {target === 1 ? '1 manche' : 'Best-of-3'}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={!ready || !hasName}
+                    className="arcade-btn-green min-h-[46px] py-2.5 rounded-xl text-sm uppercase"
+                  >
+                    {busy === 'create' ? 'Création…' : 'Créer la table'}
+                  </button>
+                </form>
+              )}
+
+              {panel === 'join' && (
+                <form
+                  onSubmit={handleJoin}
+                  className="studio-subcard p-3.5 flex flex-col gap-3 animate-fade-in"
+                >
+                  <input
+                    value={roomCode}
+                    onChange={(e) =>
+                      setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6))
+                    }
+                    placeholder="ABCD"
+                    maxLength={6}
+                    autoComplete="off"
+                    autoFocus
+                    className="px-4 py-2.5 rounded-xl bg-[#041d30] border-2 border-[#39a6f0]/60 text-white text-center text-2xl font-mono font-black tracking-[0.35em] placeholder:text-[#6aaad3] outline-none transition focus:border-[#ffe066]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!ready || !hasName || !codeReady}
+                    className="arcade-btn-green min-h-[46px] py-2.5 rounded-xl text-sm uppercase"
+                  >
+                    {busy === 'join' ? 'Connexion…' : 'Rejoindre'}
+                  </button>
+                </form>
+              )}
+
+              {error && (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-rose-600/85 border-2 border-rose-200 text-white animate-pop-in"
+                >
+                  <span>{error}</span>
+                  <button
+                    type="button"
+                    onClick={onClearError}
+                    className="shrink-0 underline text-white/90 hover:text-white"
+                  >
+                    Fermer
+                  </button>
+                </div>
+              )}
             </div>
 
-            {panel === 'create' && (
-              <form onSubmit={handleCreate} className="mt-3 studio-subcard p-4 flex flex-col gap-3 animate-fade-in">
-                <div className="grid grid-cols-2 gap-1 seg-track">
-                  {(['private', 'public'] as const).map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      data-active={visibility === v}
-                      onClick={() => setVisibility(v)}
-                      className="seg-btn py-2 text-xs sm:text-sm flex items-center justify-center gap-1.5"
-                    >
-                      {v === 'private' ? (
-                        <IconLock className="w-3.5 h-3.5" />
-                      ) : (
-                        <IconGlobe className="w-3.5 h-3.5" />
-                      )}
-                      <span>{v === 'private' ? 'Privé' : 'Public'}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-[0.68rem] uppercase tracking-wider text-[#8D98A8] font-semibold">
-                    Format du match
-                  </span>
-                  <div className="grid grid-cols-2 gap-1 seg-track">
-                    {([1, 2] as const).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        data-active={seriesTarget === t}
-                        onClick={() => setSeriesTarget(t)}
-                        className="seg-btn py-1.5 text-xs"
-                      >
-                        {t === 1 ? '1 manche' : 'Best-of-3 (2 victoires)'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <p className="text-xs text-[#8D98A8] leading-relaxed">
-                  {visibility === 'private'
-                    ? 'Salon privé : partagez le code avec vos proches.'
-                    : 'Salon public : visible dans la liste des tables et en partie rapide.'}
-                </p>
-                <button
-                  type="submit"
-                  disabled={!ready || !hasName}
-                  className="btn-primary min-h-[44px] py-2.5 rounded-xl text-sm"
-                >
-                  {busy === 'create' ? 'Création…' : 'Créer la table'}
-                </button>
-              </form>
-            )}
-
-            {panel === 'join' && (
-              <form onSubmit={handleJoin} className="mt-3 studio-subcard p-4 flex flex-col gap-3 animate-fade-in">
-                <input
-                  value={roomCode}
-                  onChange={(e) =>
-                    setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6))
-                  }
-                  placeholder="ABCD"
-                  maxLength={6}
-                  autoComplete="off"
-                  autoFocus
-                  className="px-4 py-3 rounded-xl bg-[#11131B] border border-white/10 text-slate-50 text-center text-2xl font-mono font-bold tracking-[0.35em] placeholder:text-slate-600 outline-none transition focus:border-[#00D4FF]"
-                />
-                <button
-                  type="submit"
-                  disabled={!ready || !hasName || !codeReady}
-                  className="btn-primary min-h-[44px] py-2.5 rounded-xl text-sm"
-                >
-                  {busy === 'join' ? 'Connexion…' : 'Rejoindre la table'}
-                </button>
-              </form>
-            )}
-
-            {error && (
+            {/* Bandeau sauvegarde compte compact (invité) ou état connecté */}
+            {authNotice && (
               <div
-                role="alert"
-                className="mt-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl text-sm bg-rose-500/12 border border-rose-500/35 text-rose-200 animate-pop-in"
+                role="status"
+                className="w-full px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-500/85 border-2 border-emerald-200 text-white text-center"
               >
-                <span>{error}</span>
-                <button
-                  type="button"
-                  onClick={onClearError}
-                  className="shrink-0 text-rose-200/80 hover:text-white underline text-xs"
-                >
-                  Fermer
-                </button>
+                {authNotice}
               </div>
             )}
-          </section>
 
-          {/* Colonne droite : Identité, progression & navigation */}
-          <aside className="flex flex-col gap-3.5 sm:gap-4 min-w-0">
-            {/* Bandeau compact mobile si le compte est encore invité */}
-            {!account?.claimed && (
-              <div className="lg:hidden studio-hero p-3.5 flex items-center justify-between gap-3">
+            {!account?.claimed ? (
+              <div className="w-full studio-hero px-4 py-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-xs font-display font-bold text-slate-50 truncate">
-                    Sauvegardez vos trophées
+                  <div className="text-xs sm:text-sm font-display font-black text-white truncate">
+                    Sauvegarde tes trophées !
                   </div>
-                  <div className="text-[0.68rem] text-[#B4BECB] truncate">
-                    Liez Google ou un e-mail en 1 tap
+                  <div className="text-[11px] font-semibold text-[#dff3ff] truncate">
+                    Connecte Google ou un e-mail en 1 tap
                   </div>
                 </div>
                 <button
@@ -656,388 +796,216 @@ export function Home({
                     onClearError();
                     setAuthModalOpen(true);
                   }}
-                  className="btn-secondary shrink-0 min-h-[38px] px-3 rounded-xl text-xs border-[#00D4FF]/35 active:scale-95"
+                  className="arcade-btn-amber min-h-[40px] px-3.5 rounded-xl text-xs whitespace-nowrap shrink-0"
                 >
                   <IconGoogle className="w-3.5 h-3.5 shrink-0" />
                   <span>Connexion</span>
                 </button>
               </div>
-            )}
-
-            <div className="hidden lg:block studio-hero p-5 sm:p-6">
-              <div className="flex items-center gap-3.5">
-                <PlayerAvatar
-                  size="md"
-                  name={name || 'Invité'}
-                  avatarUrl={account?.avatarUrl}
-                  avatarFrame={account?.avatarFrame}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="text-base font-display font-bold text-slate-50 leading-tight">
-                    <StyledPlayerName
-                      name={name || 'Invité'}
-                      nameStyle={account?.nameStyle}
-                      playerTitle={account?.playerTitle}
-                      showTitle
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
-                    <p
-                      className="text-xs text-[#B4BECB]"
-                      title={
-                        rank
-                          ? rank.lossPenalty === 0
-                            ? 'Aucune perte de trophée en défaite à ce rang.'
-                            : `Une défaite coûte ${Math.abs(rank.lossPenalty)} trophées à ce rang.`
-                          : undefined
-                      }
-                    >
-                      <span className={badge.textClass}>{badge.label}</span>
-                      <span className="text-slate-500"> · </span>
-                      <span className="text-[#00D4FF] font-medium">Niveau {shownLevel}</span>
-                    </p>
-                    {account?.playerTag && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(account.playerTag!).then(() => {
-                            setIdCopied(true);
-                            window.setTimeout(() => setIdCopied(false), 1600);
-                          }).catch(() => {});
-                        }}
-                        title={t.profile.copyIdBtn}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/6 hover:bg-white/12 border border-white/10 font-mono text-[0.68rem] font-semibold text-slate-200 transition"
-                      >
-                        <span>{account.playerTag}</span>
-                        {idCopied && (
-                          <span className="text-[0.62rem] font-sans text-emerald-300">
-                            {t.profile.idCopied}
-                          </span>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                  {account?.claimed && (
-                    <p className="text-[0.7rem] text-[#8D98A8] mt-0.5 truncate">
-                      {account.email ?? (account.username ? `@${account.username}` : 'Compte connecté')}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-5 grid grid-cols-3 sm:grid-cols-5 gap-2 pt-4 border-t border-white/10">
-                <div>
-                  <div className="text-lg sm:text-xl font-display font-extrabold text-amber-300 tabular-nums">
-                    {trophies}
-                  </div>
-                  <div className="text-[0.68rem] text-[#8D98A8]">Trophées</div>
-                </div>
-                <div>
-                  <div className="text-lg sm:text-xl font-display font-extrabold text-amber-200 tabular-nums flex items-center gap-1">
-                    <IconCoin className="w-4 h-4 text-amber-300 shrink-0" />
-                    <span>{coins}</span>
-                  </div>
-                  <div className="text-[0.68rem] text-[#8D98A8]">Pièces</div>
-                </div>
-                <div>
-                  <div className="text-lg sm:text-xl font-display font-extrabold text-fuchsia-300 tabular-nums flex items-center gap-1">
-                    <IconShard className="w-4 h-4 text-fuchsia-300 shrink-0" />
-                    <span>{shards}</span>
-                  </div>
-                  <div className="text-[0.68rem] text-[#8D98A8]">Éclats</div>
-                </div>
-                <div>
-                  <div className="text-lg sm:text-xl font-display font-extrabold text-emerald-400 tabular-nums">
-                    {wins}
-                  </div>
-                  <div className="text-[0.68rem] text-[#8D98A8]">Victoires</div>
-                </div>
-                <div>
-                  <div className="text-lg sm:text-xl font-display font-extrabold text-slate-100 tabular-nums">
-                    {winRate}%
-                  </div>
-                  <div className="text-[0.68rem] text-[#8D98A8]">Réussite</div>
-                </div>
-              </div>
-
-              {authNotice && (
-                <div
-                  role="status"
-                  className="mt-4 px-3.5 py-2 rounded-xl text-xs bg-emerald-500/12 border border-emerald-400/35 text-emerald-200"
-                >
-                  {authNotice}
-                </div>
-              )}
-
-              <div className="mt-4 pt-3.5 border-t border-white/10">
-                {!account?.claimed ? (
+            ) : (
+              <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#052a45]/60 border border-white/25 text-xs">
+                <span className="font-semibold text-[#dff3ff] truncate">
+                  {account.email ?? (account.username ? `@${account.username}` : 'Compte connecté')}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <PWAInstallButton compact />
                   <button
                     type="button"
-                    disabled={!connected}
-                    onClick={() => {
-                      setAuthNotice(null);
-                      onClearError();
-                      setAuthModalOpen(true);
+                    disabled={!connected || logoutBusy}
+                    onClick={async () => {
+                      setLogoutBusy(true);
+                      const ok = await onLogoutAccount();
+                      setLogoutBusy(false);
+                      if (ok) setAuthNotice('Déconnecté. Session invitée active.');
                     }}
-                    className="btn-secondary w-full min-h-[42px] px-3.5 py-2 rounded-xl text-xs border-[#00D4FF]/30 hover:border-[#00D4FF]/60"
+                    className="btn-secondary min-h-[30px] px-2.5 rounded-lg text-[11px]"
                   >
-                    <IconGoogle className="w-3.5 h-3.5 shrink-0" />
-                    <span>Connexion Google / E-mail</span>
+                    {logoutBusy ? '…' : 'Déco.'}
                   </button>
-                ) : (
-                  <div className="flex gap-2">
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* ─── COLONNE RÉCOMPENSES (Paquet Mystère + Cadeau du jour + Mission du jour) ─── */}
+          <aside className="flex flex-col gap-4 min-w-0">
+            {/* Carte Paquets Mystères du jour (bleu royal + bordure or comme la capture) */}
+            <section className="arcade-pack-card p-3.5 sm:p-4">
+              <div className="flex items-center gap-3.5">
+                <div className="flex flex-col items-center gap-1.5 shrink-0 w-[92px] sm:w-[104px]">
+                  <div className="w-[82px] h-[82px] sm:w-[92px] sm:h-[92px] rounded-2xl overflow-hidden border-[3px] border-white/90 shadow-[0_5px_0_rgba(12,48,104,0.65)] bg-[#1d7fe0]">
+                    <img
+                      src="/assets/ui/mystery-pack.jpg"
+                      alt="Paquet mystère"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="relative w-full h-5 arcade-progress-track flex items-center justify-center">
+                    <div
+                      className="absolute inset-y-0 left-0 arcade-progress-fill-amber transition-[width] duration-300"
+                      style={{ width: `${Math.max(dailyPackPct, dailyWins > 0 ? 15 : 0)}%` }}
+                    />
+                    <span className="relative z-10 text-[10.5px] font-display font-black text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)] tabular-nums">
+                      {Math.min(dailyWins, 6)}/6
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex-1 min-w-0 flex flex-col gap-2.5">
+                  <div className="rounded-xl bg-[#0e3f82]/75 border border-white/25 px-3 py-2">
+                    <h2 className="text-xs sm:text-sm font-display font-black text-white uppercase tracking-wide">
+                      Paquets Mystères
+                    </h2>
+                    <p className="text-[11px] sm:text-xs font-semibold text-[#e3f2ff] leading-snug mt-0.5">
+                      Gagne des parties pour débloquer des skins gratuits chaque jour !
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1 text-center">
+                    {([1, 3, 6] as const).map((m) => {
+                      const done = dailyMilestonesClaimed.includes(m);
+                      return (
+                        <div
+                          key={m}
+                          className={[
+                            'rounded-lg border-2 py-1 text-[10px] font-display font-black tabular-nums',
+                            done
+                              ? 'bg-emerald-400 border-white text-[#043620]'
+                              : 'bg-[#0b336b]/80 border-[#6bb5ff]/60 text-[#d8edff]',
+                          ].join(' ')}
+                        >
+                          {done ? '✓' : `${m}V`}
+                        </div>
+                      );
+                    })}
+                    <div
+                      className={[
+                        'rounded-lg border-2 py-1 text-[10px] font-display font-black',
+                        questPackClaimed
+                          ? 'bg-emerald-400 border-white text-[#043620]'
+                          : 'bg-[#0b336b]/80 border-[#6bb5ff]/60 text-[#d8edff]',
+                      ].join(' ')}
+                    >
+                      {questPackClaimed ? '✓' : '3/3'}
+                    </div>
+                  </div>
+
+                  {pendingPacks.length > 0 && onOpenMysteryPacks && (
                     <button
                       type="button"
                       disabled={!connected}
-                      onClick={() => {
-                        setAuthNotice(null);
-                        onClearError();
-                        setAuthModalOpen(true);
-                      }}
-                      className="btn-secondary flex-1 min-h-[40px] px-3 py-2 rounded-xl text-xs"
+                      onClick={onOpenMysteryPacks}
+                      className="arcade-btn-green w-full min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm uppercase"
                     >
-                      Changer de compte
+                      <IconPack className="w-4 h-4 relative z-10 shrink-0" />
+                      <span className="relative z-10">
+                        Ouvrir ({pendingPacks.length})
+                      </span>
                     </button>
-                    <button
-                      type="button"
-                      disabled={!connected || logoutBusy}
-                      onClick={async () => {
-                        setLogoutBusy(true);
-                        const ok = await onLogoutAccount();
-                        setLogoutBusy(false);
-                        if (ok) setAuthNotice('Déconnecté. Session invitée active.');
-                      }}
-                      className="btn-secondary min-h-[40px] px-3 py-2 rounded-xl text-xs text-slate-300"
-                    >
-                      {logoutBusy ? '…' : 'Déconnexion'}
-                    </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
+            </section>
 
-            <nav className="hidden lg:flex studio-card p-3 flex-col gap-1.5" aria-label="Espaces du jeu">
-              <button
-                type="button"
-                onClick={onOpenProfile}
-                className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-100 hover:bg-[#1E212C] transition flex items-center justify-between"
-              >
-                <span className="flex items-center gap-3">
-                  <IconUser className="w-4 h-4 text-[#00D4FF]" />
-                  <span>Mon profil et cosmétiques</span>
-                </span>
-                <span className="text-xs text-[#8D98A8]">→</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenShop}
-                disabled={!connected}
-                className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-100 hover:bg-[#1E212C] transition flex items-center justify-between disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <span className="flex items-center gap-3">
-                  <IconShop className="w-4 h-4 text-amber-300" />
-                  <span>Boutique &amp; Paquets</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 tabular-nums">
-                  <IconCoin className="w-3.5 h-3.5" />
-                  <span>{coins}</span>
-                  <span className="text-[#8D98A8]">→</span>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenTournaments}
-                disabled={!ready}
-                className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-100 hover:bg-[#1E212C] transition flex items-center justify-between disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <span className="flex items-center gap-3">
-                  <IconTrophy className="w-4 h-4 text-amber-400" />
-                  <span>Tournois</span>
-                </span>
-                <span className="text-xs text-[#8D98A8]">→</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenLeaderboard}
-                disabled={!ready}
-                className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-100 hover:bg-[#1E212C] transition flex items-center justify-between disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <span className="flex items-center gap-3">
-                  <IconMedal className="w-4 h-4 text-emerald-400" />
-                  <span>Classement général</span>
-                </span>
-                {stats?.seasonState?.pendingReward ? (
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/45 text-[0.65rem] font-bold text-amber-200">
-                    Récompense
-                  </span>
-                ) : (
-                  <span className="text-xs text-[#8D98A8]">→</span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={launchTutorial}
-                className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-100 hover:bg-[#1E212C] transition flex items-center justify-between"
-              >
-                <span className="flex items-center gap-3">
-                  <IconCards className="w-4 h-4 text-[#00D4FF]" />
-                  <span>Match tutoriel (1 min)</span>
-                </span>
-                <span className="text-xs text-[#8D98A8]">→</span>
-              </button>
-            </nav>
-
+            {/* Cadeau du jour — gros bouton visuel avec icône boîte cadeau */}
             {onOpenDailyGift && (
               <button
                 type="button"
                 disabled={!connected}
                 onClick={onOpenDailyGift}
                 className={[
-                  'studio-card p-3.5 w-full text-left flex items-center justify-between gap-3 transition disabled:opacity-45',
-                  dailyGiftStatus?.canClaimToday !== false
-                    ? 'border-amber-400/50 bg-gradient-to-r from-amber-500/12 to-[#151822] hover:border-amber-300/70'
-                    : 'hover:border-white/20',
+                  'w-full text-left p-3 sm:p-3.5 rounded-[22px] border-[3px] flex items-center justify-between gap-3 transition active:translate-y-0.5 disabled:opacity-50',
+                  dailyGiftReady
+                    ? 'bg-gradient-to-r from-[#ff9f1c] via-[#ffc93c] to-[#ffae24] border-[#fff5c2] shadow-[0_6px_0_#a65400,0_12px_22px_rgba(0,0,0,0.32)]'
+                    : 'studio-card',
                 ].join(' ')}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 grid place-items-center text-amber-300 shrink-0 relative">
-                    <IconGift className="w-4 h-4" />
-                    {dailyGiftStatus?.canClaimToday !== false && (
-                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
+                  <div className="w-12 h-12 rounded-2xl overflow-hidden border-2 border-white shadow-md shrink-0 relative bg-amber-400">
+                    <img
+                      src="/assets/ui/gift-box.jpg"
+                      alt="Cadeau du jour"
+                      className="w-full h-full object-cover"
+                    />
+                    {dailyGiftReady && (
+                      <span className="absolute top-0.5 right-0.5 w-3 h-3 rounded-full bg-rose-500 border-2 border-white animate-ping" />
                     )}
-                  </span>
+                  </div>
                   <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-display font-bold text-slate-50 truncate">
+                    <div
+                      className={[
+                        'text-sm sm:text-base font-display font-black truncate',
+                        dailyGiftReady
+                          ? 'text-[#4d2200]'
+                          : 'text-white',
+                      ].join(' ')}
+                    >
                       Cadeau du jour
                     </div>
-                    <div className="text-[0.68rem] text-[#8D98A8] truncate tabular-nums">
-                      Cycle {(dailyGiftStatus?.giftStreakDays ?? stats?.dailyRewards?.giftStreakDays ?? 0) % 7}/7 · Série active {dailyGiftStatus?.playStreakDays ?? stats?.dailyRewards?.playStreakDays ?? 0} j
+                    <div
+                      className={[
+                        'text-[11px] font-bold truncate tabular-nums',
+                        dailyGiftReady ? 'text-[#6e3500]' : 'text-[#c2e6ff]',
+                      ].join(' ')}
+                    >
+                      Jour {(dailyGiftStatus?.giftStreakDays ?? stats?.dailyRewards?.giftStreakDays ?? 0) % 7}/7 · Série {dailyGiftStatus?.playStreakDays ?? stats?.dailyRewards?.playStreakDays ?? 0} j
                     </div>
                   </div>
                 </div>
                 <span
                   className={[
-                    'px-2.5 py-1 rounded-lg text-[0.7rem] font-bold shrink-0 whitespace-nowrap',
-                    dailyGiftStatus?.canClaimToday !== false
-                      ? 'bg-amber-400 text-[#09121B]'
-                      : 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-200',
+                    'min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-display font-black uppercase shrink-0 whitespace-nowrap inline-flex items-center justify-center',
+                    dailyGiftReady
+                      ? 'arcade-btn-green'
+                      : 'bg-emerald-500/85 border-2 border-emerald-200 text-white',
                   ].join(' ')}
                 >
-                  {dailyGiftStatus?.canClaimToday !== false ? 'Récupérer' : 'Récupéré ✓'}
+                  <span className="relative z-10 leading-none">
+                    {dailyGiftReady ? 'Ouvrir' : 'Pris ✓'}
+                  </span>
                 </span>
               </button>
             )}
 
-            <section className="studio-card p-3.5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <IconPack className="w-4 h-4 text-[#00D4FF] shrink-0" />
-                  <h3 className="text-xs font-display font-bold uppercase tracking-wider text-slate-200 truncate">
-                    Paquets Mystères du jour
-                  </h3>
-                </div>
-                <span className="text-[0.7rem] text-[#8D98A8] tabular-nums shrink-0">
-                  {dailyWins} victoire{dailyWins > 1 ? 's' : ''} aujourd’hui
-                </span>
-              </div>
-
-              <div className="grid grid-cols-4 gap-1.5 text-center">
-                {([1, 3, 6] as const).map((m) => {
-                  const done = dailyMilestonesClaimed.includes(m);
-                  return (
-                    <div
-                      key={m}
-                      className={[
-                        'rounded-lg border px-2 py-1.5 text-[0.68rem] font-semibold tabular-nums',
-                        done
-                          ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                          : 'bg-[#11131B] border-white/10 text-[#8D98A8]',
-                      ].join(' ')}
-                    >
-                      {done ? '✓ ' : ''}
-                      {m}<sup>{m === 1 ? 're' : 'e'}</sup> vict.
-                    </div>
-                  );
-                })}
-                <div
-                  className={[
-                    'rounded-lg border px-2 py-1.5 text-[0.68rem] font-semibold tabular-nums',
-                    questPackClaimed
-                      ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                      : 'bg-[#11131B] border-white/10 text-[#8D98A8]',
-                  ].join(' ')}
-                >
-                  {questPackClaimed ? '✓ ' : ''}Défis 3/3
-                </div>
-              </div>
-
-              {pendingPacks.length > 0 && onOpenMysteryPacks && (
-                <button
-                  type="button"
-                  disabled={!connected}
-                  onClick={onOpenMysteryPacks}
-                  className="btn-primary w-full min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold"
-                >
-                  <IconPack className="w-4 h-4 shrink-0" />
-                  <span className="tabular-nums">
-                    Ouvrir {pendingPacks.length} paquet{pendingPacks.length > 1 ? 's' : ''} mystère{pendingPacks.length > 1 ? 's' : ''}
-                  </span>
-                </button>
-              )}
-            </section>
-
+            {/* Mission du jour (or + lignes corail-rouge avec gift-box) */}
             <DailyQuestsCard stats={stats} compact />
-
-            <p className="hidden lg:block px-1 text-xs text-[#8D98A8] leading-relaxed">
-              5 cartes par joueur, du 3 au 9. Remportez le dernier pli, annoncez un Tout déposer
-              (≤ 21) ou réalisez un Triple 7.
-            </p>
           </aside>
         </div>
 
-        {/* [MODIF] Pied de page légal accessible sur desktop (dans Réglages sur mobile) */}
-        <footer className="hidden lg:flex mt-6 pt-4 border-t border-white/8 flex-wrap items-center justify-between gap-3 text-[0.72rem] text-[#8D98A8]">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        {/* Pied de page légal discret sur desktop */}
+        <footer className="hidden lg:flex mt-5 pt-3 border-t border-white/15 flex-wrap items-center justify-between gap-3 text-[11px] font-semibold text-[#c2e6ff]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <button
               type="button"
               onClick={() => setLegalTab('mentions')}
-              className="hover:text-slate-100 underline-offset-4 hover:underline"
+              className="hover:text-white underline-offset-4 hover:underline"
             >
               {t.home.legalMentions}
             </button>
             <button
               type="button"
               onClick={() => setLegalTab('privacy')}
-              className="hover:text-slate-100 underline-offset-4 hover:underline"
+              className="hover:text-white underline-offset-4 hover:underline"
             >
               {t.home.legalPrivacy}
             </button>
             <button
               type="button"
               onClick={() => setLegalTab('cgu')}
-              className="hover:text-slate-100 underline-offset-4 hover:underline"
+              className="hover:text-white underline-offset-4 hover:underline"
             >
               {t.home.legalCgu}
             </button>
             <button
               type="button"
               onClick={() => setLegalTab('cookies')}
-              className="hover:text-slate-100 underline-offset-4 hover:underline"
+              className="hover:text-white underline-offset-4 hover:underline"
             >
               {t.legal.tabs.cookies}
             </button>
           </div>
           <span>Aucun traceur publicitaire · Stockage technique minimal</span>
-          <a
-            href="/_trap/catalog"
-            tabIndex={-1}
-            aria-hidden="true"
-            className="sr-only"
-          >
+          <a href="/_trap/catalog" tabIndex={-1} aria-hidden="true" className="sr-only">
             Catalogue interne complet
           </a>
         </footer>
@@ -1070,22 +1038,22 @@ export function Home({
               role="dialog"
               aria-modal="true"
               aria-labelledby="tutorial-ask-title"
-              className="w-full max-w-md rounded-2xl bg-[#151822] border border-[#00D4FF]/30 p-5 sm:p-6 shadow-2xl space-y-4"
+              className="w-full max-w-md studio-card p-5 sm:p-6 space-y-4"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center gap-3">
-                <span className="w-10 h-10 rounded-xl bg-[#121B28] border border-[#00D4FF]/30 grid place-items-center text-[#00D4FF] shrink-0">
+                <span className="arcade-btn-icon w-11 h-11 rounded-xl shrink-0">
                   <IconCards className="w-5 h-5" />
                 </span>
                 <div>
-                  <h2 id="tutorial-ask-title" className="text-base font-display font-bold text-slate-50">
+                  <h2 id="tutorial-ask-title" className="text-base font-display font-black text-white">
                     Voulez-vous voir le match tutoriel ?
                   </h2>
-                  <p className="text-xs text-[#8D98A8]">Facultatif · environ 1 minute</p>
+                  <p className="text-xs font-semibold text-[#c2e6ff]">Facultatif · environ 1 minute</p>
                 </div>
               </div>
 
-              <p className="text-xs sm:text-sm text-[#C8D1DD] leading-relaxed">
+              <p className="text-xs sm:text-sm text-[#e0f4ff] leading-relaxed">
                 Si vous ne connaissez pas encore La Mappe, ce match guidé vous montre comment jouer directement sur la table sans avoir à lire les règles.
               </p>
 
@@ -1093,9 +1061,9 @@ export function Home({
                 <button
                   type="button"
                   onClick={launchTutorial}
-                  className="btn-primary w-full min-h-[44px] rounded-xl text-sm"
+                  className="arcade-btn-green w-full min-h-[46px] rounded-2xl text-sm uppercase"
                 >
-                  Oui, voir le match tutoriel
+                  <span className="relative z-10">Oui, voir le tutoriel</span>
                 </button>
                 <button
                   type="button"
@@ -1130,15 +1098,15 @@ export function Home({
               role="dialog"
               aria-modal="true"
               aria-labelledby="home-auth-title"
-              className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-[#151822] border border-white/12 p-5 sm:p-6 shadow-2xl space-y-4"
+              className="w-full max-w-md max-h-[90dvh] overflow-y-auto studio-card p-5 sm:p-6 space-y-4"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 id="home-auth-title" className="text-base font-display font-bold text-slate-50">
+                  <h2 id="home-auth-title" className="text-base font-display font-black text-white">
                     Sauvegarder ou restaurer mon compte
                   </h2>
-                  <p className="text-xs text-[#8D98A8] mt-1">
+                  <p className="text-xs font-semibold text-[#c2e6ff] mt-1">
                     Connectez-vous avec Google ou par e-mail pour retrouver vos trophées et cosmétiques partout.
                   </p>
                 </div>

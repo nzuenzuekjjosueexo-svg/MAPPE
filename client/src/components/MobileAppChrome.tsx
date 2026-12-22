@@ -1,16 +1,15 @@
-import type { AccountStatus, RankInfo } from '../types';
+import type { AccountStatus, RankInfo, XpProgress } from '../types';
 import type { ExtendedAppView } from '../hooks/useGame';
 import { haptics } from '../utils/haptics';
-import { rankStyle } from '../utils/rank';
-import { PlayerAvatar } from './PlayerBadgeParts';
 import {
   IconArrowLeft,
-  IconCards,
   IconCoin,
   IconHelp,
   IconMedal,
+  IconShard,
   IconShop,
   IconSliders,
+  IconStar,
   IconTrophy,
   IconUser,
 } from './Icons';
@@ -32,7 +31,9 @@ interface MobileTopBarProps {
   account: AccountStatus | null;
   rank: RankInfo | null;
   level: number;
+  xpProgress?: XpProgress | null;
   coins: number;
+  shards?: number;
   connected: boolean;
   incomingFriendCount: number;
   onNavigate: (view: HubView) => void;
@@ -44,11 +45,10 @@ interface MobileTopBarProps {
 
 export function MobileTopBar({
   activeView,
-  playerName,
-  account,
-  rank,
   level,
+  xpProgress,
   coins,
+  shards = 0,
   connected,
   incomingFriendCount,
   onNavigate,
@@ -57,19 +57,25 @@ export function MobileTopBar({
   onOpenRules,
   onOpenSettings,
 }: MobileTopBarProps) {
-  const badge = rankStyle(rank);
-  const displayTitle = playerName.trim() || account?.displayName?.trim() || 'Invité';
+  const xpPct = xpProgress
+    ? Math.max(8, Math.min(100, Math.round(xpProgress.fraction * 100)))
+    : Math.min(100, Math.max(12, (level * 17) % 100));
+  const xpLabel = xpProgress
+    ? xpProgress.isMaxLevel
+      ? `Niv. ${level} MAX`
+      : `${xpProgress.xpIntoLevel}/${xpProgress.xpForNextLevel}`
+    : `Niv. ${level}`;
 
   return (
     <header
-      className="lg:hidden sticky top-0 z-30 bg-[#0d0f14]/94 backdrop-blur-md border-b border-white/8"
+      className="sticky top-0 z-30 arcade-top-bar"
       style={{
         paddingTop: 'var(--sat)',
         paddingLeft: 'max(0.75rem, var(--sal))',
         paddingRight: 'max(0.75rem, var(--sar))',
       }}
     >
-      <div className="h-[52px] flex items-center justify-between gap-2">
+      <div className="max-w-5xl mx-auto h-[56px] flex items-center justify-between gap-2 sm:gap-3">
         {activeView === 'tables' ? (
           <button
             type="button"
@@ -77,12 +83,14 @@ export function MobileTopBar({
               haptics.buzz('select');
               onBackFromTables();
             }}
-            className="inline-flex items-center gap-2 min-h-[40px] pr-2 text-slate-50 active:scale-[0.98] transition-transform min-w-0"
+            className="inline-flex items-center gap-2 min-h-[40px] pr-2 text-white active:scale-[0.97] transition-transform min-w-0"
           >
-            <span className="w-8 h-8 rounded-xl bg-white/8 grid place-items-center shrink-0">
+            <span className="arcade-btn-icon w-9 h-9 rounded-xl shrink-0">
               <IconArrowLeft className="w-4 h-4" />
             </span>
-            <span className="text-sm font-display font-bold truncate">Tables ouvertes</span>
+            <span className="text-sm font-display font-extrabold tracking-wide truncate">
+              Tables ouvertes
+            </span>
           </button>
         ) : (
           <button
@@ -91,28 +99,26 @@ export function MobileTopBar({
               haptics.buzz('select');
               onNavigate('profile');
             }}
-            aria-label="Ouvrir mon profil"
-            className="flex items-center gap-2 min-h-[40px] max-w-[48vw] text-left rounded-xl pr-2 active:scale-[0.98] transition-transform min-w-0"
+            aria-label="Voir ma progression"
+            className="relative flex items-center gap-0 min-h-[38px] max-w-[44vw] sm:max-w-[240px] w-full flex-1 sm:flex-none active:scale-[0.98] transition-transform"
           >
-            <PlayerAvatar
-              size="sm"
-              name={displayTitle}
-              avatarUrl={account?.avatarUrl}
-              avatarFrame={account?.avatarFrame}
-            />
-            <div className="min-w-0 leading-tight">
-              <div className="text-[0.8rem] font-display font-bold text-slate-50 truncate">
-                {displayTitle}
-              </div>
-              <div className="text-[0.65rem] text-[#8D98A8] truncate">
-                <span className={badge.textClass}>{badge.label}</span>
-                <span> · Niv. {level}</span>
-              </div>
+            <span className="relative z-10 w-8 h-8 -mr-2.5 rounded-full bg-gradient-to-b from-[#6fd0ff] to-[#0e74c8] border-2 border-white shadow-md grid place-items-center shrink-0">
+              <IconStar className="w-4 h-4 text-[#ffe066]" />
+            </span>
+            <div className="relative flex-1 h-7 arcade-progress-track flex items-center justify-center pl-4 pr-2.5 min-w-[78px]">
+              <div
+                className="absolute inset-y-0 left-0 arcade-progress-fill-cyan transition-[width] duration-300"
+                style={{ width: `${xpPct}%` }}
+              />
+              <span className="relative z-10 text-[11px] font-display font-extrabold text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)] tabular-nums truncate">
+                {xpLabel}
+              </span>
             </div>
           </button>
         )}
 
-        <div className="flex items-center gap-1 shrink-0">
+        {/* Ressources : Éclats & Pièces + utilitaires compacts sur les écrans secondaires */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             disabled={!connected}
@@ -120,11 +126,11 @@ export function MobileTopBar({
               haptics.buzz('select');
               onNavigate('shop');
             }}
-            aria-label="Ouvrir la boutique"
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-xl bg-[#171a24] border border-amber-400/25 text-xs font-bold text-amber-200 tabular-nums active:scale-95 transition-transform disabled:opacity-45"
+            aria-label="Éclats — ouvrir la boutique"
+            className="arcade-resource-pill relative flex items-center h-7 sm:h-8 pl-2 pr-2.5 sm:pr-3 gap-1.5 text-xs sm:text-sm font-display font-extrabold text-white tabular-nums active:scale-95 transition-transform disabled:opacity-50"
           >
-            <IconCoin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>{coins}</span>
+            <IconShard className="w-4 h-4 text-fuchsia-400 drop-shadow-[0_1px_2px_rgba(232,121,249,0.6)] shrink-0" />
+            <span>{shards}</span>
           </button>
 
           <button
@@ -132,42 +138,56 @@ export function MobileTopBar({
             disabled={!connected}
             onClick={() => {
               haptics.buzz('select');
-              onOpenFriends();
+              onNavigate('shop');
             }}
-            aria-label="Amis"
-            className="relative w-10 h-10 rounded-xl grid place-items-center text-[#00D4FF] active:bg-white/10 transition disabled:opacity-40"
+            aria-label="Pièces — ouvrir la boutique"
+            className="arcade-resource-pill relative flex items-center h-7 sm:h-8 pl-2 pr-2.5 sm:pr-3 gap-1.5 text-xs sm:text-sm font-display font-extrabold text-[#ffe478] tabular-nums active:scale-95 transition-transform disabled:opacity-50"
           >
-            <IconUser className="w-[18px] h-[18px]" />
-            {incomingFriendCount > 0 && (
-              <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-400 text-[#09121B] text-[9px] font-extrabold leading-[15px] text-center">
-                {incomingFriendCount > 9 ? '9+' : incomingFriendCount}
-              </span>
-            )}
+            <IconCoin className="w-4 h-4 text-amber-300 drop-shadow-[0_1px_2px_rgba(251,191,36,0.65)] shrink-0" />
+            <span>{coins}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              haptics.buzz('select');
-              onOpenRules();
-            }}
-            aria-label="Règles du jeu"
-            className="w-10 h-10 rounded-xl grid place-items-center text-slate-300 active:bg-white/10 transition"
-          >
-            <IconHelp className="w-[18px] h-[18px]" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              haptics.buzz('select');
-              onOpenSettings();
-            }}
-            aria-label="Réglages"
-            className="w-10 h-10 rounded-xl grid place-items-center text-slate-300 active:bg-white/10 transition"
-          >
-            <IconSliders className="w-[18px] h-[18px]" />
-          </button>
+          <div className="hidden sm:flex items-center gap-1.5 ml-1">
+            <button
+              type="button"
+              disabled={!connected}
+              onClick={() => {
+                haptics.buzz('select');
+                onOpenFriends();
+              }}
+              aria-label="Amis"
+              className="arcade-btn-icon w-9 h-9 rounded-xl shrink-0"
+            >
+              <IconUser className="w-4 h-4" />
+              {incomingFriendCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 border border-white text-white text-[9px] font-black leading-[14px] text-center">
+                  {incomingFriendCount > 9 ? '9+' : incomingFriendCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                haptics.buzz('select');
+                onOpenRules();
+              }}
+              aria-label="Règles du jeu"
+              className="arcade-btn-icon w-9 h-9 rounded-xl shrink-0"
+            >
+              <IconHelp className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                haptics.buzz('select');
+                onOpenSettings();
+              }}
+              aria-label="Réglages"
+              className="arcade-btn-icon w-9 h-9 rounded-xl shrink-0"
+            >
+              <IconSliders className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
     </header>
@@ -200,54 +220,101 @@ export function MobileBottomNav({
     disabled?: boolean;
     badge?: string | number;
     dot?: boolean;
+    center?: boolean;
     icon: (active: boolean) => React.ReactNode;
   }> = [
     {
-      id: 'home',
-      label: 'Jouer',
-      icon: () => <IconCards className="w-5 h-5" />,
+      id: 'shop',
+      label: 'Boutique',
+      disabled: !connected,
+      badge: pendingPacksCount > 0 ? pendingPacksCount : undefined,
+      icon: () => <IconShop className="w-6 h-6" />,
     },
     {
-      id: 'tournaments',
-      label: 'Tournois',
-      disabled: !connected,
-      icon: () => <IconTrophy className="w-5 h-5" />,
+      id: 'profile',
+      label: 'Profil',
+      dot: dailyGiftAvailable,
+      icon: () => <IconUser className="w-6 h-6" />,
+    },
+    {
+      id: 'home',
+      label: 'JOUER',
+      center: true,
+      icon: () => (
+        <img
+          src="/assets/ui/card-badge.jpg"
+          alt="Jouer"
+          className="w-full h-full object-cover"
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).style.display = 'none';
+          }}
+        />
+      ),
     },
     {
       id: 'leaderboard',
       label: 'Classement',
       disabled: !connected,
       dot: hasPendingSeasonReward,
-      icon: () => <IconMedal className="w-5 h-5" />,
+      icon: () => <IconMedal className="w-6 h-6" />,
     },
     {
-      id: 'shop',
-      label: 'Boutique',
+      id: 'tournaments',
+      label: 'Tournois',
       disabled: !connected,
-      badge: pendingPacksCount > 0 ? pendingPacksCount : undefined,
-      icon: () => <IconShop className="w-5 h-5" />,
-    },
-    {
-      id: 'profile',
-      label: 'Profil',
-      dot: dailyGiftAvailable,
-      icon: () => <IconUser className="w-5 h-5" />,
+      dot: hasPendingSeasonReward,
+      icon: () => <IconTrophy className="w-6 h-6" />,
     },
   ];
 
   return (
     <nav
       aria-label="Navigation principale"
-      className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#11141d]/96 backdrop-blur-md border-t border-white/10"
+      className="fixed bottom-0 inset-x-0 z-40 arcade-bottom-nav"
       style={{
         paddingBottom: 'var(--sab)',
         paddingLeft: 'var(--sal)',
         paddingRight: 'var(--sar)',
       }}
     >
-      <div className="grid grid-cols-5 h-[58px]">
+      <div className="max-w-5xl mx-auto grid grid-cols-5 h-[66px] items-end px-1 sm:px-4">
         {tabs.map((tab) => {
           const isActive = normalized === tab.id;
+          if (tab.center) {
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => {
+                  if (tab.id === activeView) return;
+                  haptics.buzz('select');
+                  onNavigate(tab.id);
+                }}
+                className="relative flex flex-col items-center justify-end pb-1.5 min-h-[66px] group active:scale-95 transition-transform"
+              >
+                <span
+                  className={[
+                    'absolute -top-6 w-14 h-14 sm:-top-7 sm:w-[60px] sm:h-[60px] rounded-2xl overflow-hidden border-[3px] shadow-[0_6px_0_#041827,0_10px_20px_rgba(0,0,0,0.45)] transition-transform bg-[#0b2538] grid place-items-center',
+                    isActive
+                      ? 'border-[#ffe066] scale-105'
+                      : 'border-[#5ecbff] group-hover:scale-105',
+                  ].join(' ')}
+                >
+                  {tab.icon(isActive)}
+                </span>
+                <span
+                  className={[
+                    'text-[11px] font-display font-black tracking-wider leading-none uppercase mt-auto mb-0.5 relative z-10',
+                    isActive ? 'text-[#ffe066]' : 'text-white',
+                  ].join(' ')}
+                >
+                  {tab.label}
+                </span>
+              </button>
+            );
+          }
+
           return (
             <button
               key={tab.id}
@@ -260,28 +327,30 @@ export function MobileBottomNav({
                 onNavigate(tab.id);
               }}
               className={[
-                'relative flex flex-col items-center justify-center gap-1 min-h-[48px] transition-colors active:scale-95 disabled:opacity-40',
-                isActive ? 'text-[#00D4FF]' : 'text-[#8D98A8]',
+                'relative flex flex-col items-center justify-center gap-1 h-[62px] rounded-t-2xl transition-colors active:scale-95 disabled:opacity-40',
+                isActive
+                  ? 'text-[#ffe066] bg-[#14476e]/70'
+                  : 'text-[#b8e0ff] hover:text-white',
               ].join(' ')}
             >
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 w-7 h-0.5 rounded-full bg-[#00D4FF]"
+                  className="absolute top-0 w-10 h-1 rounded-full bg-[#ffe066]"
                 />
               )}
               <span className="relative">
                 {tab.icon(isActive)}
                 {tab.badge !== undefined && (
-                  <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-400 text-[#09121B] text-[9px] font-extrabold leading-[15px] text-center">
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 border-2 border-white text-white text-[9px] font-black leading-[14px] text-center shadow">
                     {tab.badge}
                   </span>
                 )}
                 {tab.badge === undefined && tab.dot && (
-                  <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-amber-400" />
+                  <span className="absolute -top-1 -right-1.5 w-3 h-3 rounded-full bg-rose-500 border-2 border-white shadow" />
                 )}
               </span>
-              <span className="text-[10.5px] font-semibold tracking-tight leading-none whitespace-nowrap">
+              <span className="text-[10.5px] sm:text-xs font-display font-extrabold tracking-tight leading-none whitespace-nowrap">
                 {tab.label}
               </span>
             </button>

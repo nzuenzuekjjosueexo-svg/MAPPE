@@ -756,7 +756,9 @@ export function App() {
           account={game.account}
           rank={game.rank}
           level={game.progression?.level ?? game.stats?.level ?? 1}
+          xpProgress={game.progression}
           coins={game.stats?.coins ?? game.cosmetics?.coins ?? 0}
+          shards={game.stats?.shards ?? game.cosmetics?.shards ?? 0}
           connected={game.connected}
           incomingFriendCount={game.friends?.incoming.length ?? 0}
           onNavigate={navigateHubView}

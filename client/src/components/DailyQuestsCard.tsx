@@ -1,5 +1,5 @@
 import type { DailyQuestState, UserStats } from '../types';
-import { IconBolt, IconCheck, IconTrophy } from './Icons';
+import { IconCheck } from './Icons';
 
 interface DailyQuestsCardProps {
   stats: UserStats | null;
@@ -17,101 +17,119 @@ export function DailyQuestsCard({ stats, compact = false }: DailyQuestsCardProps
   }
 
   return (
-    <section className="studio-card p-5 flex flex-col gap-3.5" aria-label="Quêtes du jour et séries">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <IconBolt className="w-4 h-4 text-amber-300 shrink-0" />
-          <h2 className="text-sm font-display font-bold text-slate-50">
-            {compact ? 'Défis du jour' : 'Quêtes du jour & séries'}
-          </h2>
-        </div>
+    <section
+      className="arcade-mission-card p-3.5 sm:p-4 flex flex-col gap-3"
+      aria-label="Missions du jour et séries"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <h2 className="text-sm sm:text-base font-display font-black uppercase tracking-wider text-white drop-shadow-[0_2px_0_rgba(146,64,14,0.85)]">
+          {compact ? 'Mission du jour' : 'Missions du jour & séries'}
+        </h2>
 
         {daily && (
           <span
             className={[
-              'px-2.5 py-0.5 rounded-md text-[0.7rem] font-semibold border',
+              'px-2.5 py-0.5 rounded-full text-[0.68rem] font-display font-extrabold border-2 shadow-sm',
               daily.firstWinClaimed
-                ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
-                : 'bg-amber-500/15 border-amber-400/35 text-amber-200',
+                ? 'bg-emerald-500 border-emerald-100 text-white'
+                : 'bg-[#7c2d12]/80 border-[#ffea94] text-[#fff6cc]',
             ].join(' ')}
           >
-            {daily.firstWinClaimed ? '1re victoire du jour validée ✓' : '1re victoire : +30 XP · +3 trophées'}
+            {daily.firstWinClaimed ? '1re victoire validée ✓' : '1re vict. : +30 XP'}
           </span>
         )}
       </div>
 
       {!compact && (
         <div className="grid grid-cols-3 gap-2">
-          <div className="studio-subcard p-3">
-            <div className="text-lg font-display font-extrabold text-amber-300 tabular-nums">
+          <div className="rounded-2xl bg-[#7c2d12]/60 border-2 border-[#ffea94]/70 p-2.5 text-center">
+            <div className="text-lg font-display font-black text-[#ffe478] tabular-nums">
               {winStreak}
             </div>
-            <div className="text-[0.68rem] text-[#8D98A8]">Série actuelle</div>
+            <div className="text-[0.68rem] font-bold text-[#fff4c4]">Série actuelle</div>
           </div>
-          <div className="studio-subcard p-3">
-            <div className="text-lg font-display font-extrabold text-emerald-300 tabular-nums">
+          <div className="rounded-2xl bg-[#7c2d12]/60 border-2 border-[#ffea94]/70 p-2.5 text-center">
+            <div className="text-lg font-display font-black text-emerald-300 tabular-nums">
               {bestWinStreak}
             </div>
-            <div className="text-[0.68rem] text-[#8D98A8]">Meilleure série</div>
+            <div className="text-[0.68rem] font-bold text-[#fff4c4]">Record série</div>
           </div>
-          <div className="studio-subcard p-3">
-            <div className="text-lg font-display font-extrabold text-[#00D4FF] tabular-nums">
+          <div className="rounded-2xl bg-[#7c2d12]/60 border-2 border-[#ffea94]/70 p-2.5 text-center">
+            <div className="text-lg font-display font-black text-sky-200 tabular-nums">
               {koraWins}
             </div>
-            <div className="text-[0.68rem] text-[#8D98A8]">Coups Kora</div>
+            <div className="text-[0.68rem] font-bold text-[#fff4c4]">Coups Kora</div>
           </div>
         </div>
       )}
 
       {daily && daily.quests.length > 0 ? (
-        <ul className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2">
           {daily.quests.map((q) => {
             const pct = q.target > 0 ? Math.min(100, Math.round((q.progress / q.target) * 100)) : 0;
             return (
-              <li
+              <div
                 key={q.kind}
                 className={[
-                  'studio-subcard p-3 transition',
-                  q.completed ? 'border-emerald-400/35 bg-emerald-500/8' : '',
+                  'p-2.5 sm:p-3 flex items-center gap-3 transition',
+                  q.completed ? 'arcade-quest-row--done' : 'arcade-quest-row',
                 ].join(' ')}
               >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-slate-100 flex items-center gap-1.5 min-w-0">
-                    {q.completed ? (
-                      <IconCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    ) : (
-                      <IconTrophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    )}
-                    <span className="truncate">{q.title}</span>
-                  </span>
-                  <span className="font-mono text-[0.7rem] text-[#B4BECB] shrink-0 tabular-nums">
-                    {Math.min(q.progress, q.target)}/{q.target}
-                  </span>
+                <div className="w-11 h-11 rounded-xl bg-white/95 border-2 border-white shadow-inner grid place-items-center shrink-0 overflow-hidden">
+                  {q.completed ? (
+                    <IconCheck className="w-6 h-6 text-emerald-600" />
+                  ) : (
+                    <img
+                      src="/assets/ui/gift-box.jpg"
+                      alt="Récompense de mission"
+                      className="w-full h-full object-cover"
+                    />
+                  )}
                 </div>
-                <div className="mt-2 h-1.5 rounded-full bg-black/45 overflow-hidden">
-                  <div
-                    className={[
-                      'h-full rounded-full transition-[width] duration-300',
-                      q.completed ? 'bg-emerald-400' : 'bg-[#00D4FF]',
-                    ].join(' ')}
-                    style={{ width: `${pct}%` }}
-                  />
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs sm:text-[0.82rem] font-display font-extrabold text-white drop-shadow-[0_1px_0_rgba(0,0,0,0.45)] truncate">
+                      {q.title}
+                    </span>
+                    <span className="text-[0.68rem] font-display font-extrabold text-[#fff2c2] shrink-0 whitespace-nowrap">
+                      +{q.rewardXp} XP
+                      {q.rewardTrophies > 0 ? ` · +${q.rewardTrophies}🏆` : ''}
+                    </span>
+                  </div>
+
+                  <div className="mt-1.5 relative h-5 arcade-progress-track flex items-center justify-center">
+                    <div
+                      className={[
+                        'absolute inset-y-0 left-0 transition-[width] duration-300',
+                        q.completed ? 'bg-emerald-300' : 'arcade-progress-fill-amber',
+                      ].join(' ')}
+                      style={{ width: `${Math.max(pct, pct > 0 ? 12 : 0)}%` }}
+                    />
+                    <span className="relative z-10 text-[10.5px] font-display font-black text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.85)] tabular-nums">
+                      {q.completed
+                        ? 'Accomplie ✓'
+                        : `${Math.min(q.progress, q.target)}/${q.target}`}
+                    </span>
+                  </div>
                 </div>
-                <div className="mt-1.5 flex items-center justify-between text-[0.68rem] text-[#8D98A8]">
-                  <span>
-                    Récompense : +{q.rewardXp} XP
-                    {q.rewardTrophies > 0 ? ` · +${q.rewardTrophies} trophées` : ''}
-                  </span>
-                  {q.completed && <span className="text-emerald-300 font-semibold">Accomplie</span>}
-                </div>
-              </li>
+              </div>
             );
           })}
-        </ul>
+        </div>
       ) : (
-        <p className="text-xs text-[#8D98A8]">
-          Jouez une partie pour activer vos objectifs quotidiens.
-        </p>
+        <div className="arcade-quest-row p-3 flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-white/95 border-2 border-white overflow-hidden shrink-0">
+            <img
+              src="/assets/ui/gift-box.jpg"
+              alt="Mission du jour"
+              className="w-full h-full object-cover"
+            />
+          </div>
+          <p className="text-xs font-bold text-white drop-shadow-[0_1px_0_rgba(0,0,0,0.4)]">
+            Joue une partie pour activer tes missions quotidiennes !
+          </p>
+        </div>
       )}
     </section>
   );

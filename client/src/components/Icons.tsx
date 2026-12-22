@@ -297,6 +297,22 @@ export function IconGift(props: IconProps) {
   );
 }
 
+export function IconPlus(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+export function IconStar(props: IconProps) {
+  return (
+    <svg {...base(props)} fill="currentColor" stroke="currentColor" strokeWidth="1.2">
+      <path d="m12 2.8 2.85 5.77 6.37.93-4.61 4.49 1.09 6.34L12 17.34l-5.7 2.99 1.09-6.34L2.78 9.5l6.37-.93L12 2.8Z" />
+    </svg>
+  );
+}
+
 export function SuitIcon({
   suit,
   className = 'inline-block w-[0.95em] h-[0.95em] align-[-0.12em]',
