@@ -8,6 +8,7 @@ import type {
   UserSeasonStateView,
 } from '../types';
 import { rankStyle } from '../utils/rank';
+import { translateRankLabel, translateSeasonLabel, useI18n } from '../i18n';
 import {
   IconArrowLeft,
   IconCoin,
@@ -46,13 +47,17 @@ function positionTone(index: number): string {
   return 'text-[#8D98A8] bg-[#11131B] border-white/8';
 }
 
-function formatPackSummary(packKinds: Array<'standard' | 'epic_plus'>): string {
+function formatPackSummary(
+  packKinds: Array<'standard' | 'epic_plus'>,
+  standardLabel: string,
+  epicLabel: string,
+): string {
   if (packKinds.length === 0) return '—';
   const epics = packKinds.filter((k) => k === 'epic_plus').length;
   const stds = packKinds.filter((k) => k === 'standard').length;
   const parts: string[] = [];
-  if (epics > 0) parts.push(`${epics} Épique+`);
-  if (stds > 0) parts.push(`${stds} Standard`);
+  if (epics > 0) parts.push(`${epics} ${epicLabel}`);
+  if (stds > 0) parts.push(`${stds} ${standardLabel}`);
   return parts.join(' + ');
 }
 
@@ -81,6 +86,7 @@ export function Leaderboard({
   onRefresh,
   onBack,
 }: LeaderboardProps) {
+  const { locale, t } = useI18n();
   const [claiming, setClaiming] = useState(false);
   const [showTiers, setShowTiers] = useState(false);
   const [claimFeedback, setClaimFeedback] = useState<{
@@ -103,13 +109,13 @@ export function Leaderboard({
     if (res.ok && res.claimedReward) {
       const packCount = res.awardedPacks?.length ?? 0;
       setClaimFeedback({
-        text: `${res.claimedReward.seasonLabel} · ${res.claimedReward.tierLabel} récupérée (+${res.claimedReward.coins} pièces, +${res.claimedReward.shards} Éclats${packCount > 0 ? `, +${packCount} paquet${packCount > 1 ? 's' : ''}` : ''}).`,
+        text: `${res.claimedReward.seasonLabel} · ${res.claimedReward.tierLabel} (+${res.claimedReward.coins} ${t.common.piecesWord}, +${res.claimedReward.shards} ${t.common.shardsWord}${packCount > 0 ? `, +${packCount}` : ''}).`,
         hasPacks: packCount > 0,
         tone: 'ok',
       });
     } else {
       setClaimFeedback({
-        text: res.error ?? 'Impossible de récupérer la récompense.',
+        text: res.error ?? t.leaderboard.claimError,
         hasPacks: false,
         tone: 'err',
       });
@@ -126,16 +132,16 @@ export function Leaderboard({
             className="hidden lg:inline-flex btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm shrink-0"
           >
             <IconArrowLeft className="w-4 h-4" />
-            <span>Accueil</span>
+            <span>{t.common.home}</span>
           </button>
           <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 truncate">
-            Classement &amp; Saisons
+            {t.leaderboard.title}
           </h1>
           <button
             type="button"
             onClick={onRefresh}
             disabled={!connected}
-            aria-label="Actualiser le classement"
+            aria-label={t.leaderboard.refreshAria}
             className="btn-secondary min-h-[42px] min-w-[42px] px-3 rounded-xl text-sm shrink-0"
           >
             <IconRefresh className="w-4 h-4" />
@@ -150,28 +156,26 @@ export function Leaderboard({
                   <IconTrophy className="w-5 h-5 text-amber-300 shrink-0" />
                   <div className="min-w-0">
                     <div className="text-sm font-display font-bold text-amber-100 truncate">
-                      {season.label}
+                      {translateSeasonLabel(season.label, locale)}
                     </div>
                     <div className="text-[0.7rem] text-[#C8D1DD]">
-                      Pic saison :{' '}
+                      {t.leaderboard.seasonPeak}:{' '}
                       <strong className="font-mono text-amber-200 tabular-nums">
                         {peakTrophies} tr.
                       </strong>
                       {currentProjectedTier && (
                         <span>
                           {' '}
-                          · Palier{' '}
+                          · {t.leaderboard.tierLabel}{' '}
                           <strong className="text-slate-100">
-                            {currentProjectedTier.label}
+                            {translateRankLabel(currentProjectedTier.label, locale)}
                           </strong>
                         </span>
                       )}
                       {seasonState && (
                         <span>
                           {' '}
-                          · {seasonState.seasonGamesPlayed} match
-                          {seasonState.seasonGamesPlayed > 1 ? 's' : ''} classé
-                          {seasonState.seasonGamesPlayed > 1 ? 's' : ''}
+                          · {seasonState.seasonGamesPlayed} {t.leaderboard.rankedMatches}
                         </span>
                       )}
                     </div>
@@ -180,7 +184,7 @@ export function Leaderboard({
 
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="px-2.5 py-1 rounded-md bg-black/30 border border-amber-400/25 font-mono text-xs font-bold text-amber-300 tabular-nums">
-                    {season.daysLeft} j restants
+                    {season.daysLeft} {t.leaderboard.daysLeft}
                   </span>
                   {seasonTiers.length > 0 && (
                     <button
@@ -188,7 +192,7 @@ export function Leaderboard({
                       onClick={() => setShowTiers((v) => !v)}
                       className="btn-secondary min-h-[32px] px-2.5 rounded-lg text-[0.7rem]"
                     >
-                      {showTiers ? 'Masquer paliers' : 'Voir paliers'}
+                      {showTiers ? t.leaderboard.hideTiers : t.leaderboard.showTiers}
                     </button>
                   )}
                 </div>
@@ -198,7 +202,7 @@ export function Leaderboard({
                 <div className="rounded-xl bg-[#151822]/90 border border-amber-400/45 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0 space-y-1">
                     <div className="text-xs font-bold text-amber-200">
-                      Récompense prête — {pendingReward.seasonLabel} ({pendingReward.tierLabel})
+                      {t.leaderboard.rewardReady} — {translateSeasonLabel(pendingReward.seasonLabel, locale)} ({translateRankLabel(pendingReward.tierLabel, locale)})
                     </div>
                     <div className="flex flex-wrap items-center gap-3 text-xs text-slate-200">
                       <span className="inline-flex items-center gap-1 font-mono tabular-nums">
@@ -207,12 +211,16 @@ export function Leaderboard({
                       </span>
                       <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                         <IconShard className="w-3.5 h-3.5 text-[#00D4FF]" />
-                        +{pendingReward.shards} Éclats
+                        +{pendingReward.shards} {t.common.shardsWord}
                       </span>
                       {pendingReward.packKinds.length > 0 && (
                         <span className="inline-flex items-center gap-1 font-mono">
                           <IconPack className="w-3.5 h-3.5 text-emerald-300" />
-                          {formatPackSummary(pendingReward.packKinds)}
+                          {formatPackSummary(
+                            pendingReward.packKinds,
+                            t.leaderboard.standardPack,
+                            t.leaderboard.epicPack,
+                          )}
                         </span>
                       )}
                     </div>
@@ -224,7 +232,7 @@ export function Leaderboard({
                       onClick={() => void handleClaim()}
                       className="btn-primary min-h-[40px] px-4 rounded-xl text-xs shrink-0"
                     >
-                      {claiming ? 'Attribution…' : 'Récupérer la récompense'}
+                      {claiming ? t.leaderboard.claiming : t.leaderboard.claimReward}
                     </button>
                   )}
                 </div>
@@ -247,7 +255,7 @@ export function Leaderboard({
                       onClick={onOpenMysteryPacks}
                       className="btn-secondary min-h-[30px] px-2.5 rounded-lg text-[0.7rem] text-[#7CEBFF]"
                     >
-                      Ouvrir mes paquets
+                      {t.leaderboard.openPacksBtn}
                     </button>
                   )}
                 </div>
@@ -256,7 +264,7 @@ export function Leaderboard({
               {showTiers && seasonTiers.length > 0 && (
                 <div className="pt-2 border-t border-amber-400/20">
                   <div className="text-[0.68rem] uppercase tracking-wider font-semibold text-amber-200/80 mb-2">
-                    Récompenses de fin de mois (selon votre pic de trophées)
+                    {t.leaderboard.tiersHeading}
                   </div>
                   <div className="grid gap-1.5 sm:grid-cols-2">
                     {seasonTiers.map((tier) => {
@@ -272,20 +280,30 @@ export function Leaderboard({
                           ].join(' ')}
                         >
                           <div className="flex items-baseline gap-1.5 whitespace-nowrap">
-                            <span className="font-semibold">{tier.label}</span>
+                            <span className="font-semibold">{translateRankLabel(tier.label, locale)}</span>
                             <span className="font-mono text-[0.68rem] text-[#8D98A8]">
                               ≥ {tier.minTrophies} tr.
                             </span>
                           </div>
                           <div className="font-mono text-[0.68rem] tabular-nums whitespace-nowrap">
-                            <span className="text-amber-300">{tier.coins}p</span>
+                            <span className="text-amber-300">
+                              {tier.coins}
+                              {t.common.coinsShort}
+                            </span>
                             <span className="mx-1 text-white/30">·</span>
-                            <span className="text-[#00D4FF]">{tier.shards}é</span>
+                            <span className="text-[#00D4FF]">
+                              {tier.shards}
+                              {t.common.shardsShort}
+                            </span>
                             {tier.packKinds.length > 0 && (
                               <>
                                 <span className="mx-1 text-white/30">·</span>
                                 <span className="text-emerald-300">
-                                  {formatPackSummary(tier.packKinds)}
+                                  {formatPackSummary(
+                                    tier.packKinds,
+                                    t.leaderboard.standardPack,
+                                    t.leaderboard.epicPack,
+                                  )}
                                 </span>
                               </>
                             )}
@@ -295,7 +313,7 @@ export function Leaderboard({
                     })}
                   </div>
                   <p className="mt-2 text-[0.66rem] text-[#C8D1DD]/75">
-                    En fin de mois, les trophées au-dessus de 200 subissent un ajustement progressif (55 % conservés) pour relancer chaque saison.
+                    {t.leaderboard.seasonResetNote}
                   </p>
                 </div>
               )}
@@ -303,14 +321,14 @@ export function Leaderboard({
               {earnedBadges.length > 0 && (
                 <div className="pt-2 border-t border-amber-400/20 flex flex-wrap items-center gap-1.5">
                   <span className="text-[0.66rem] uppercase tracking-wider text-amber-200/75 font-semibold mr-1">
-                    Écussons de saison :
+                    {t.leaderboard.seasonBadgesLabel}:
                   </span>
                   {earnedBadges.slice(0, 6).map((b) => (
                     <span
                       key={b.seasonId}
                       className="px-2 py-0.5 rounded-md bg-[#11131B]/85 border border-amber-400/35 text-[0.66rem] font-semibold text-amber-100"
                     >
-                      {b.seasonLabel.replace('Saison ', '')} · {b.tierLabel} ({b.peakTrophies} tr.)
+                      {translateSeasonLabel(b.seasonLabel, locale)} · {translateRankLabel(b.tierLabel, locale)} ({b.peakTrophies} tr.)
                     </span>
                   ))}
                 </div>
@@ -325,22 +343,18 @@ export function Leaderboard({
               </div>
               <div>
                 <h2 className="text-base font-display font-bold text-slate-50">
-                  Meilleurs joueurs
+                  {t.leaderboard.topPlayersTitle}
                 </h2>
-                <p className="text-xs text-[#8D98A8]">
-                  Classés par nombre de trophées · touchez un joueur pour voir sa fiche
-                </p>
+                <p className="text-xs text-[#8D98A8]">{t.leaderboard.topPlayersSub}</p>
               </div>
             </div>
             <span className="text-xs font-mono text-[#8D98A8] hidden sm:inline">
-              {entries.length} joueur{entries.length > 1 ? 's' : ''}
+              {entries.length} {t.leaderboard.playersCount}
             </span>
           </div>
 
           {entries.length === 0 ? (
-            <p className="py-10 text-center text-sm text-[#8D98A8]">
-              Aucun classement pour l’instant. Jouez une partie en ligne pour apparaître ici.
-            </p>
+            <p className="py-10 text-center text-sm text-[#8D98A8]">{t.leaderboard.emptyState}</p>
           ) : (
             <ol className="flex flex-col gap-2">
               {entries.map((entry, index) => {
@@ -355,21 +369,21 @@ export function Leaderboard({
                     </span>
                     <PlayerAvatar
                       size="sm"
-                      name={entry.displayName || 'Invité'}
+                      name={entry.displayName || t.common.guest}
                       avatarUrl={entry.avatarUrl}
                       avatarFrame={entry.avatarFrame}
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <StyledPlayerName
-                          name={entry.displayName || 'Invité'}
+                          name={entry.displayName || t.common.guest}
                           nameStyle={entry.nameStyle}
                           playerTitle={entry.playerTitle}
                           showTitle
                           suffix={
                             isSelf ? (
                               <span className="ml-0.5 text-xs font-normal text-[#00D4FF] shrink-0">
-                                (vous)
+                                {t.common.youParens}
                               </span>
                             ) : undefined
                           }
@@ -382,10 +396,12 @@ export function Leaderboard({
                         )}
                       </div>
                       <p className="text-xs text-[#8D98A8] truncate mt-0.5">
-                        <span className={badge.textClass}>{badge.label}</span>
+                        <span className={badge.textClass}>
+                          {translateRankLabel(badge.label, locale)}
+                        </span>
                         <span> · </span>
                         <span className="font-mono tabular-nums">
-                          {entry.wins} V / {entry.gamesPlayed} P
+                          {entry.wins}/{entry.gamesPlayed} {t.leaderboard.winsPlayedShort}
                         </span>
                       </p>
                     </div>

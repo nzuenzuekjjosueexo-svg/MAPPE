@@ -6,6 +6,7 @@ import type {
   PlayerTitleId,
   TableTheme,
 } from '../types';
+import { useI18n } from '../i18n';
 import { usePrefs } from '../prefs/PrefsContext';
 import { sfx } from '../audio/sfx';
 import { haptics } from '../utils/haptics';
@@ -75,18 +76,6 @@ const BASE = {
   sweepMs: 380,
   reducedMs: 420,
 } as const;
-
-/** Libellés des décors (miroir des thèmes serveur). */
-const THEME_LABELS: Record<TableTheme, string> = {
-  'felt-green': 'Feutre vert',
-  'felt-burgundy': 'Feutre bordeaux',
-  wood: 'Table en bois',
-  midnight: 'Minuit',
-  'sable-royal': 'Sable royal',
-  emeraude: 'Émeraude',
-  ardoise: 'Ardoise',
-  'velours-nuit': 'Velours de nuit',
-};
 
 interface IntroSpot {
   /** % de la largeur de la scène. */
@@ -188,6 +177,7 @@ export function MatchIntro({
   seriesRound,
   onDone,
 }: MatchIntroProps) {
+  const { t, locale } = useI18n();
   const { paceMult, fxMult, reducedMotion } = usePrefs();
 
   // `onDone` en ref : un appelant qui passe une lambda inline relancerait
@@ -241,16 +231,17 @@ export function MatchIntro({
     return () => timers.forEach((id) => clearTimeout(id));
   }, [plan]);
 
+  const mi = t.gameplayExtras.matchIntro;
   const isBo3 = seriesTarget === 2;
   const roundNum = Math.max(1, seriesRound ?? 1);
   const titleMain = isBo3
-    ? `MANCHE ${roundNum} / 3`
+    ? `${mi.srRoundPrefix.toUpperCase()} ${roundNum} / 3`
     : count === 2
-      ? 'VS'
+      ? mi.titleDuel
       : count >= 3
-        ? `${count} JOUEURS`
-        : 'LA MAPPE';
-  const themeLabel = THEME_LABELS[tableTheme] ?? 'Table';
+        ? `${count} ${mi.titlePlayers}`
+        : mi.titleDefault;
+  const themeLabel = mi.themes[tableTheme] ?? mi.themes['felt-green'] ?? tableTheme;
   const names = roster.map((p) => p.name).join(', ');
 
   if (plan.reduced) {
@@ -264,7 +255,8 @@ export function MatchIntro({
           </span>
         </div>
         <p className="sr-only" role="status">
-          {isBo3 ? `Manche ${roundNum} sur 3. ` : 'Nouvelle partie. '}Joueurs : {names}.
+          {isBo3 ? `${mi.srRoundPrefix} ${roundNum} / 3. ` : `${mi.srNewGame} `}
+          {mi.srPlayersPrefix} {names}.
         </p>
       </div>
     );
@@ -295,7 +287,7 @@ export function MatchIntro({
           const spot = spots[i];
           if (!spot) return null;
           const bannerClass = resolveBattleBannerClass(p.battleBanner);
-          const titleLabel = !p.isBot ? resolvePlayerTitleLabel(p.playerTitle) : null;
+          const titleLabel = !p.isBot ? resolvePlayerTitleLabel(p.playerTitle, locale) : null;
           return (
             <div
               key={p.id}
@@ -327,7 +319,7 @@ export function MatchIntro({
               />
               {titleLabel && <span className="intro-player__title">{titleLabel}</span>}
               {p.isBot ? (
-                <span className="intro-player__tag">BOT</span>
+                <span className="intro-player__tag">{mi.botBadge}</span>
               ) : (
                 p.battleStatLabel && (
                   <span className="intro-player__stat">{p.battleStatLabel}</span>
@@ -367,7 +359,7 @@ export function MatchIntro({
       </div>
 
       <p className="sr-only" role="status">
-        Nouvelle partie sur la table {roomCode}. Joueurs : {names}. La donne commence.
+        {mi.srNewGame} {roomCode}. {mi.srPlayersPrefix} {names}. {mi.srDealStarts}
       </p>
     </div>
   );

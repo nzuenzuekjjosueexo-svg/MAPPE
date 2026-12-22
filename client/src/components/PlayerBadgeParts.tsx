@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AvatarFrameId, NameStyleId, PlayerTitleId } from '../types';
+import { useI18n } from '../i18n';
 import {
   resolveAvatarFrameClass,
   resolveNameStyleClass,
@@ -101,8 +102,9 @@ export function StyledPlayerName({
   nameClassName = '',
   titleClassName = '',
 }: StyledPlayerNameProps) {
+  const { locale } = useI18n();
   const styleClass = isBot ? 'player-name-fx--classique' : resolveNameStyleClass(nameStyle);
-  const titleLabel = isBot ? null : resolvePlayerTitleLabel(playerTitle);
+  const titleLabel = isBot ? null : resolvePlayerTitleLabel(playerTitle, locale);
 
   return (
     <span className={`inline-flex flex-col min-w-0 max-w-full ${className}`.trim()}>

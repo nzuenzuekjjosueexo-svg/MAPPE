@@ -4,6 +4,7 @@ import type {
   TournamentMatchView,
   TournamentSnapshot,
 } from '../types';
+import { useI18n } from '../i18n';
 import { isNativePlatform } from '../utils/native';
 import { IconArrowLeft, IconBolt, IconCrown, IconTrophy } from './Icons';
 
@@ -20,12 +21,6 @@ interface TournamentBracketProps {
   onClearError: () => void;
 }
 
-const STATUS_LABELS: Record<TournamentMatchView['status'], string> = {
-  pending: 'À venir',
-  active: 'En cours',
-  reported: 'Terminé',
-};
-
 export function TournamentBracket({
   snapshot,
   playerId,
@@ -38,6 +33,7 @@ export function TournamentBracket({
   onBack,
   onClearError,
 }: TournamentBracketProps) {
+  const { t, locale } = useI18n();
   const { tournament, players, matches, standings } = snapshot;
   const isCreator = tournament.createdBy === playerId;
   const completed = tournament.status === 'completed';
@@ -70,6 +66,11 @@ export function TournamentBracket({
   );
   const champion = tournament.championUserId;
 
+  const cancelTitle =
+    locale === 'en'
+      ? `${t.tournamentRooms.cancelConfirmPrefix}${tournament.name}"? ${t.tournamentRooms.cancelBracketBody}`
+      : `${t.tournamentRooms.cancelConfirmPrefix}${tournament.name} » ? ${t.tournamentRooms.cancelBracketBody}`;
+
   const renderMatch = (m: TournamentMatchView) => {
     const mine = m.players.includes(playerId);
     const needsRestart = m.status === 'active' && !m.roomCode;
@@ -83,7 +84,7 @@ export function TournamentBracket({
       >
         <div className="flex items-center justify-between mb-2">
           <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
-            Table {m.slot + 1}
+            {t.tournamentRooms.tablePrefix} {m.slot + 1}
           </span>
           <span
             className={[
@@ -95,7 +96,7 @@ export function TournamentBracket({
                   : 'text-[#8D98A8]',
             ].join(' ')}
           >
-            {STATUS_LABELS[m.status]}
+            {t.tournamentRooms.statuses[m.status]}
           </span>
         </div>
         <ul className="grid gap-1">
@@ -111,7 +112,7 @@ export function TournamentBracket({
               >
                 {isWinner && <IconTrophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
                 <span className="truncate">{nameOf(id)}</span>
-                {id === playerId && <span className="text-[#8D98A8] text-xs">(vous)</span>}
+                {id === playerId && <span className="text-[#8D98A8] text-xs">{t.common.youParens}</span>}
               </li>
             );
           })}
@@ -122,7 +123,7 @@ export function TournamentBracket({
             onClick={() => onJoinMatch(m.roomCode!)}
             className="btn-primary mt-2.5 w-full min-h-[40px] rounded-xl text-xs"
           >
-            Rejoindre ma table
+            {t.tournamentRooms.rejoinMyTable}
           </button>
         )}
         {m.status === 'active' && m.roomCode && !mine && onSpectateMatch && (
@@ -131,22 +132,22 @@ export function TournamentBracket({
             onClick={() => onSpectateMatch(m.roomCode!)}
             className="btn-secondary mt-2.5 w-full min-h-[38px] rounded-xl text-xs text-[#00D4FF]"
           >
-            Observer ce match
+            {t.tournamentRooms.spectateMatch}
           </button>
         )}
         {needsRestart && (
           <div className="mt-2.5">
-            <p className="text-xs text-amber-200 mb-1.5">Match interrompu.</p>
+            <p className="text-xs text-amber-200 mb-1.5">{t.tournamentRooms.matchInterrupted}</p>
             {isCreator ? (
               <button
                 type="button"
                 onClick={() => onRestartMatch(tournament.id, m.id)}
                 className="w-full py-2 rounded-xl text-xs font-semibold text-amber-100 bg-amber-500/15 border border-amber-400/40 transition hover:bg-amber-500/25"
               >
-                Relancer ce match
+                {t.tournamentRooms.restartMatch}
               </button>
             ) : (
-              <p className="text-xs text-[#8D98A8]">En attente de l’organisateur…</p>
+              <p className="text-xs text-[#8D98A8]">{t.tournamentRooms.waitingOrganizer}</p>
             )}
           </div>
         )}
@@ -164,7 +165,7 @@ export function TournamentBracket({
             className="btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm shrink-0"
           >
             <IconArrowLeft className="w-4 h-4" />
-            <span>Tournois</span>
+            <span>{t.tournaments.title}</span>
           </button>
           <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 text-center truncate px-2 min-w-0">
             {tournament.name}
@@ -179,7 +180,7 @@ export function TournamentBracket({
               }}
               className="btn-secondary min-h-[38px] px-3 rounded-xl text-xs shrink-0"
             >
-              Alertes
+              {t.tournamentRooms.alertsBtn}
             </button>
           ) : (
             <span className="w-20 hidden sm:block" aria-hidden />
@@ -190,24 +191,21 @@ export function TournamentBracket({
           isCreator &&
           (confirmingCancel ? (
             <div className="studio-card p-4 mb-5 border-rose-500/35 animate-pop-in">
-              <p className="text-sm text-rose-200 leading-relaxed">
-                Annuler « {tournament.name} » ? Les matchs en cours seront interrompus et tous les
-                participants renvoyés au menu.
-              </p>
+              <p className="text-sm text-rose-200 leading-relaxed">{cancelTitle}</p>
               <div className="mt-3 flex gap-2">
                 <button
                   type="button"
                   onClick={() => setConfirmingCancel(false)}
                   className="btn-secondary flex-1 py-2.5 rounded-xl text-xs"
                 >
-                  Poursuivre le tournoi
+                  {t.tournamentRooms.continueTournament}
                 </button>
                 <button
                   type="button"
                   onClick={() => void onCancel(tournament.id)}
                   className="flex-1 py-2.5 rounded-xl text-xs font-bold text-rose-50 bg-rose-600 transition hover:bg-rose-500"
                 >
-                  Oui, annuler
+                  {t.tournamentRooms.confirmCancel}
                 </button>
               </div>
             </div>
@@ -217,14 +215,14 @@ export function TournamentBracket({
               onClick={() => setConfirmingCancel(true)}
               className="w-full mb-5 py-2.5 rounded-xl text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/25 transition hover:bg-rose-500/20"
             >
-              Annuler le tournoi
+              {t.tournamentRooms.cancelTournament}
             </button>
           ))}
 
         {completed && (
           <div className="studio-hero p-6 mb-5 text-center animate-pop-in border-amber-400/35">
             <IconTrophy className="w-10 h-10 mx-auto mb-2 text-amber-300" />
-            <p className="text-xs text-[#B4BECB] uppercase tracking-wider">Champion</p>
+            <p className="text-xs text-[#B4BECB] uppercase tracking-wider">{t.tournamentRooms.championLabel}</p>
             <p className="text-2xl font-display font-extrabold text-amber-200 mt-1">
               {nameOf(champion)}
             </p>
@@ -238,7 +236,7 @@ export function TournamentBracket({
             className="btn-primary w-full min-h-[50px] mb-5 rounded-xl text-sm animate-pop-in"
           >
             <IconBolt className="w-4 h-4" />
-            <span>Rejoindre mon match en cours</span>
+            <span>{t.tournamentRooms.rejoinActiveMatch}</span>
           </button>
         )}
 
@@ -249,7 +247,7 @@ export function TournamentBracket({
             className="btn-primary w-full min-h-[50px] mb-5 rounded-xl text-sm animate-pop-in"
           >
             <IconBolt className="w-4 h-4" />
-            <span>Rejoindre mon prochain match</span>
+            <span>{t.tournamentRooms.joinNextMatch}</span>
           </button>
         )}
 
@@ -260,22 +258,24 @@ export function TournamentBracket({
           >
             <span>{error}</span>
             <button type="button" onClick={onClearError} className="underline hover:text-white">
-              Fermer
+              {t.common.close}
             </button>
           </div>
         )}
 
         {tournament.format === 'round_robin' && (
           <div className="studio-card p-5 mb-5">
-            <h2 className="text-base font-display font-bold text-slate-50 mb-3">Classement</h2>
+            <h2 className="text-base font-display font-bold text-slate-50 mb-3">
+              {t.tournamentRooms.roundRobinStanding}
+            </h2>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-[#8D98A8] text-xs uppercase tracking-wider">
                     <th className="text-left font-medium py-2 pl-2">#</th>
-                    <th className="text-left font-medium py-2">Joueur</th>
-                    <th className="text-right font-medium py-2">Pts</th>
-                    <th className="text-right font-medium py-2 pr-2">V</th>
+                    <th className="text-left font-medium py-2">{t.tournamentRooms.playerCol}</th>
+                    <th className="text-right font-medium py-2">{t.tournamentRooms.ptsCol}</th>
+                    <th className="text-right font-medium py-2 pr-2">{t.tournamentRooms.winsCol}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -295,7 +295,7 @@ export function TournamentBracket({
                           )}
                           <span>{s.displayName}</span>
                           {s.userId === playerId && (
-                            <span className="text-[#00D4FF] text-xs">(vous)</span>
+                            <span className="text-[#00D4FF] text-xs">{t.common.youParens}</span>
                           )}
                         </span>
                       </td>
@@ -315,7 +315,9 @@ export function TournamentBracket({
           {rounds.map(({ round, list }) => (
             <div key={round} className="studio-card p-5">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8D98A8] mb-3">
-                {tournament.format === 'single_elim' ? `Tour ${round}` : `Manche ${round}`}
+                {tournament.format === 'single_elim'
+                  ? `${t.tournamentRooms.roundPrefix} ${round}`
+                  : `${t.tournamentRooms.matchRoundPrefix} ${round}`}
               </h2>
               <div className="grid gap-3 sm:grid-cols-2">{list.map(renderMatch)}</div>
             </div>

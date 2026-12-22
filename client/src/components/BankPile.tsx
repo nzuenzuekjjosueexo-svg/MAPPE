@@ -1,4 +1,5 @@
 import type { CSSProperties, Ref } from 'react';
+import { useI18n } from '../i18n';
 
 export interface BankPileProps {
   /** Nombre de cartes dans la Banque (valeur AFFICHÉE, pas la valeur serveur). */
@@ -16,6 +17,7 @@ const MAX_LAYERS = 12;
  * l'animation de ramassage (d'où la `ref`).
  */
 export function BankPile({ size, ref }: BankPileProps) {
+  const { t } = useI18n();
   const layers = Math.min(size, MAX_LAYERS);
 
   return (
@@ -23,10 +25,10 @@ export function BankPile({ size, ref }: BankPileProps) {
       className="banque-pile"
       ref={ref}
       role="img"
-      aria-label={`Banque : ${size} carte${size > 1 ? 's' : ''}`}
+      aria-label={`${t.game.bankAria}: ${size} ${size > 1 ? t.game.cardsPlural : t.game.cardsSingular}`}
     >
       <span className="pile-label" aria-hidden>
-        Banque
+        {t.game.bank}
       </span>
 
       {layers === 0 ? (

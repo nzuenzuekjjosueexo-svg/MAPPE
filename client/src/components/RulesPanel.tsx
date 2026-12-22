@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { SUIT_COLORS_ON_DARK } from '../utils/cards';
+import { useI18n } from '../i18n';
 import { SuitIcon } from './Icons';
 import { SidePanel } from './SidePanel';
 
@@ -50,23 +51,20 @@ function WinCard({
 }
 
 export function RulesPanel({ open, onClose, onStartTutorial }: RulesPanelProps) {
+  const { t } = useI18n();
+
   return (
     <SidePanel
       open={open}
       onClose={onClose}
-      title="Les règles"
-      subtitle="Tout tient en une page"
+      title={t.rules.title}
+      subtitle={t.rules.subtitle}
     >
-      <p className="mb-5 text-base font-medium leading-snug text-slate-100">
-        Un pli, une couleur demandée, la plus forte l’emporte. Celui qui remporte le dernier pli
-        remporte la partie — sauf si quelqu’un a gagné avant.
-      </p>
+      <p className="mb-5 text-base font-medium leading-snug text-slate-100">{t.rules.intro}</p>
 
       {onStartTutorial && (
         <div className="mb-6 rounded-xl bg-[#121B28] border border-[#00D4FF]/30 p-3.5 flex flex-col gap-2.5">
-          <p className="text-xs text-[#C8D1DD] leading-relaxed">
-            Pas envie de tout lire ? Apprenez directement sur la table avec un match guidé en 1 minute.
-          </p>
+          <p className="text-xs text-[#C8D1DD] leading-relaxed">{t.rules.tutorialPrompt}</p>
           <button
             type="button"
             onClick={() => {
@@ -75,192 +73,114 @@ export function RulesPanel({ open, onClose, onStartTutorial }: RulesPanelProps) 
             }}
             className="btn-primary w-full min-h-[40px] rounded-xl text-xs"
           >
-            Lancer le match tutoriel →
+            {t.rules.tutorialCta}
           </button>
         </div>
       )}
 
-      <Section title="Le paquet">
+      <Section title={t.rules.deckTitle}>
         <p>
-          <strong className="text-slate-100">28 cartes</strong> : quatre couleurs —{' '}
+          <strong className="text-slate-100">{t.rules.deckP1a}</strong>{' '}
           <span className="inline-flex items-center gap-1 font-medium text-slate-100 whitespace-nowrap">
             <span style={{ color: SUIT_COLORS_ON_DARK.heart }}>
               <SuitIcon suit="heart" />
             </span>
-            Cœur
+            {t.suits.heart}
           </span>
           ,{' '}
           <span className="inline-flex items-center gap-1 font-medium text-slate-100 whitespace-nowrap">
             <span style={{ color: SUIT_COLORS_ON_DARK.diamond }}>
               <SuitIcon suit="diamond" />
             </span>
-            Carreau
+            {t.suits.diamond}
           </span>
           ,{' '}
           <span className="inline-flex items-center gap-1 font-medium text-slate-100 whitespace-nowrap">
             <span style={{ color: SUIT_COLORS_ON_DARK.club }}>
               <SuitIcon suit="club" />
             </span>
-            Trèfle
+            {t.suits.club}
           </span>
           ,{' '}
           <span className="inline-flex items-center gap-1 font-medium text-slate-100 whitespace-nowrap">
             <span style={{ color: SUIT_COLORS_ON_DARK.spade }}>
               <SuitIcon suit="spade" />
             </span>
-            Pique
+            {t.suits.spade}
           </span>{' '}
-          — et sept rangs, du <strong className="text-slate-100">3 au 9</strong>. Ni figure, ni as,
-          ni atout.
+          {t.rules.deckP1b} {t.rules.deckP1c}
         </p>
-        <p>
-          De <strong className="text-slate-100">2 à 4 joueurs</strong>. Chacun reçoit{' '}
-          <strong className="text-slate-100">5 cartes</strong>. Le reste du paquet dort : il ne
-          rentrera pas en jeu.
-        </p>
+        <p>{t.rules.deckP2}</p>
       </Section>
 
-      <Section title="Les trois façons de gagner">
-        <WinCard index={1} title="Tout déposer" accent="#4ade80">
-          Avant de mener, avec vos 5 cartes encore en main, vous restez libre de jouer normalement
-          ou d’appuyer sur <strong className="text-slate-100">« Tout déposer »</strong>. Si la somme
-          est <strong className="text-slate-100">inférieure ou égale à 21</strong>, la partie est à
-          vous, immédiatement. Si elle dépasse 21,{' '}
-          <strong className="text-slate-100">vous êtes éliminé</strong>. À vous de le repérer et de
-          choisir.
+      <Section title={t.rules.winsTitle}>
+        <WinCard index={1} title={t.rules.win1Title} accent="#4ade80">
+          {t.rules.win1Body}
         </WinCard>
-        <WinCard index={2} title="Triple 7" accent="#f59e0b">
-          Si vous détenez trois 7 en main, à vous de les repérer et d’appuyer sur{' '}
-          <strong className="text-slate-100">« Annoncer Triple 7 »</strong> avant de les jouer :
-          rien n’est automatique. Si vous jouez une carte sans annoncer votre Triple 7, la partie
-          continue normalement.
+        <WinCard index={2} title={t.rules.win2Title} accent="#f59e0b">
+          {t.rules.win2Body}
         </WinCard>
-        <WinCard index={3} title="Dernier pli" accent="#00d4ff">
-          La fin normale. Quand toutes les mains sont vides, celui qui a remporté le dernier pli
-          remporte la partie.
+        <WinCard index={3} title={t.rules.win3Title} accent="#00d4ff">
+          {t.rules.win3Body}
         </WinCard>
       </Section>
 
-      <Section title="Le déroulement d'un pli">
-        <p>
-          Le <strong className="text-white/90">meneur</strong> pose une carte de son choix : sa
-          couleur devient la <strong className="text-white/90">couleur demandée</strong> du pli.
-        </p>
-        <p>
-          Les autres doivent <strong className="text-white/90">suivre cette couleur</strong> s'ils
-          en possèdent au moins une — vous n'êtes jamais obligé de monter : si vous avez plusieurs
-          cartes de cette couleur (par exemple un 4 et un 9), vous êtes libre de jouer la plus
-          petite pour garder la plus forte. Sinon, ils posent n'importe quelle carte : on dit qu'ils{' '}
-          <strong className="text-white/90">« dorment »</strong>. Une carte qui dort ne peut pas
-          remporter le pli, même si c'est un 9.
-        </p>
-        <p>
-          La <strong className="text-white/90">plus haute carte de la couleur demandée</strong>{' '}
-          remporte le pli. Son propriétaire mène le pli suivant.
-        </p>
-        <p>
-          Les cartes jouées rejoignent la <strong className="text-white/90">Banque</strong> et ne
-          reviennent plus jamais en jeu.
-        </p>
+      <Section title={t.rules.trickTitle}>
+        <p>{t.rules.trickP1}</p>
+        <p>{t.rules.trickP2}</p>
+        <p>{t.rules.trickP3}</p>
+        <p>{t.rules.trickP4}</p>
       </Section>
 
-      <Section title="Les coups spéciaux">
-        <p>
-          Un <strong className="text-white/90">3</strong> est la carte la plus faible du jeu. La
-          mener et remporter quand même le pli signifie que{' '}
-          <strong className="text-white/90">personne n'a pu suivre la couleur</strong>. C'est le
-          coup d'éclat de La Mappe.
-        </p>
-        <p>
-          Ces coups ne comptent que sur les <strong className="text-white/90">derniers plis</strong>,
-          et la série doit se terminer sur le tout dernier — celui qui décide de la partie. Les
-          trophées gagnés et perdus s'ajoutent au barème habituel.
-        </p>
+      <Section title={t.rules.specialsTitle}>
+        <p>{t.rules.specialsP1}</p>
+        <p>{t.rules.specialsP2}</p>
         <ul className="space-y-2">
           <li className="rounded-xl bg-white/[0.04] border border-cyan-400/25 p-2.5">
             <strong className="font-display text-cyan-200">KORA</strong>
-            <span className="text-white/50"> · 1 pénalité</span>
+            <span className="text-white/50"> {t.rules.koraSub}</span>
             <br />
-            Un 3 imbattu au 5<sup>e</sup> tour.{' '}
-            <strong className="text-lime-300">+5</strong> pour l'auteur,{' '}
-            <strong className="text-rose-300">−5</strong> pour la cible.
+            {t.rules.koraBody}
           </li>
           <li className="rounded-xl bg-white/[0.04] border border-amber-400/25 p-2.5">
             <strong className="font-display text-amber-200">RAFALE</strong>
-            <span className="text-white/50"> · 2 pénalités</span>
+            <span className="text-white/50"> {t.rules.rafaleSub}</span>
             <br />
-            Deux 3 imbattus d'affilée, aux 4<sup>e</sup> et 5<sup>e</sup> tours.{' '}
-            <strong className="text-lime-300">+12</strong> pour l'auteur,{' '}
-            <strong className="text-rose-300">−10</strong> pour la cible.
+            {t.rules.rafaleBody}
           </li>
           <li className="rounded-xl bg-white/[0.04] border border-rose-400/25 p-2.5">
             <strong className="font-display text-rose-200">CARNAGE</strong>
-            <span className="text-white/50"> · 3 pénalités</span>
+            <span className="text-white/50"> {t.rules.carnageSub}</span>
             <br />
-            Trois 3 imbattus d'affilée, aux 3<sup>e</sup>, 4<sup>e</sup> et 5<sup>e</sup> tours.{' '}
-            <strong className="text-lime-300">+25</strong> pour l'auteur,{' '}
-            <strong className="text-rose-300">−20</strong> pour la cible.
+            {t.rules.carnageBody}
           </li>
         </ul>
-        <p className="text-white/50">
-          Une partie écourtée par un « Tout déposer » ou un Triple 7 n'accorde aucun coup spécial :
-          la série n'a pas eu le temps d'aller au bout.
-        </p>
+        <p className="text-white/50">{t.rules.specialsNote}</p>
       </Section>
 
-      <Section title="Trophées et rangs">
-        <p>
-          Une victoire rapporte <strong className="text-white/90">+10 trophées</strong>. Une défaite
-          en coûte selon votre rang — et <strong className="text-white/90">rien du tout</strong> au
-          rang Bois, le temps d'apprendre.
-        </p>
-        <p>
-          Bois (0–249) ne perd rien · Bronze (250–499) −2 · Argent (500–749) −4 · Or (750–999) −6 ·
-          Prestige (1000+) de −8 à −10.
-        </p>
-        <p className="text-white/50">
-          Votre total ne descend jamais sous zéro, même après un Carnage encaissé.
-        </p>
+      <Section title={t.rules.trophiesTitle}>
+        <p>{t.rules.trophiesP1}</p>
+        <p>{t.rules.trophiesP2}</p>
+        <p className="text-white/50">{t.rules.trophiesP3}</p>
       </Section>
 
-      <Section title="Le chrono">
-        <p>
-          Dès que le meneur a posé, un chrono de{' '}
-          <strong className="text-white/90">40 secondes</strong> démarre pour tous ceux qui doivent
-          répondre.
-        </p>
-        <p>
-          S'il expire, le serveur joue pour vous la{' '}
-          <strong className="text-white/90">carte valide la plus faible</strong> de votre main. La
-          partie ne s'arrête jamais, personne n'attend.
-        </p>
-        <p>Le pli se résout dès que tout le monde a répondu, sans attendre la fin du chrono.</p>
+      <Section title={t.rules.timerTitle}>
+        <p>{t.rules.timerP1}</p>
+        <p>{t.rules.timerP2}</p>
+        <p>{t.rules.timerP3}</p>
       </Section>
 
-      <Section title="Si la connexion lâche">
-        <p>
-          La partie <strong className="text-white/90">ne s'arrête pas</strong>. Vous disposez de{' '}
-          <strong className="text-white/90">40 secondes</strong> pour revenir : votre main, votre
-          place et le tour en cours vous attendent, et le serveur joue votre carte la plus faible
-          si votre tour arrive entre-temps.
-        </p>
-        <p>
-          Revenez simplement sur le jeu — la reconnexion est automatique. Depuis l'accueil, le
-          bouton <strong className="text-white/90">« Rejoindre ma partie »</strong> vous y ramène.
-        </p>
-        <p className="text-white/50">
-          Passé ce délai, la partie est perdue par forfait, avec la perte de trophées d'une défaite
-          ordinaire.
-        </p>
+      <Section title={t.rules.reconnectTitle}>
+        <p>{t.rules.reconnectP1}</p>
+        <p>{t.rules.reconnectP2}</p>
+        <p className="text-white/50">{t.rules.reconnectP3}</p>
       </Section>
 
-      <Section title="À la table">
+      <Section title={t.rules.tableTitle}>
         <ul className="list-disc pl-4 space-y-1.5 text-white/60 marker:text-white/25">
-          <li>La couleur demandée est toujours rappelée au centre de la table.</li>
-          <li>Une carte grisée dans votre main est injouable pour ce pli.</li>
-          <li>Glissez une carte vers le centre pour la jouer, ou touchez-la deux fois.</li>
-          <li>Le compteur « Banque » indique le nombre de cartes déjà sorties du jeu.</li>
-          <li>Le journal des plis rejoue toute la partie, carte par carte.</li>
+          {t.rules.tableBullets.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
         </ul>
       </Section>
     </SidePanel>

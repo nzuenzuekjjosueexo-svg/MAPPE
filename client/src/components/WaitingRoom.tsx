@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import {
   BOT_DIFFICULTIES,
-  BOT_DIFFICULTY_LABELS,
-  LOBBY_CHAT_LABELS,
   LOBBY_CHAT_PRESETS,
   type BotDifficulty,
   type LobbyChatBroadcast,
@@ -10,6 +8,7 @@ import {
   type RoomView,
   type TurnDurationSec,
 } from '../types';
+import { useI18n } from '../i18n';
 import { IconBot, IconCrown, IconGlobe, IconLock, IconShare, IconUser } from './Icons';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import { isNativePlatform } from '../utils/native';
@@ -56,6 +55,7 @@ export function WaitingRoom({
   onCancelQuickMatch,
   onClearError,
 }: WaitingRoomProps) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState<'none' | 'code' | 'link'>('none');
   const [addingBot, setAddingBot] = useState(false);
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>(room.botDifficulty ?? 'normal');
@@ -72,7 +72,7 @@ export function WaitingRoom({
   const countdown = room.autoStart?.secondsLeft ?? autoStartSecondsLeft;
   const showCountdown = countdown != null && count >= 2;
   const leave = joinedViaQuickMatch ? onCancelQuickMatch : onLeave;
-  const leaveLabel = joinedViaQuickMatch ? 'Annuler' : 'Quitter';
+  const leaveLabel = joinedViaQuickMatch ? t.common.cancel : t.game.leave;
 
   const copyCode = async () => {
     try {
@@ -92,8 +92,8 @@ export function WaitingRoom({
     try {
       if (typeof navigator.share === 'function') {
         await navigator.share({
-          title: 'La Mappe — Invitation',
-          text: `Rejoins ma table de La Mappe (code ${room.code}) :`,
+          title: t.waitingRoom.shareTitle,
+          text: `${t.waitingRoom.shareTextPrefix} (${room.code}) :`,
           url,
         });
         return;
@@ -131,19 +131,19 @@ export function WaitingRoom({
               ) : (
                 <IconLock className="w-3.5 h-3.5 text-[#8D98A8]" />
               )}
-              <span>{isPublic ? 'Salon public · partie rapide' : 'Salon privé'}</span>
+              <span>{isPublic ? t.waitingRoom.publicLabel : t.waitingRoom.privateLabel}</span>
               {room.seriesTarget === 2 && (
                 <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-400/30 text-[0.65rem] font-semibold">
-                  Best-of-3
+                  {t.waitingRoom.bestOf3}
                 </span>
               )}
             </p>
             <h1 className="text-xl sm:text-2xl font-display font-extrabold text-slate-50 mt-0.5">
-              Salle d’attente
+              {t.waitingRoom.title}
             </h1>
           </div>
           <span className="font-mono text-xs text-[#8D98A8]">
-            {count}/{room.maxPlayers} joueurs
+            {count}/{room.maxPlayers} {t.waitingRoom.playersWord}
           </span>
         </header>
 
@@ -151,11 +151,14 @@ export function WaitingRoom({
           <div className="mb-4 px-4 py-2.5 rounded-xl bg-[#00D4FF]/10 border border-[#00D4FF]/30 text-xs text-[#C8D1DD] flex items-center justify-between gap-2">
             <span>
               {isSpectator
-                ? 'Vous observez cette table en mode spectateur.'
-                : 'Spectateurs connectés à la table'}
+                ? t.waitingRoom.spectatingNotice
+                : t.waitingRoom.spectatorsConnected}
             </span>
             <span className="font-mono font-bold text-[#00D4FF]">
-              {room.spectatorCount ?? 1} spectateur{(room.spectatorCount ?? 1) > 1 ? 's' : ''}
+              {room.spectatorCount ?? 1}{' '}
+              {(room.spectatorCount ?? 1) > 1
+                ? t.waitingRoom.spectatorPlural
+                : t.waitingRoom.spectatorSingular}
             </span>
           </div>
         )}
@@ -168,13 +171,13 @@ export function WaitingRoom({
               className="studio-subcard p-4 text-left transition hover:border-[#00D4FF]/50"
             >
               <span className="block text-[0.7rem] uppercase tracking-wider text-[#8D98A8]">
-                Code du salon · toucher pour copier
+                {t.waitingRoom.codeHint}
               </span>
               <span className="block mt-1 text-3xl sm:text-4xl font-mono font-bold tracking-[0.22em] text-[#00D4FF]">
                 {room.code}
               </span>
               <span className="block mt-1 text-xs text-emerald-400 h-4">
-                {copied === 'code' ? 'Code copié' : ''}
+                {copied === 'code' ? t.waitingRoom.codeCopied : ''}
               </span>
             </button>
 
@@ -187,7 +190,7 @@ export function WaitingRoom({
                     className="btn-secondary flex-1 min-h-[42px] px-3 py-2 rounded-xl text-xs text-[#00D4FF]"
                   >
                     <IconShare className="w-4 h-4 shrink-0" />
-                    <span>{copied === 'link' ? 'Lien copié' : 'Partager le lien'}</span>
+                    <span>{copied === 'link' ? t.waitingRoom.linkCopied : t.waitingRoom.shareLinkBtn}</span>
                   </button>
                   {onOpenFriends && (
                     <button
@@ -196,7 +199,7 @@ export function WaitingRoom({
                       className="btn-secondary min-h-[42px] px-3 py-2 rounded-xl text-xs text-slate-100 shrink-0"
                     >
                       <IconUser className="w-4 h-4 text-[#00D4FF]" />
-                      <span>Inviter un ami</span>
+                      <span>{t.waitingRoom.inviteFriendBtn}</span>
                     </button>
                   )}
                 </div>
@@ -204,7 +207,7 @@ export function WaitingRoom({
 
               {showCountdown ? (
                 <div className="studio-subcard px-4 py-3 flex items-center justify-between gap-3 border-[#00D4FF]/40">
-                  <span className="text-xs text-slate-200">Démarrage automatique</span>
+                  <span className="text-xs text-slate-200">{t.waitingRoom.autoStartLabel}</span>
                   <span className="font-mono text-lg font-bold text-[#00D4FF] tabular-nums">
                     {countdown}s
                   </span>
@@ -212,12 +215,12 @@ export function WaitingRoom({
               ) : (
                 <div className="studio-subcard px-4 py-3 text-xs text-[#8D98A8] flex items-center">
                   {isSpectator
-                    ? 'En attente du lancement de la partie.'
+                    ? t.waitingRoom.waitingStart
                     : isHost
                       ? canStart
-                        ? 'Vous pouvez lancer la partie.'
-                        : 'Minimum 2 joueurs pour démarrer.'
-                      : 'En attente du lancement par l’hôte.'}
+                        ? t.waitingRoom.canStartPrompt
+                        : t.waitingRoom.min2PlayersPrompt
+                      : t.waitingRoom.waitingHostPrompt}
                 </div>
               )}
             </div>
@@ -225,17 +228,17 @@ export function WaitingRoom({
 
           {isHost && !isSpectator && !room.tournamentId && onSetSeriesTarget && (
             <div className="mb-4 studio-subcard p-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-200">Format de la table</span>
+              <span className="text-xs font-semibold text-slate-200">{t.waitingRoom.tableFormatLabel}</span>
               <div className="grid grid-cols-2 gap-1 seg-track w-full sm:w-auto sm:min-w-[230px]">
-                {([1, 2] as const).map((t) => (
+                {([1, 2] as const).map((target) => (
                   <button
-                    key={t}
+                    key={target}
                     type="button"
-                    data-active={(room.seriesTarget ?? 1) === t}
-                    onClick={() => void onSetSeriesTarget(t)}
+                    data-active={(room.seriesTarget ?? 1) === target}
+                    onClick={() => void onSetSeriesTarget(target)}
                     className="seg-btn py-1.5 px-3 text-xs"
                   >
-                    {t === 1 ? '1 manche' : 'Best-of-3'}
+                    {target === 1 ? t.waitingRoom.singleRound : t.waitingRoom.bestOf3}
                   </button>
                 ))}
               </div>
@@ -245,15 +248,15 @@ export function WaitingRoom({
           {!isPublic && !room.tournamentId && (
             <div className="mb-4 studio-subcard p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-200">Variantes de table</span>
+                <span className="text-xs font-semibold text-slate-200">{t.waitingRoom.variantsLabel}</span>
                 {(!isHost || isSpectator || !onSetRoomVariants) && (
                   <span className="text-[0.7rem] text-[#00D4FF] font-mono">
                     {activeTurnDuration === 15
-                      ? '15s Blitz'
+                      ? t.waitingRoom.pace15
                       : activeTurnDuration === 60
-                        ? '60s Détente'
-                        : '40s Standard'}{' '}
-                    · {activeQuickWins ? 'Complet' : 'Plis purs'}
+                        ? t.waitingRoom.pace60
+                        : t.waitingRoom.pace40}{' '}
+                    · {activeQuickWins ? t.waitingRoom.fullRules : t.waitingRoom.pureTricks}
                   </span>
                 )}
               </div>
@@ -262,14 +265,14 @@ export function WaitingRoom({
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <div>
                     <div className="text-[0.68rem] uppercase tracking-wider text-[#8D98A8] mb-1">
-                      Cadence du tour
+                      {t.waitingRoom.turnPaceLabel}
                     </div>
                     <div className="grid grid-cols-3 gap-1 seg-track">
                       {(
                         [
-                          [15, '15s Blitz'],
-                          [40, '40s Std'],
-                          [60, '60s Dét.'],
+                          [15, t.waitingRoom.pace15],
+                          [40, t.waitingRoom.pace40Short],
+                          [60, t.waitingRoom.pace60Short],
                         ] as const
                       ).map(([sec, label]) => (
                         <button
@@ -286,7 +289,7 @@ export function WaitingRoom({
                   </div>
                   <div>
                     <div className="text-[0.68rem] uppercase tracking-wider text-[#8D98A8] mb-1">
-                      Règle de victoire
+                      {t.waitingRoom.winRuleLabel}
                     </div>
                     <div className="grid grid-cols-2 gap-1 seg-track">
                       <button
@@ -295,7 +298,7 @@ export function WaitingRoom({
                         onClick={() => void onSetRoomVariants({ allowQuickWins: true })}
                         className="seg-btn py-1.5 px-2 text-[0.7rem]"
                       >
-                        Complet
+                        {t.waitingRoom.fullRules}
                       </button>
                       <button
                         type="button"
@@ -303,7 +306,7 @@ export function WaitingRoom({
                         onClick={() => void onSetRoomVariants({ allowQuickWins: false })}
                         className="seg-btn py-1.5 px-2 text-[0.7rem]"
                       >
-                        Plis purs
+                        {t.waitingRoom.pureTricks}
                       </button>
                     </div>
                   </div>
@@ -312,14 +315,15 @@ export function WaitingRoom({
 
               {!activeQuickWins && (
                 <p className="text-[0.68rem] text-[#8D98A8]">
-                  Mode Plis purs actif : <em>Tout déposer</em> et <em>Triple 7</em> sont désactivés pour toute la manche.
+                  {t.waitingRoom.pureTricksNotePrefix} <em>{t.waitingRoom.pureTricksNoteMid}</em>{' '}
+                  {t.waitingRoom.pureTricksNoteAnd} <em>Triple 7</em> {t.waitingRoom.pureTricksNoteSuffix}
                 </p>
               )}
             </div>
           )}
 
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8D98A8] mb-2.5">
-            Joueurs autour de la table
+            {t.waitingRoom.playersAroundTable}
           </h2>
 
           <ul className="grid gap-2 sm:grid-cols-2">
@@ -367,7 +371,7 @@ export function WaitingRoom({
                         showTitle
                         suffix={
                           isMe ? (
-                            <span className="text-[#8D98A8] font-normal shrink-0">(vous)</span>
+                            <span className="text-[#8D98A8] font-normal shrink-0">{t.common.youParens}</span>
                           ) : undefined
                         }
                         nameClassName="text-sm font-semibold text-slate-100"
@@ -380,12 +384,12 @@ export function WaitingRoom({
                         )}
                         {host && (
                           <span className="inline-flex items-center gap-1 text-amber-300">
-                            <IconCrown className="w-3 h-3" /> Hôte
+                            <IconCrown className="w-3 h-3" /> {t.waitingRoom.hostTag}
                           </span>
                         )}
                         {isBot && (
                           <span className="inline-flex items-center gap-1 text-[#00D4FF]">
-                            <IconBot className="w-3 h-3" /> Robot
+                            <IconBot className="w-3 h-3" /> {t.waitingRoom.botTag}
                           </span>
                         )}
                       </div>
@@ -397,7 +401,7 @@ export function WaitingRoom({
                       onClick={() => void onKickPlayer?.(id)}
                       className="btn-secondary min-h-[30px] px-2.5 rounded-lg text-[0.7rem] text-rose-300 shrink-0"
                     >
-                      Exclure
+                      {t.waitingRoom.kickBtn}
                     </button>
                   )}
                 </li>
@@ -412,7 +416,7 @@ export function WaitingRoom({
                 <span className="grid place-items-center w-9 h-9 rounded-lg border border-dashed border-white/10 shrink-0">
                   +
                 </span>
-                <span>Place libre</span>
+                <span>{t.waitingRoom.emptySeat}</span>
               </li>
             ))}
           </ul>
@@ -428,7 +432,7 @@ export function WaitingRoom({
                     onClick={() => setBotDifficulty(d)}
                     className="seg-btn py-1.5 text-xs"
                   >
-                    {BOT_DIFFICULTY_LABELS[d]}
+                    {t.botDifficulty[d]}
                   </button>
                 ))}
               </div>
@@ -439,10 +443,10 @@ export function WaitingRoom({
                 className="w-full min-h-[42px] py-2 px-4 rounded-xl text-sm font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-400/30 transition hover:bg-emerald-500/18 disabled:opacity-45 flex items-center justify-center gap-2"
               >
                 <IconBot className="w-4 h-4" />
-                <span>{addingBot ? 'Ajout du robot…' : 'Ajouter un robot'}</span>
+                <span>{addingBot ? t.waitingRoom.addingBot : t.waitingRoom.addBotBtn}</span>
               </button>
               <p className="text-center text-[0.7rem] text-[#8D98A8]">
-                Ajouter un robot passe la table en entraînement (sans trophées ni ELO).
+                {t.waitingRoom.botTrainingHint}
               </p>
             </div>
           )}
@@ -451,7 +455,7 @@ export function WaitingRoom({
             <div className="mt-4 studio-subcard p-3 flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[0.68rem] uppercase tracking-wider font-semibold text-[#8D98A8]">
-                  Messages rapides du salon
+                  {t.waitingRoom.quickChatLabel}
                 </span>
               </div>
               {lobbyChatMessages.length > 0 && (
@@ -459,7 +463,7 @@ export function WaitingRoom({
                   {lobbyChatMessages.map((msg, idx) => (
                     <li key={`${msg.userId}-${msg.at}-${idx}`} className="text-slate-200">
                       <span className="font-semibold text-[#00D4FF]">{msg.displayName} : </span>
-                      <span>{LOBBY_CHAT_LABELS[msg.presetId]}</span>
+                      <span>{t.waitingRoom.chatPresets[msg.presetId]}</span>
                     </li>
                   ))}
                 </ul>
@@ -473,7 +477,7 @@ export function WaitingRoom({
                     onClick={() => void handleSendChat(presetId)}
                     className="btn-secondary min-h-[32px] px-2.5 py-1 rounded-lg text-[0.7rem]"
                   >
-                    {LOBBY_CHAT_LABELS[presetId]}
+                    {t.waitingRoom.chatPresets[presetId]}
                   </button>
                 ))}
               </div>
@@ -491,7 +495,7 @@ export function WaitingRoom({
                 onClick={onClearError}
                 className="shrink-0 underline text-xs hover:text-white"
               >
-                Fermer
+                {t.common.close}
               </button>
             </div>
           )}
@@ -506,7 +510,7 @@ export function WaitingRoom({
             </button>
             {isSpectator ? (
               <div className="flex-1 min-h-[48px] grid place-items-center py-3 px-3 rounded-xl bg-[#11131B] border border-white/8 text-sm text-[#8D98A8] text-center">
-                Mode spectateur — la partie démarrera bientôt
+                {t.waitingRoom.spectatorModeBar}
               </div>
             ) : isHost ? (
               <button
@@ -515,11 +519,11 @@ export function WaitingRoom({
                 disabled={!canStart}
                 className="btn-primary flex-1 min-h-[48px] py-3 rounded-xl text-sm"
               >
-                {canStart ? 'Lancer la partie' : 'Minimum 2 joueurs'}
+                {canStart ? t.waitingRoom.startMatchBtn : t.waitingRoom.min2PlayersBtn}
               </button>
             ) : (
               <div className="flex-1 min-h-[48px] grid place-items-center py-3 px-3 rounded-xl bg-[#11131B] border border-white/8 text-sm text-[#8D98A8] text-center">
-                {showCountdown ? 'Démarrage imminent…' : 'En attente de l’hôte…'}
+                {showCountdown ? t.waitingRoom.startingSoon : t.waitingRoom.waitingHostShort}
               </div>
             )}
           </div>

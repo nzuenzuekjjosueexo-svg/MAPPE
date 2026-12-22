@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { TournamentSnapshot } from '../types';
+import { useI18n } from '../i18n';
 import { IconArrowLeft, IconCrown } from './Icons';
 
 interface TournamentLobbyProps {
@@ -13,11 +14,6 @@ interface TournamentLobbyProps {
   onClearError: () => void;
 }
 
-const FORMAT_LABELS = {
-  single_elim: 'Élimination simple',
-  round_robin: 'Championnat',
-} as const;
-
 export function TournamentLobby({
   snapshot,
   playerId,
@@ -28,11 +24,24 @@ export function TournamentLobby({
   onBack,
   onClearError,
 }: TournamentLobbyProps) {
+  const { t, locale } = useI18n();
   const { tournament, players } = snapshot;
   const isCreator = tournament.createdBy === playerId;
   const count = players.length;
   const canStart = isCreator && count >= 2;
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+
+  const formatLabel =
+    tournament.format === 'single_elim' ? t.tournaments.singleElim : t.tournaments.roundRobin;
+
+  const cancelCopy =
+    locale === 'en'
+      ? `${t.tournamentRooms.cancelConfirmPrefix}${tournament.name}${t.tournamentRooms.cancelLobbyMid} ${count} ${
+          count > 1 ? t.tournaments.playersWord : t.tournamentRooms.playerCol.toLowerCase()
+        } ${t.tournamentRooms.cancelLobbySuffix}`
+      : `${t.tournamentRooms.cancelConfirmPrefix}${tournament.name}${t.tournamentRooms.cancelLobbyMid} ${count} joueur${
+          count > 1 ? 's' : ''
+        } inscrit${count > 1 ? 's' : ''} ${t.tournamentRooms.cancelLobbySuffix}`;
 
   return (
     <div className="app-shell flex items-start sm:items-center justify-center">
@@ -44,9 +53,9 @@ export function TournamentLobby({
             className="btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm shrink-0"
           >
             <IconArrowLeft className="w-4 h-4" />
-            <span>Tournois</span>
+            <span>{t.tournaments.title}</span>
           </button>
-          <span className="text-xs font-semibold text-[#00D4FF]">Inscriptions ouvertes</span>
+          <span className="text-xs font-semibold text-[#00D4FF]">{t.tournamentRooms.registrationOpen}</span>
           <span className="w-20 hidden sm:block" aria-hidden />
         </header>
 
@@ -57,11 +66,11 @@ export function TournamentLobby({
                 {tournament.name}
               </h1>
               <p className="mt-0.5 text-xs text-[#8D98A8]">
-                {FORMAT_LABELS[tournament.format]} · {tournament.playersPerMatch} joueurs / table
+                {formatLabel} · {tournament.playersPerMatch} {t.tournamentRooms.perTable}
               </p>
             </div>
             <span className="font-mono text-xs text-[#8D98A8]">
-              {count} / {tournament.maxPlayers} inscrits
+              {count} / {tournament.maxPlayers} {t.tournamentRooms.registered}
             </span>
           </div>
 
@@ -79,12 +88,12 @@ export function TournamentLobby({
                   </span>
                   <span className="text-sm font-semibold text-slate-100 truncate flex-1">
                     {p.displayName}
-                    {isMe && <span className="text-[#8D98A8] font-normal"> (vous)</span>}
+                    {isMe && <span className="text-[#8D98A8] font-normal"> {t.common.youParens}</span>}
                   </span>
                   {host && (
                     <span className="inline-flex items-center gap-1 text-xs text-amber-300 shrink-0">
                       <IconCrown className="w-3.5 h-3.5" />
-                      <span>Hôte</span>
+                      <span>{t.tournamentRooms.host}</span>
                     </span>
                   )}
                 </li>
@@ -99,7 +108,7 @@ export function TournamentLobby({
             >
               <span>{error}</span>
               <button type="button" onClick={onClearError} className="underline hover:text-white">
-                Fermer
+                {t.common.close}
               </button>
             </div>
           )}
@@ -111,7 +120,7 @@ export function TournamentLobby({
                 onClick={() => onLeave(tournament.id)}
                 className="btn-secondary min-h-[46px] px-5 rounded-xl text-sm"
               >
-                Se désinscrire
+                {t.tournamentRooms.unregister}
               </button>
             )}
             {isCreator ? (
@@ -121,11 +130,11 @@ export function TournamentLobby({
                 disabled={!canStart}
                 className="btn-primary flex-1 min-h-[46px] rounded-xl text-sm"
               >
-                {canStart ? 'Démarrer le tournoi' : 'Minimum 2 joueurs'}
+                {canStart ? t.tournamentRooms.startTournament : t.tournamentRooms.min2Players}
               </button>
             ) : (
               <div className="flex-1 min-h-[46px] grid place-items-center rounded-xl bg-[#11131B] border border-white/8 text-sm text-[#8D98A8]">
-                En attente du lancement par l’organisateur…
+                {t.tournamentRooms.waitingOrganizer}
               </div>
             )}
           </div>
@@ -133,24 +142,21 @@ export function TournamentLobby({
           {isCreator &&
             (confirmingCancel ? (
               <div className="mt-3 flex flex-col gap-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 p-3.5 animate-pop-in">
-                <p className="text-xs text-rose-200 leading-relaxed">
-                  Annuler « {tournament.name} » ? Les {count} joueur{count > 1 ? 's' : ''} inscrit
-                  {count > 1 ? 's' : ''} seront renvoyés au menu et le tournoi sera supprimé.
-                </p>
+                <p className="text-xs text-rose-200 leading-relaxed">{cancelCopy}</p>
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => setConfirmingCancel(false)}
                     className="btn-secondary flex-1 py-2.5 rounded-lg text-xs"
                   >
-                    Garder le tournoi
+                    {t.tournamentRooms.keepTournament}
                   </button>
                   <button
                     type="button"
                     onClick={() => void onCancel(tournament.id)}
                     className="flex-1 py-2.5 rounded-lg text-xs font-bold text-rose-50 bg-rose-600 transition hover:bg-rose-500"
                   >
-                    Oui, annuler
+                    {t.tournamentRooms.confirmCancel}
                   </button>
                 </div>
               </div>
@@ -160,7 +166,7 @@ export function TournamentLobby({
                 onClick={() => setConfirmingCancel(true)}
                 className="mt-3 w-full py-2.5 rounded-xl text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/25 transition hover:bg-rose-500/20"
               >
-                Annuler le tournoi
+                {t.tournamentRooms.cancelTournament}
               </button>
             ))}
         </div>

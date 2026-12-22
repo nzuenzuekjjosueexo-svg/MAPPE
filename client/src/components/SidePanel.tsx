@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useI18n } from '../i18n';
 
 export interface SidePanelProps {
   /** Panneau visible. Le composant reste monté : la fermeture est une transition. */
@@ -63,6 +64,7 @@ export function SidePanel({
   subtitle,
   children,
 }: SidePanelProps) {
+  const { t } = useI18n();
   const panelRef = useRef<HTMLElement | null>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
 
@@ -167,7 +169,7 @@ export function SidePanel({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer le panneau"
+            aria-label={t.common.closePanelAria}
             className="side-panel__close shrink-0"
           >
             <span aria-hidden="true" className="text-lg leading-none">

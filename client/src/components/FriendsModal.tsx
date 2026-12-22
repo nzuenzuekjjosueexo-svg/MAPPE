@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { FriendSearchMode, FriendsOverview, PlayerSearchEntry } from '../types';
+import { useI18n } from '../i18n';
 import { FriendsPanel } from './FriendsPanel';
 import { IconRefresh, IconUser } from './Icons';
 
@@ -35,6 +36,8 @@ export function FriendsModal({
   onSpectateRoom,
   onInspectProfile,
 }: FriendsModalProps) {
+  const { t } = useI18n();
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -71,11 +74,11 @@ export function FriendsModal({
             </span>
             <div>
               <h2 id="friends-modal-title" className="text-base font-display font-bold text-slate-50">
-                Amis
+                {t.friends.title}
               </h2>
               <p className="text-xs text-[#8D98A8]">
-                {friendsCount} ami{friendsCount > 1 ? 's' : ''}
-                {incomingCount > 0 ? ` · ${incomingCount} demande(s)` : ''}
+                {friendsCount} {friendsCount > 1 ? t.friends.friendPlural : t.friends.friendSingular}
+                {incomingCount > 0 ? ` · ${incomingCount} ${t.friends.requestsSuffix}` : ''}
               </p>
             </div>
           </div>
@@ -84,7 +87,7 @@ export function FriendsModal({
               type="button"
               disabled={!connected}
               onClick={() => void onRefresh()}
-              aria-label="Actualiser la liste d’amis"
+              aria-label={t.friends.refreshAria}
               className="btn-secondary min-h-[34px] px-2.5 rounded-lg text-xs"
             >
               <IconRefresh className="w-3.5 h-3.5" />
@@ -94,7 +97,7 @@ export function FriendsModal({
               onClick={onClose}
               className="btn-secondary min-h-[34px] px-3 rounded-lg text-xs"
             >
-              Fermer
+              {t.common.close}
             </button>
           </div>
         </div>

@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import type { FriendSearchMode, FriendsOverview, PlayerSearchEntry } from '../types';
+import { translateRankLabel, useI18n } from '../i18n';
 import { rankStyle } from '../utils/rank';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import { IconCheck, IconRefresh, IconTrash } from './Icons';
@@ -37,6 +38,7 @@ export function FriendsPanel({
   onClosePanel,
   showInlineRefresh = false,
 }: FriendsPanelProps) {
+  const { t, locale } = useI18n();
   const [searchMode, setSearchMode] = useState<'name' | 'tag'>('name');
   const [targetInput, setTargetInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -98,7 +100,7 @@ export function FriendsPanel({
       setBusy(false);
       setTargetInput('');
       setSearchResults([]);
-      setFeedback({ text: 'Demande d’ami envoyée.', tone: 'ok' });
+      setFeedback({ text: t.friends.requestSent, tone: 'ok' });
       return;
     }
     if (res.code === 'AMBIGUOUS_PLAYER' && onSearchPlayers) {
@@ -106,7 +108,7 @@ export function FriendsPanel({
       setSearchResults(rows);
     }
     setBusy(false);
-    setFeedback({ text: res.error ?? 'Impossible d’ajouter ce joueur.', tone: 'err' });
+    setFeedback({ text: res.error ?? t.friends.addError, tone: 'err' });
   };
 
   const handleAddByUserId = async (entry: PlayerSearchEntry) => {
@@ -120,7 +122,7 @@ export function FriendsPanel({
     setBusy(false);
     if (res.ok) {
       setFeedback({
-        text: `Demande envoyée à ${entry.displayName} ${entry.playerTag}.`,
+        text: `${t.friends.requestSentTo} ${entry.displayName} ${entry.playerTag}.`,
         tone: 'ok',
       });
       setSearchResults((prev) =>
@@ -129,7 +131,7 @@ export function FriendsPanel({
         ),
       );
     } else {
-      setFeedback({ text: res.error ?? 'Impossible d’ajouter ce joueur.', tone: 'err' });
+      setFeedback({ text: res.error ?? t.friends.addError, tone: 'err' });
     }
   };
 
@@ -138,9 +140,9 @@ export function FriendsPanel({
     const res = await onInviteToRoom(userId);
     setBusy(false);
     if (res.ok) {
-      setFeedback({ text: `Invitation envoyée à ${name}.`, tone: 'ok' });
+      setFeedback({ text: `${t.friends.inviteSentTo} ${name}.`, tone: 'ok' });
     } else {
-      setFeedback({ text: res.error ?? 'Invitation impossible.', tone: 'err' });
+      setFeedback({ text: res.error ?? t.friends.inviteError, tone: 'err' });
     }
   };
 
@@ -157,8 +159,8 @@ export function FriendsPanel({
       {showInlineRefresh && (
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs text-[#8D98A8]">
-            {friends.length} ami{friends.length > 1 ? 's' : ''}
-            {incoming.length > 0 ? ` · ${incoming.length} demande(s)` : ''}
+            {friends.length} {friends.length > 1 ? t.friends.friendPlural : t.friends.friendSingular}
+            {incoming.length > 0 ? ` · ${incoming.length} ${t.friends.requestsSuffix}` : ''}
           </p>
           <button
             type="button"
@@ -167,7 +169,7 @@ export function FriendsPanel({
             className="btn-secondary min-h-[34px] px-2.5 rounded-lg text-xs"
           >
             <IconRefresh className="w-3.5 h-3.5" />
-            <span>Actualiser</span>
+            <span>{t.common.refresh}</span>
           </button>
         </div>
       )}
@@ -175,7 +177,7 @@ export function FriendsPanel({
       {playerTag && (
         <div className="px-3.5 py-2.5 rounded-xl bg-[#11131B] border border-white/10 flex items-center justify-between gap-2">
           <div className="text-xs text-[#8D98A8]">
-            Votre ID joueur :{' '}
+            {t.friends.yourIdLabel}{' '}
             <span className="font-mono font-bold text-slate-100">{playerTag}</span>
           </div>
           <button
@@ -183,13 +185,13 @@ export function FriendsPanel({
             onClick={copyMyId}
             className="btn-secondary min-h-[30px] px-2.5 rounded-lg text-[0.7rem] text-[#00D4FF] shrink-0"
           >
-            {idCopied ? 'ID copié !' : 'Copier l’ID'}
+            {idCopied ? t.profile.idCopied : t.profile.copyIdBtn}
           </button>
         </div>
       )}
 
       <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-1 seg-track" role="tablist" aria-label="Mode de recherche d'ami">
+        <div className="grid grid-cols-2 gap-1 seg-track" role="tablist" aria-label={t.friends.searchModeAria}>
           <button
             type="button"
             role="tab"
@@ -198,7 +200,7 @@ export function FriendsPanel({
             onClick={() => switchSearchMode('name')}
             className="seg-btn min-h-[36px] py-1.5 px-3 text-xs"
           >
-            Par pseudo
+            {t.friends.byNameTab}
           </button>
           <button
             type="button"
@@ -208,7 +210,7 @@ export function FriendsPanel({
             onClick={() => switchSearchMode('tag')}
             className="seg-btn min-h-[36px] py-1.5 px-3 text-xs"
           >
-            Par identifiant (#ID)
+            {t.friends.byTagTab}
           </button>
         </div>
 
@@ -218,8 +220,8 @@ export function FriendsPanel({
             onChange={(e) => setTargetInput(e.target.value)}
             placeholder={
               searchMode === 'name'
-                ? 'Pseudo du joueur (ex. Syntax Blade)'
-                : 'Identifiant seul (ex. #K7M4P9 ou K7M4P9)'
+                ? t.friends.namePlaceholder
+                : t.friends.tagPlaceholder
             }
             maxLength={searchMode === 'tag' ? 12 : 28}
             className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-sm text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
@@ -229,13 +231,13 @@ export function FriendsPanel({
             disabled={!connected || !targetInput.trim() || busy}
             className="btn-primary min-h-[42px] px-4 rounded-xl text-xs shrink-0"
           >
-            Ajouter
+            {t.friends.addBtn}
           </button>
         </form>
         <p className="text-[0.68rem] text-[#8D98A8]">
           {searchMode === 'name'
-            ? 'Recherchez directement par pseudo sans connaître son identifiant.'
-            : 'Saisissez uniquement l’identifiant (avec ou sans #), utile si le pseudo est difficile à écrire.'}
+            ? t.friends.nameSearchHint
+            : t.friends.tagSearchHint}
         </p>
       </div>
 
@@ -257,10 +259,10 @@ export function FriendsPanel({
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[#00D4FF] mb-2">
             {searching
-              ? 'Recherche en cours…'
+              ? t.friends.searching
               : searchResults.length > 0
-                ? `Joueurs trouvés (${searchResults.length})`
-                : 'Aucun joueur trouvé'}
+                ? `${t.friends.foundPlayers} (${searchResults.length})`
+                : t.friends.noPlayerFound}
           </h3>
           {searchResults.length > 0 && (
             <ul className="flex flex-col gap-1.5">
@@ -294,18 +296,18 @@ export function FriendsPanel({
                           </span>
                         </div>
                         <p className="text-[0.68rem] text-[#8D98A8] truncate">
-                          <span className={badge.textClass}>{badge.label}</span>
-                          <span> · {entry.trophies} tr.</span>
+                          <span className={badge.textClass}>{translateRankLabel(badge.label, locale)}</span>
+                          <span> · {entry.trophies} {t.friends.trophiesWord}</span>
                         </p>
                       </div>
                     </button>
                     <div className="shrink-0">
                       {entry.friendStatus === 'accepted' ? (
                         <span className="text-[0.7rem] text-emerald-300 font-semibold px-2">
-                          Déjà ami
+                          {t.friends.alreadyFriend}
                         </span>
                       ) : entry.friendStatus === 'pending_out' ? (
-                        <span className="text-[0.7rem] text-[#8D98A8] px-2">En attente</span>
+                        <span className="text-[0.7rem] text-[#8D98A8] px-2">{t.friends.pending}</span>
                       ) : entry.friendStatus === 'pending_in' ? (
                         <button
                           type="button"
@@ -313,7 +315,7 @@ export function FriendsPanel({
                           onClick={() => void onRespondRequest(entry.userId, 'accept')}
                           className="btn-primary min-h-[32px] px-2.5 rounded-lg text-xs"
                         >
-                          Accepter
+                          {t.friends.accept}
                         </button>
                       ) : (
                         <button
@@ -322,7 +324,7 @@ export function FriendsPanel({
                           onClick={() => void handleAddByUserId(entry)}
                           className="btn-primary min-h-[32px] px-3 rounded-lg text-xs"
                         >
-                          Ajouter
+                          {t.friends.addBtn}
                         </button>
                       )}
                     </div>
@@ -337,7 +339,7 @@ export function FriendsPanel({
       {incoming.length > 0 && (
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-300 mb-2">
-            Demandes reçues ({incoming.length})
+            {t.friends.incomingTitle} ({incoming.length})
           </h3>
           <ul className="flex flex-col gap-2">
             {incoming.map((req) => (
@@ -369,7 +371,9 @@ export function FriendsPanel({
                         </span>
                       )}
                     </div>
-                    <p className="text-[0.68rem] text-[#8D98A8]">{req.trophies} trophées</p>
+                    <p className="text-[0.68rem] text-[#8D98A8]">
+                      {req.trophies} {t.friends.trophiesWord}
+                    </p>
                   </div>
                 </button>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -380,7 +384,7 @@ export function FriendsPanel({
                     className="btn-primary min-h-[34px] px-3 rounded-lg text-xs"
                   >
                     <IconCheck className="w-3.5 h-3.5" />
-                    <span>Accepter</span>
+                    <span>{t.friends.accept}</span>
                   </button>
                   <button
                     type="button"
@@ -388,7 +392,7 @@ export function FriendsPanel({
                     onClick={() => void onRespondRequest(req.userId, 'decline')}
                     className="btn-secondary min-h-[34px] px-2.5 rounded-lg text-xs"
                   >
-                    Refuser
+                    {t.friends.decline}
                   </button>
                 </div>
               </li>
@@ -399,11 +403,11 @@ export function FriendsPanel({
 
       <div>
         <h3 className="text-xs font-semibold uppercase tracking-wider text-[#8D98A8] mb-2">
-          Vos amis
+          {t.friends.yourFriendsTitle}
         </h3>
         {friends.length === 0 ? (
           <p className="text-xs text-[#8D98A8] py-4 text-center studio-subcard px-3">
-            Aucun ami pour l’instant. Ajoutez un joueur par son pseudo, son #ID ou depuis un match.
+            {t.friends.noFriendsHint}
           </p>
         ) : (
           <ul className="flex flex-col gap-2">
@@ -427,15 +431,15 @@ export function FriendsPanel({
               const presenceLabel =
                 presence === 'in_game'
                   ? f.roomCode
-                    ? `En partie · ${f.roomCode}`
-                    : 'En partie'
+                    ? `${t.friends.inGame} · ${f.roomCode}`
+                    : t.friends.inGame
                   : presence === 'in_lobby'
                     ? f.roomCode
-                      ? `En salon · ${f.roomCode}`
-                      : 'En salon'
+                      ? `${t.friends.inLobby} · ${f.roomCode}`
+                      : t.friends.inLobby
                     : presence === 'online'
-                      ? 'En ligne'
-                      : 'Hors ligne';
+                      ? t.friends.online
+                      : t.friends.offline;
               const canInvite = Boolean(
                 currentRoomCode && f.online && f.roomCode !== currentRoomCode,
               );
@@ -468,11 +472,11 @@ export function FriendsPanel({
                     </div>
                     <p className="text-[0.68rem] text-[#8D98A8] truncate">
                       {f.pendingCloud ? (
-                        <span>Hors ligne · Synchronisation en attente</span>
+                        <span>{t.friends.offlinePendingSync}</span>
                       ) : (
                         <>
-                          <span className={badge.textClass}>{badge.label}</span>
-                          <span> · {f.trophies} tr.</span>
+                          <span className={badge.textClass}>{translateRankLabel(badge.label, locale)}</span>
+                          <span> · {f.trophies} {t.friends.trophiesWord}</span>
                           <span
                             className={
                               presence === 'in_game'
@@ -520,7 +524,7 @@ export function FriendsPanel({
                         onClick={() => void handleInvite(f.userId, f.displayName)}
                         className="btn-primary min-h-[34px] px-3 rounded-lg text-xs"
                       >
-                        Inviter
+                        {t.friends.inviteBtn}
                       </button>
                     )}
                     {canSpectate && (
@@ -533,13 +537,13 @@ export function FriendsPanel({
                         }}
                         className="btn-secondary min-h-[34px] px-3 rounded-lg text-xs text-[#00D4FF]"
                       >
-                        Observer
+                        {t.friends.spectateBtn}
                       </button>
                     )}
                     <button
                       type="button"
                       disabled={busy}
-                      aria-label={`Retirer ${f.displayName}`}
+                      aria-label={`${t.friends.removeAria} ${f.displayName}`}
                       onClick={() => void onRespondRequest(f.userId, 'remove')}
                       className="btn-secondary min-h-[34px] px-2 rounded-lg text-xs text-rose-300"
                     >
@@ -556,7 +560,7 @@ export function FriendsPanel({
       {outgoing.length > 0 && (
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[#8D98A8] mb-2">
-            En attente ({outgoing.length})
+            {t.friends.outgoingTitle} ({outgoing.length})
           </h3>
           <ul className="flex flex-col gap-1.5">
             {outgoing.map((o) => (
@@ -578,7 +582,7 @@ export function FriendsPanel({
                   onClick={() => void onRespondRequest(o.userId, 'decline')}
                   className="text-rose-300 hover:underline shrink-0"
                 >
-                  Annuler
+                  {t.common.cancel}
                 </button>
               </li>
             ))}

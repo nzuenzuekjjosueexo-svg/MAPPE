@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { DailyGiftClaimOutcome, DailyGiftStatusSummary } from '../types';
 import { sfx } from '../audio/sfx';
+import { useI18n } from '../i18n';
 import { IconCheck, IconCoin, IconGift, IconPack, IconShard } from './Icons';
 
 export interface DailyGiftModalProps {
@@ -18,9 +19,9 @@ export interface DailyGiftModalProps {
 }
 
 const STREAK_SKIN_MILESTONES = [
-  { days: 3, label: 'Aurore Boréale', accent: 'text-teal-300' },
-  { days: 7, label: 'Cosmos Doré', accent: 'text-amber-300' },
-  { days: 14, label: 'Phénix Impérial', accent: 'text-orange-300' },
+  { days: 3, skinKey: 'aurora', accent: 'text-teal-300' },
+  { days: 7, skinKey: 'cosmos', accent: 'text-amber-300' },
+  { days: 14, skinKey: 'phoenix', accent: 'text-orange-300' },
 ] as const;
 
 export function DailyGiftModal({
@@ -31,6 +32,7 @@ export function DailyGiftModal({
   onOpenMysteryPacks,
   onClose,
 }: DailyGiftModalProps) {
+  const { locale, t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [claimedReward, setClaimedReward] = useState<DailyGiftClaimOutcome | null>(null);
@@ -80,7 +82,7 @@ export function DailyGiftModal({
     const res = await onClaimDailyGift();
     setBusy(false);
     if (!res.ok || !res.reward) {
-      setError(res.error ?? 'Impossible d’ouvrir votre cadeau quotidien.');
+      setError(res.error ?? t.dailyGift.claimError);
       return;
     }
     sfx.play('trick-win');
@@ -106,10 +108,10 @@ export function DailyGiftModal({
             </span>
             <div className="min-w-0">
               <h2 id="daily-gift-title" className="text-base font-display font-bold text-slate-50">
-                Cadeau quotidien
+                {t.dailyGift.title}
               </h2>
               <p className="text-xs text-[#8D98A8] tabular-nums">
-                Cycle 7 jours · Jour {cycleDay}/7 · Méga Paquet au jour {nextMegaDay}
+                {t.dailyGift.cycleSubtitlePrefix} {cycleDay}/7 · {t.dailyGift.megaPackOnDay} {nextMegaDay}
               </p>
             </div>
           </div>
@@ -120,16 +122,16 @@ export function DailyGiftModal({
             onClick={onClose}
             className="btn-secondary min-h-[34px] px-2.5 rounded-lg text-xs shrink-0"
           >
-            Fermer
+            {t.common.close}
           </button>
         </div>
 
         {/* Barre 7 jours vers le Méga Paquet */}
         <div className="studio-subcard p-3 space-y-2">
           <div className="flex items-center justify-between text-[0.72rem]">
-            <span className="font-semibold text-slate-200">Progression Méga Paquet</span>
+            <span className="font-semibold text-slate-200">{t.dailyGift.megaProgressLabel}</span>
             <span className="font-mono text-amber-300 tabular-nums">
-              Série : {giftStreakDays} j
+              {t.dailyGift.streakLabel} {giftStreakDays} {t.common.daysShort}
             </span>
           </div>
           <div className="grid grid-cols-7 gap-1.5">
@@ -150,15 +152,15 @@ export function DailyGiftModal({
                           ? 'bg-violet-500/12 border-violet-400/35 text-violet-200'
                           : 'bg-[#11131B] border-white/10 text-[#8D98A8]',
                   ].join(' ')}
-                  title={isSeventh ? 'Méga Paquet tous les 7 jours' : `Jour ${dayNum}`}
+                  title={isSeventh ? t.dailyGift.megaTooltip : `${t.dailyGift.dayWord} ${dayNum}`}
                 >
-                  {isSeventh ? '★7' : `J${dayNum}`}
+                  {isSeventh ? '★7' : `${locale === 'en' ? 'D' : 'J'}${dayNum}`}
                 </div>
               );
             })}
           </div>
           <p className="text-[0.68rem] text-[#8D98A8] leading-snug">
-            Récompenses variées sans répétition : pièces (≤ 100), Éclats (≤ 50), paquets et Méga Paquet garanti chaque 7e jour.
+            {t.dailyGift.rulesSummary}
           </p>
         </div>
 
@@ -178,8 +180,8 @@ export function DailyGiftModal({
               <IconCheck className="w-3.5 h-3.5" />
               <span>
                 {claimedReward.megaMilestone
-                  ? `Méga récompense · Jour ${claimedReward.megaMilestone}`
-                  : 'Cadeau du jour récupéré'}
+                  ? `${t.dailyGift.megaRewardLabel} ${claimedReward.megaMilestone}`
+                  : t.dailyGift.claimedTodayLabel}
               </span>
             </div>
 
@@ -191,13 +193,13 @@ export function DailyGiftModal({
               {claimedReward.coinsGained > 0 && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-200">
                   <IconCoin className="w-3.5 h-3.5" />
-                  <span>+{claimedReward.coinsGained} pièces</span>
+                  <span>+{claimedReward.coinsGained} {t.common.piecesWord}</span>
                 </span>
               )}
               {claimedReward.shardsGained > 0 && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/35 text-fuchsia-200">
                   <IconShard className="w-3.5 h-3.5" />
-                  <span>+{claimedReward.shardsGained} Éclats</span>
+                  <span>+{claimedReward.shardsGained} {t.common.shardsWord}</span>
                 </span>
               )}
               {claimedReward.xpGained > 0 && (
@@ -210,8 +212,8 @@ export function DailyGiftModal({
                   <IconPack className="w-3.5 h-3.5" />
                   <span>
                     {claimedReward.awardedPack.kind === 'epic_plus'
-                      ? 'Paquet Épique+'
-                      : 'Paquet Standard'}
+                      ? t.dailyGift.epicPlusPack
+                      : t.dailyGift.standardPack}
                   </span>
                 </span>
               )}
@@ -227,7 +229,7 @@ export function DailyGiftModal({
                 className="btn-primary w-full min-h-[42px] rounded-xl text-xs font-bold"
               >
                 <IconPack className="w-4 h-4 shrink-0" />
-                <span>Ouvrir mon paquet maintenant</span>
+                <span>{t.dailyGift.openPackNow}</span>
               </button>
             )}
           </div>
@@ -235,8 +237,8 @@ export function DailyGiftModal({
           <div className="rounded-2xl border border-amber-400/40 bg-[#11131B] p-4 text-center space-y-3">
             <p className="text-xs text-[#C8D1DD]">
               {status?.nextIsMegaMilestone
-                ? 'Méga Palier du 7e jour prêt : un Paquet Mystère vous attend !'
-                : 'Votre coffre quotidien est prêt à être ouvert.'}
+                ? t.dailyGift.megaReadyPrompt
+                : t.dailyGift.normalReadyPrompt}
             </p>
             <button
               type="button"
@@ -245,17 +247,17 @@ export function DailyGiftModal({
               className="btn-primary w-full min-h-[46px] px-4 py-2.5 rounded-xl text-sm font-bold disabled:opacity-45"
             >
               <IconGift className="w-4 h-4 shrink-0" />
-              <span>{busy ? 'Ouverture…' : 'Ouvrir le cadeau du jour'}</span>
+              <span>{busy ? t.dailyGift.opening : t.dailyGift.openGiftBtn}</span>
             </button>
           </div>
         ) : (
           <div className="rounded-2xl border border-white/10 bg-[#11131B] p-4 text-center space-y-1.5">
             <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300">
               <IconCheck className="w-4 h-4" />
-              <span>Cadeau déjà récupéré aujourd’hui</span>
+              <span>{t.dailyGift.alreadyClaimed}</span>
             </div>
             <p className="text-xs text-[#8D98A8]">
-              Revenez demain (00h00 UTC) pour le prochain cadeau du cycle.
+              {t.dailyGift.comeBackTomorrow}
             </p>
           </div>
         )}
@@ -263,9 +265,9 @@ export function DailyGiftModal({
         {/* Skins de série active */}
         <div className="studio-subcard p-3.5 space-y-2">
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-slate-100">Série de jeu active</span>
+            <span className="font-semibold text-slate-100">{t.dailyGift.activeStreakTitle}</span>
             <span className="text-[#7CEBFF] font-mono tabular-nums">
-              {playStreakDays} j suite · {activePlayDays} j actifs
+              {playStreakDays} {t.dailyGift.streakSummaryConsec} · {activePlayDays} {t.dailyGift.streakSummaryActive}
             </span>
           </div>
           <div className="grid grid-cols-3 gap-1.5">
@@ -283,22 +285,22 @@ export function DailyGiftModal({
                 >
                   <div className={`font-bold ${unlocked ? 'text-emerald-200' : m.accent}`}>
                     {unlocked ? '✓ ' : ''}
-                    {m.days} jours
+                    {m.days} {t.dailyGift.daysWord}
                   </div>
-                  <div className="text-[#B4BECB] truncate mt-0.5">{m.label}</div>
+                  <div className="text-[#B4BECB] truncate mt-0.5">{t.streakSkins[m.skinKey]}</div>
                 </div>
               );
             })}
           </div>
           <p className="text-[0.66rem] text-[#8D98A8]">
-            Disputez au moins 1 partie par jour pour débloquer ces skins exclusifs de fidélité.
+            {t.dailyGift.streakHint}
           </p>
         </div>
 
         {recentHistory.length > 0 && (
           <div className="space-y-1.5">
             <div className="text-[0.68rem] uppercase tracking-wider font-semibold text-[#8D98A8]">
-              Derniers cadeaux reçus
+              {t.dailyGift.recentGiftsTitle}
             </div>
             <ul className="space-y-1">
               {recentHistory.slice(-4).reverse().map((item) => (

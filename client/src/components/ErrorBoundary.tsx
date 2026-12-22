@@ -1,4 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { getMessages } from '../i18n';
+import { loadPrefs } from '../prefs/prefs';
 
 interface Props {
   children: ReactNode;
@@ -24,21 +26,23 @@ export class ErrorBoundary extends Component<Props, State> {
       return this.props.children;
     }
 
+    const copy = getMessages(loadPrefs().locale).gameplayExtras.errorBoundary;
+
     return (
       <div className="app-shell flex items-center justify-center p-6">
         <div className="studio-card max-w-md w-full p-6 text-center flex flex-col gap-4">
           <h1 className="text-xl font-display font-bold text-slate-50">
-            Une erreur inattendue est survenue
+            {copy.title}
           </h1>
           <p className="text-sm text-[#8D98A8] leading-relaxed">
-            Votre session reste enregistrée. Rechargez l’application pour reprendre immédiatement.
+            {copy.body}
           </p>
           <button
             type="button"
             onClick={() => window.location.reload()}
             className="btn-primary min-h-[46px] px-5 rounded-xl text-sm font-semibold"
           >
-            Recharger l’application
+            {copy.reloadBtn}
           </button>
         </div>
       </div>

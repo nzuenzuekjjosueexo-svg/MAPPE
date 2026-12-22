@@ -5,6 +5,7 @@ import {
   signInWithEmail,
   signInWithGoogle,
 } from '../firebase';
+import { useI18n } from '../i18n';
 import { IconGoogle, IconMail } from './Icons';
 
 interface AuthFormProps {
@@ -33,6 +34,7 @@ export function AuthForm({
   onSuccess,
   onCancel,
 }: AuthFormProps) {
+  const { t } = useI18n();
   const [emailMode, setEmailMode] = useState<EmailMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -62,10 +64,10 @@ export function AuthForm({
       const idToken = await signInWithGoogle();
       const ok = await onFirebaseIdToken(idToken);
       if (ok) {
-        onSuccess?.('Compte Google connecté. Votre progression est synchronisée.');
+        onSuccess?.(t.auth.googleSuccess);
       }
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Connexion Google impossible.');
+      setLocalError(err instanceof Error ? err.message : t.auth.googleError);
     } finally {
       setBusy(null);
     }
@@ -77,7 +79,7 @@ export function AuthForm({
     const cleanEmail = email.trim();
     if (!cleanEmail || !password) return;
     if (emailMode === 'register' && password.length < 6) {
-      setLocalError('Le mot de passe doit contenir au moins 6 caractères.');
+      setLocalError(t.auth.passwordMin6);
       return;
     }
 
@@ -93,12 +95,12 @@ export function AuthForm({
         setPassword('');
         onSuccess?.(
           emailMode === 'register'
-            ? 'Compte créé et connecté. Votre progression est sauvegardée.'
-            : 'Compte connecté sur cet appareil.',
+            ? t.auth.emailRegistered
+            : t.auth.emailSignedIn,
         );
       }
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Connexion par e-mail impossible.');
+      setLocalError(err instanceof Error ? err.message : t.auth.emailError);
     } finally {
       setBusy(null);
     }
@@ -108,16 +110,16 @@ export function AuthForm({
     if (disabled) return;
     const cleanEmail = email.trim();
     if (!cleanEmail) {
-      setLocalError('Saisissez d’abord votre adresse e-mail ci-dessus.');
+      setLocalError(t.auth.enterEmailFirst);
       return;
     }
     clearFeedback();
     setBusy('reset');
     try {
       await resetPasswordByEmail(cleanEmail);
-      setInfo(`Un e-mail de réinitialisation a été envoyé à ${cleanEmail}.`);
+      setInfo(`${t.auth.resetSentPrefix} ${cleanEmail}.`);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Envoi impossible.');
+      setLocalError(err instanceof Error ? err.message : t.auth.resetError);
     } finally {
       setBusy(null);
     }
@@ -138,8 +140,8 @@ export function AuthForm({
         setLegacyPassword('');
         onSuccess?.(
           legacyMode === 'claim'
-            ? 'Identifiant enregistré sur ce compte.'
-            : 'Compte restauré sur cet appareil.',
+            ? t.auth.legacyRegistered
+            : t.auth.legacyRestored,
         );
       }
     } finally {
@@ -169,7 +171,7 @@ export function AuthForm({
             onClick={clearFeedback}
             className="shrink-0 underline hover:text-white"
           >
-            Fermer
+            {t.common.close}
           </button>
         </div>
       )}
@@ -181,20 +183,20 @@ export function AuthForm({
         className="w-full min-h-[46px] px-4 py-2.5 rounded-xl text-sm font-semibold bg-white text-slate-900 hover:bg-slate-100 transition flex items-center justify-center gap-2.5 disabled:opacity-40 disabled:cursor-not-allowed"
       >
         <IconGoogle className="w-4 h-4 shrink-0" />
-        <span>{busy === 'google' ? 'Connexion avec Google…' : 'Continuer avec Google'}</span>
+        <span>{busy === 'google' ? t.auth.googleConnecting : t.auth.googleContinue}</span>
       </button>
 
       <div className="flex items-center gap-3 text-[0.7rem] uppercase tracking-wider text-[#8D98A8]">
         <span className="h-px flex-1 bg-white/10" aria-hidden />
-        <span>ou par e-mail</span>
+        <span>{t.auth.orByEmail}</span>
         <span className="h-px flex-1 bg-white/10" aria-hidden />
       </div>
 
       <div className="grid grid-cols-2 gap-1 seg-track">
         {(
           [
-            ['login', 'Connexion'],
-            ['register', 'Créer un compte'],
+            ['login', t.auth.loginTab],
+            ['register', t.auth.registerTab],
           ] as const
         ).map(([modeId, label]) => (
           <button
@@ -215,7 +217,7 @@ export function AuthForm({
       <form onSubmit={handleEmailSubmit} className="flex flex-col gap-2.5">
         <label className="flex flex-col gap-1">
           <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
-            Adresse e-mail
+            {t.auth.emailLabel}
           </span>
           <input
             type="email"
@@ -223,14 +225,14 @@ export function AuthForm({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
-            placeholder="vous@exemple.com"
+            placeholder={t.auth.emailPlaceholder}
             className="px-4 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-sm text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
           />
         </label>
 
         <label className="flex flex-col gap-1">
           <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
-            Mot de passe
+            {t.auth.passwordLabel}
           </span>
           <input
             type="password"
@@ -240,7 +242,7 @@ export function AuthForm({
             onChange={(e) => setPassword(e.target.value)}
             autoComplete={emailMode === 'register' ? 'new-password' : 'current-password'}
             placeholder={
-              emailMode === 'register' ? '6 caractères minimum' : 'Votre mot de passe'
+              emailMode === 'register' ? t.auth.passwordRegPlaceholder : t.auth.passwordLoginPlaceholder
             }
             className="px-4 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-sm text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
           />
@@ -254,7 +256,7 @@ export function AuthForm({
               onClick={() => void handlePasswordReset()}
               className="text-[0.72rem] text-[#00D4FF] hover:underline disabled:opacity-40"
             >
-              {busy === 'reset' ? 'Envoi…' : 'Mot de passe oublié ?'}
+              {busy === 'reset' ? t.auth.sending : t.auth.forgotPassword}
             </button>
           </div>
         )}
@@ -267,7 +269,7 @@ export function AuthForm({
               onClick={onCancel}
               className="btn-secondary min-h-[44px] px-4 rounded-xl text-sm"
             >
-              Annuler
+              {t.common.cancel}
             </button>
           )}
           <button
@@ -278,10 +280,10 @@ export function AuthForm({
             <IconMail className="w-4 h-4 shrink-0" />
             <span>
               {busy === 'email'
-                ? 'Patientez…'
+                ? t.auth.pleaseWait
                 : emailMode === 'register'
-                  ? 'Créer avec cet e-mail'
-                  : 'Se connecter'}
+                  ? t.auth.createWithEmail
+                  : t.auth.signIn}
             </span>
           </button>
         </div>
@@ -297,9 +299,7 @@ export function AuthForm({
             }}
             className="text-xs text-[#8D98A8] hover:text-slate-100 underline-offset-4 hover:underline"
           >
-            {showLegacy
-              ? 'Masquer l’identifiant classique'
-              : 'Connexion par identifiant classique (@pseudo)'}
+            {showLegacy ? t.auth.hideLegacy : t.auth.showLegacy}
           </button>
 
           {showLegacy && (
@@ -311,8 +311,8 @@ export function AuthForm({
                 <div className="grid grid-cols-2 gap-1 seg-track">
                   {(
                     [
-                      ['login', 'Se connecter'],
-                      ['claim', 'Créer @pseudo'],
+                      ['login', t.auth.signIn],
+                      ['claim', t.auth.claimLegacyTab],
                     ] as const
                   ).map(([id, label]) => (
                     <button
@@ -333,7 +333,7 @@ export function AuthForm({
                 onChange={(e) => setLegacyUsername(e.target.value)}
                 maxLength={20}
                 autoComplete="username"
-                placeholder="Identifiant (3 à 20 caractères)"
+                placeholder={t.auth.usernamePlaceholder}
                 className="px-3.5 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-sm text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
               />
               <input
@@ -343,7 +343,9 @@ export function AuthForm({
                 minLength={legacyMode === 'claim' ? 8 : undefined}
                 autoComplete={legacyMode === 'claim' ? 'new-password' : 'current-password'}
                 placeholder={
-                  legacyMode === 'claim' ? 'Mot de passe (8 car. min.)' : 'Mot de passe'
+                  legacyMode === 'claim'
+                    ? t.auth.legacyPassRegPlaceholder
+                    : t.auth.legacyPassPlaceholder
                 }
                 className="px-3.5 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-sm text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
               />
@@ -358,10 +360,10 @@ export function AuthForm({
                 className="btn-secondary min-h-[40px] rounded-xl text-xs"
               >
                 {busy === 'legacy'
-                  ? 'Patientez…'
+                  ? t.auth.pleaseWait
                   : legacyMode === 'claim'
-                    ? 'Enregistrer cet identifiant'
-                    : 'Connexion classique'}
+                    ? t.auth.saveUsernameBtn
+                    : t.auth.legacyLoginBtn}
               </button>
             </form>
           )}

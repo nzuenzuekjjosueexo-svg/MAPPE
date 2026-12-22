@@ -21,7 +21,7 @@ import {
   resolveTrickFxMeta,
 } from '../utils/playerCosmetics';
 import { usePrefs } from '../prefs/PrefsContext';
-import { useI18n } from '../i18n';
+import { localizeCosmeticEntry, translateRankLabel, useI18n } from '../i18n';
 import { centerOf, fx } from '../fx/engine';
 import { SkinGallery } from './SkinGallery';
 import { AuthForm } from './AuthForm';
@@ -107,9 +107,9 @@ const THEME_SWATCH: Record<string, string> = {
 };
 
 const STREAK_MILESTONES = [
-  { days: 3, skin: 'Aurore Boréale', color: 'text-teal-300' },
-  { days: 7, skin: 'Cosmos Doré', color: 'text-amber-300' },
-  { days: 14, skin: 'Phénix Impérial', color: 'text-orange-300' },
+  { days: 3, skinKey: 'aurora', color: 'text-teal-300' },
+  { days: 7, skinKey: 'cosmos', color: 'text-amber-300' },
+  { days: 14, skinKey: 'phoenix', color: 'text-orange-300' },
 ] as const;
 
 function StatCard({
@@ -189,7 +189,7 @@ export function Profile({
   onSpectateRoom,
 }: ProfileProps) {
   const { fxMult } = usePrefs();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [mainTab, setMainTab] = useState<MainProfileTab>('overview');
   const [panel, setPanel] = useState<Panel>('none');
   const [cosmeticTab, setCosmeticTab] = useState<CosmeticTab>('name_styles');
@@ -206,7 +206,7 @@ export function Profile({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const claimed = account?.claimed ?? false;
-  const shownName = displayName || account?.displayName || 'Invité';
+  const shownName = displayName || account?.displayName || t.common.guest;
   const activeNameStyle = cosmetics?.selectedNameStyle ?? account?.nameStyle ?? 'classique';
   const activePlayerTitle = cosmetics?.selectedPlayerTitle ?? account?.playerTitle ?? 'aucun';
   const activeAvatarFrame = cosmetics?.selectedAvatarFrame ?? account?.avatarFrame ?? 'aucun';
@@ -214,15 +214,16 @@ export function Profile({
   const activeBattleStat = cosmetics?.selectedBattleStat ?? account?.battleStat ?? 'trophies';
   const accountLabel = claimed
     ? account?.email
-      ? `Connecté · ${account.email}`
+      ? `${t.profile.connectedPrefix} · ${account.email}`
       : account?.username
-        ? `Compte enregistré · @${account.username}`
-        : 'Compte connecté'
-    : 'Session invitée sur cet appareil';
+        ? `${t.profile.registeredAccountPrefix} · @${account.username}`
+        : t.home.connectedAccount
+    : t.profile.guestSessionLabel;
   const elo = stats?.elo ?? 1000;
   const trophies = stats?.trophies ?? 0;
   const coins = stats?.coins ?? cosmetics?.coins ?? 0;
   const badge = rankStyle(rank);
+  const rankDisplayLabel = translateRankLabel(badge.label, locale);
 
   const activeProg = progression ?? cosmetics?.progression ?? null;
   const level = activeProg?.level ?? cosmetics?.level ?? stats?.level ?? 1;
@@ -264,7 +265,7 @@ export function Profile({
     const ok = await onSetDisplayName(nameInput.trim());
     setLoading(false);
     if (ok) {
-      setNotice('Pseudo mis à jour.');
+      setNotice(t.profile.nameUpdated);
       setPanel('none');
     }
   };
@@ -275,7 +276,7 @@ export function Profile({
     const ok = await onLogoutAccount();
     setLoading(false);
     if (ok) {
-      setNotice('Déconnecté. Session invitée active.');
+      setNotice(t.common.disconnectedGuestNotice);
       setPanel('none');
     }
   };
@@ -380,9 +381,9 @@ export function Profile({
     try {
       const compressed = await processAvatarFile(file);
       const ok = await onSetAvatar(compressed);
-      if (ok) setNotice('Photo de profil mise à jour. Elle apparaîtra dans vos matchs.');
+      if (ok) setNotice(t.profile.photoUpdated);
     } catch (err) {
-      setAvatarError(err instanceof Error ? err.message : 'Impossible de charger cette photo.');
+      setAvatarError(err instanceof Error ? err.message : t.profile.photoError);
     } finally {
       setAvatarBusy(false);
     }
@@ -395,7 +396,7 @@ export function Profile({
     setAvatarBusy(true);
     const ok = await onSetAvatar(null);
     setAvatarBusy(false);
-    if (ok) setNotice('Photo de profil retirée.');
+    if (ok) setNotice(t.profile.photoRemoved);
   };
 
   const ratio =
@@ -411,10 +412,10 @@ export function Profile({
             className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs sm:text-sm"
           >
             <IconArrowLeft className="w-4 h-4" />
-            <span>Accueil</span>
+            <span>{t.common.home}</span>
           </button>
           <h1 className="text-base sm:text-xl font-display font-bold text-slate-50 truncate">
-            Mon profil
+            {t.profile.title}
           </h1>
           {onOpenShop ? (
             <button
@@ -423,7 +424,7 @@ export function Profile({
               className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs whitespace-nowrap"
             >
               <IconShop className="w-3.5 h-3.5 text-amber-300" />
-              <span className="hidden sm:inline">Boutique</span>
+              <span className="hidden sm:inline">{t.nav.shop}</span>
               <span className="font-bold text-amber-300 tabular-nums">{coins}</span>
             </button>
           ) : (
@@ -433,7 +434,7 @@ export function Profile({
 
         {!connected && (
           <div className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
-            Hors ligne — reconnexion en cours…
+            {t.profile.offlineReconnecting}
           </div>
         )}
 
@@ -481,7 +482,7 @@ export function Profile({
                   accept="image/png,image/jpeg,image/webp"
                   className="hidden"
                   onChange={handlePhotoSelect}
-                  aria-label="Choisir une photo de profil"
+                  aria-label={t.profile.choosePhotoAria}
                 />
                 <button
                   type="button"
@@ -491,7 +492,7 @@ export function Profile({
                 >
                   <IconCamera className="w-3.5 h-3.5 text-[#00D4FF]" />
                   <span>
-                    {avatarBusy ? '…' : account?.avatarUrl ? 'Photo' : 'Ajouter photo'}
+                    {avatarBusy ? '…' : account?.avatarUrl ? t.profile.photoBtn : t.profile.addPhotoBtn}
                   </span>
                 </button>
                 {account?.avatarUrl && (
@@ -499,7 +500,7 @@ export function Profile({
                     type="button"
                     disabled={!connected || avatarBusy}
                     onClick={() => void handlePhotoRemove()}
-                    aria-label="Retirer la photo"
+                    aria-label={t.profile.removePhotoAria}
                     className="btn-secondary min-h-[32px] px-2 py-1 rounded-lg text-[0.72rem] text-rose-300"
                   >
                     <IconTrash className="w-3.5 h-3.5" />
@@ -517,13 +518,13 @@ export function Profile({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-white/10">
             <div>
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#00D4FF]">Niveau {level}</span>
+                <span className="font-semibold text-[#00D4FF]">{t.common.levelWord} {level}</span>
                 <span className="text-[#B4BECB] font-mono tabular-nums text-[0.72rem]">
                   {activeProg
                     ? activeProg.isMaxLevel
-                      ? `${activeProg.xp.toLocaleString('fr-FR')} XP · Max`
-                      : `${activeProg.xpIntoLevel.toLocaleString('fr-FR')} / ${activeProg.xpForNextLevel.toLocaleString('fr-FR')} XP`
-                    : `${(stats?.xp ?? 0).toLocaleString('fr-FR')} XP`}
+                      ? `${activeProg.xp.toLocaleString(locale === 'en' ? 'en-US' : 'fr-FR')} XP · ${t.common.max}`
+                      : `${activeProg.xpIntoLevel.toLocaleString(locale === 'en' ? 'en-US' : 'fr-FR')} / ${activeProg.xpForNextLevel.toLocaleString(locale === 'en' ? 'en-US' : 'fr-FR')} XP`
+                    : `${(stats?.xp ?? 0).toLocaleString(locale === 'en' ? 'en-US' : 'fr-FR')} XP`}
                 </span>
               </div>
               <div className="mt-1.5 h-1.5 rounded-full bg-black/40 overflow-hidden">
@@ -538,7 +539,7 @@ export function Profile({
               <div className="flex items-center justify-between text-xs">
                 <span className="inline-flex items-center gap-1.5 font-bold">
                   <IconTrophy className="w-4 h-4 shrink-0" style={{ color: badge.accentColor }} />
-                  <span className={badge.textClass}>{badge.label}</span>
+                  <span className={badge.textClass}>{rankDisplayLabel}</span>
                 </span>
                 <span className="font-display font-extrabold text-amber-300 tabular-nums">
                   {trophies} tr. <span className="text-[0.68rem] text-[#8D98A8] font-mono">· ELO {elo}</span>
@@ -557,7 +558,7 @@ export function Profile({
                     onClick={() => setShowLadder((v) => !v)}
                     className="text-[0.68rem] text-[#00D4FF] hover:underline shrink-0"
                   >
-                    {showLadder ? 'Masquer barème' : 'Barème'}
+                    {showLadder ? t.profile.hideLadder : t.profile.showLadder}
                   </button>
                 </div>
               )}
@@ -576,12 +577,14 @@ export function Profile({
                       : 'text-[#8D98A8]',
                   ].join(' ')}
                 >
-                  <span>{tier.label}</span>
+                  <span>{translateRankLabel(tier.label, locale)}</span>
                   <span className="font-mono">
                     {tier.min}
                     {tier.max === null ? '+' : `–${tier.max}`}
                   </span>
-                  <span className="text-right">{tier.lossLabel}</span>
+                  <span className="text-right">
+                    {tier.lossLabel === 'aucune perte' ? t.ranks.noLoss : tier.lossLabel}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -592,7 +595,7 @@ export function Profile({
         <div
           className="grid grid-cols-4 gap-1 seg-track"
           role="tablist"
-          aria-label="Sections du profil"
+          aria-label={t.profile.sectionsAria}
         >
           <button
             type="button"
@@ -602,7 +605,7 @@ export function Profile({
             onClick={() => setMainTab('overview')}
             className="seg-btn min-h-[40px] py-2 px-1 text-[0.72rem] sm:text-xs"
           >
-            Aperçu
+            {t.profile.tabOverview}
           </button>
           <button
             type="button"
@@ -612,7 +615,7 @@ export function Profile({
             onClick={() => setMainTab('cosmetics')}
             className="seg-btn min-h-[40px] py-2 px-1 text-[0.72rem] sm:text-xs truncate"
           >
-            Personnalisation
+            {t.profile.tabCosmetics}
           </button>
           <button
             type="button"
@@ -622,7 +625,7 @@ export function Profile({
             onClick={() => setMainTab('history')}
             className="seg-btn min-h-[40px] py-2 px-1 text-[0.72rem] sm:text-xs"
           >
-            Historique
+            {t.profile.tabHistory}
           </button>
           <button
             type="button"
@@ -632,7 +635,7 @@ export function Profile({
             onClick={() => setMainTab('friends')}
             className="seg-btn min-h-[40px] py-2 px-1 text-[0.72rem] sm:text-xs flex items-center justify-center gap-1"
           >
-            <span>Amis</span>
+            <span>{t.profile.tabFriends}</span>
             {incomingFriendsCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-[#09121B] text-[0.62rem] font-extrabold leading-none">
                 {incomingFriendsCount}
@@ -645,14 +648,14 @@ export function Profile({
           <div className="space-y-4">
             {/* Statistiques */}
             <section className="studio-card p-4 sm:p-5">
-              <h2 className="text-sm font-display font-bold text-slate-50 mb-3">Statistiques</h2>
+              <h2 className="text-sm font-display font-bold text-slate-50 mb-3">{t.profile.statsTitle}</h2>
               <div className="grid grid-cols-3 gap-2">
-                <StatCard label="Parties" value={stats?.gamesPlayed ?? 0} />
-                <StatCard label="Victoires" value={stats?.wins ?? 0} tone="text-emerald-400" />
-                <StatCard label="Défaites" value={stats?.losses ?? 0} tone="text-rose-400" />
-                <StatCard label="Triple 7" value={stats?.triple7Wins ?? 0} tone="text-amber-300" />
-                <StatCard label="Tout déposer" value={stats?.dumpAllWins ?? 0} tone="text-[#00D4FF]" />
-                <StatCard label="Réussite" value={`${ratio}%`} />
+                <StatCard label={t.profile.games} value={stats?.gamesPlayed ?? 0} />
+                <StatCard label={t.profile.wins} value={stats?.wins ?? 0} tone="text-emerald-400" />
+                <StatCard label={t.profile.losses} value={stats?.losses ?? 0} tone="text-rose-400" />
+                <StatCard label={t.profile.triple7} value={stats?.triple7Wins ?? 0} tone="text-amber-300" />
+                <StatCard label={t.profile.dumpAll} value={stats?.dumpAllWins ?? 0} tone="text-[#00D4FF]" />
+                <StatCard label={t.profile.winrate} value={`${ratio}%`} />
               </div>
             </section>
 
@@ -661,10 +664,10 @@ export function Profile({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-display font-bold text-slate-50">
-                    Série de jeu active &amp; Fidélité
+                    {t.profile.streakTitle}
                   </h2>
                   <p className="text-xs text-[#8D98A8] tabular-nums">
-                    {playStreakDays} jour{playStreakDays > 1 ? 's' : ''} consécutif{playStreakDays > 1 ? 's' : ''} · {activePlayDays} jour{activePlayDays > 1 ? 's' : ''} actif{activePlayDays > 1 ? 's' : ''} au total
+                    {playStreakDays} {playStreakDays > 1 ? t.profile.streakDayPlural : t.profile.streakDaySingular} · {activePlayDays} {activePlayDays > 1 ? t.profile.activeDayPlural : t.profile.activeDaySingular}
                   </p>
                 </div>
                 {onOpenDailyGift && (
@@ -680,8 +683,8 @@ export function Profile({
                     <IconGift className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       {dailyGiftStatus?.canClaimToday === false
-                        ? 'Cadeau du jour ✓'
-                        : 'Cadeau du jour'}
+                        ? t.profile.dailyGiftDoneBtn
+                        : t.profile.dailyGiftBtn}
                     </span>
                   </button>
                 )}
@@ -700,12 +703,14 @@ export function Profile({
                       ].join(' ')}
                     >
                       <div className="flex items-center justify-between gap-1 text-[0.7rem] font-bold">
-                        <span className={unlocked ? 'text-emerald-300' : m.color}>{m.days} j</span>
+                        <span className={unlocked ? 'text-emerald-300' : m.color}>{m.days} {t.common.daysShort}</span>
                         <span className="text-[#8D98A8] font-mono tabular-nums">
                           {unlocked ? '✓' : `${pct}%`}
                         </span>
                       </div>
-                      <div className="text-xs font-semibold text-slate-100 truncate">{m.skin}</div>
+                      <div className="text-xs font-semibold text-slate-100 truncate">
+                        {t.streakSkins[m.skinKey]}
+                      </div>
                       <div className="h-1 rounded-full bg-black/45 overflow-hidden">
                         <div
                           className={`h-full rounded-full ${unlocked ? 'bg-emerald-400' : 'bg-[#00D4FF]'}`}
@@ -753,7 +758,7 @@ export function Profile({
                       type="button"
                       onClick={() => {
                         setNotice(null);
-                        setNameInput(shownName === 'Invité' ? '' : shownName);
+                        setNameInput(shownName === t.common.guest ? '' : shownName);
                         setPanel('name');
                       }}
                       className="btn-secondary min-h-[42px] py-2 px-4 rounded-xl text-xs sm:text-sm"
@@ -826,7 +831,7 @@ export function Profile({
                     onChange={(e) => setNameInput(e.target.value)}
                     maxLength={20}
                     autoFocus
-                    placeholder="Nouveau pseudo"
+                    placeholder={t.profile.newNamePlaceholder}
                     className="px-4 py-3 rounded-xl bg-[#11131B] border border-white/10 text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
                   />
                   <div className="flex gap-2.5">
@@ -835,14 +840,14 @@ export function Profile({
                       onClick={closePanel}
                       className="btn-secondary min-h-[42px] px-4 rounded-xl text-sm"
                     >
-                      Annuler
+                      {t.common.cancel}
                     </button>
                     <button
                       type="submit"
                       disabled={!nameInput.trim() || loading}
                       className="btn-primary flex-1 min-h-[42px] rounded-xl text-sm"
                     >
-                      {loading ? 'Enregistrement…' : 'Enregistrer'}
+                      {loading ? t.common.saving : t.common.save}
                     </button>
                   </div>
                 </form>
@@ -872,9 +877,9 @@ export function Profile({
           <section className="studio-card p-4 sm:p-5 min-w-0 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-display font-bold text-slate-50">Personnalisation</h2>
+                <h2 className="text-base font-display font-bold text-slate-50">{t.profile.customizationTitle}</h2>
                 <span className="text-xs text-[#8D98A8] tabular-nums">
-                  Niveau {level} · {coins} pièces d’or
+                  {t.common.levelWord} {level} · {coins} {t.profile.goldCoinsLabel}
                 </span>
               </div>
               {onOpenShop && (
@@ -884,7 +889,7 @@ export function Profile({
                   className="btn-secondary min-h-[36px] px-3 py-1.5 rounded-xl text-xs whitespace-nowrap"
                 >
                   <IconShop className="w-3.5 h-3.5 text-amber-300" />
-                  <span>Boutique</span>
+                  <span>{t.nav.shop}</span>
                 </button>
               )}
             </div>
@@ -892,14 +897,14 @@ export function Profile({
             <div className="grid grid-cols-4 gap-1 seg-track">
               {(
                 [
-                  ['name_styles', 'Pseudo'],
-                  ['player_titles', 'Titres'],
-                  ['avatar_frames', 'Cadres'],
-                  ['battle_cards', 'Carte'],
-                  ['trick_fx', 'Effets'],
-                  ['card_backs', 'Dos'],
-                  ['table_themes', 'Décors'],
-                  ['skins', 'Apparence'],
+                  ['name_styles', t.profile.cosmeticTabs.name_styles],
+                  ['player_titles', t.profile.cosmeticTabs.player_titles],
+                  ['avatar_frames', t.profile.cosmeticTabs.avatar_frames],
+                  ['battle_cards', t.profile.cosmeticTabs.battle_cards],
+                  ['trick_fx', t.profile.cosmeticTabs.trick_fx],
+                  ['card_backs', t.profile.cosmeticTabs.card_backs],
+                  ['table_themes', t.profile.cosmeticTabs.table_themes],
+                  ['skins', t.profile.cosmeticTabs.skins],
                 ] as const
               ).map(([tabId, label]) => (
                 <button
@@ -917,7 +922,8 @@ export function Profile({
 
             {cosmeticTab === 'name_styles' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {(cosmetics?.nameStyles ?? []).map((entry) => {
+                {(cosmetics?.nameStyles ?? []).map((rawEntry) => {
+                  const entry = localizeCosmeticEntry(rawEntry, locale);
                   const locked = !entry.unlocked;
                   return (
                     <button
@@ -944,10 +950,10 @@ export function Profile({
                         {locked ? (
                           <>
                             <IconLock className="w-3 h-3 shrink-0" />
-                            <span>Niveau {entry.requiredLevel}</span>
+                            <span>{t.common.levelWord} {entry.requiredLevel}</span>
                           </>
                         ) : entry.selected ? (
-                          <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                          <span className="text-[#00D4FF] font-semibold">{t.common.equipped}</span>
                         ) : (
                           <span className="truncate">{entry.hint}</span>
                         )}
@@ -960,7 +966,8 @@ export function Profile({
 
             {cosmeticTab === 'player_titles' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {(cosmetics?.playerTitles ?? []).map((entry) => {
+                {(cosmetics?.playerTitles ?? []).map((rawEntry) => {
+                  const entry = localizeCosmeticEntry(rawEntry, locale);
                   const locked = !entry.unlocked;
                   const isExploit = Boolean(entry.achievementId);
                   return (
@@ -999,11 +1006,11 @@ export function Profile({
                           <>
                             <IconLock className="w-3 h-3 shrink-0" />
                             <span className="truncate">
-                              {entry.unlockLabel ?? `Niveau ${entry.requiredLevel}`}
+                              {entry.unlockLabel ?? `${t.common.levelWord} ${entry.requiredLevel}`}
                             </span>
                           </>
                         ) : entry.selected ? (
-                          <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                          <span className="text-[#00D4FF] font-semibold">{t.common.equipped}</span>
                         ) : (
                           <span className="truncate">{entry.hint}</span>
                         )}
@@ -1018,7 +1025,7 @@ export function Profile({
               <div className="flex flex-col gap-4">
                 <div className="rounded-xl bg-[#11131B] border border-white/10 p-4 flex flex-col items-center gap-2">
                   <div className="text-[0.65rem] uppercase tracking-wider text-[#8D98A8] font-semibold">
-                    Aperçu avant match
+                    {t.profile.battleCardPreview}
                   </div>
                   <div
                     className={[
@@ -1037,21 +1044,22 @@ export function Profile({
                       nameStyle={activeNameStyle}
                       nameClassName="text-sm font-bold truncate max-w-full"
                     />
-                    {resolvePlayerTitleLabel(activePlayerTitle) && (
+                    {resolvePlayerTitleLabel(activePlayerTitle, locale) && (
                       <span className="player-title-tag text-[0.68rem] truncate max-w-full">
-                        {resolvePlayerTitleLabel(activePlayerTitle)}
+                        {resolvePlayerTitleLabel(activePlayerTitle, locale)}
                       </span>
                     )}
                     <span className="px-2 py-0.5 rounded-md text-[0.68rem] font-bold text-slate-100 bg-black/55 border border-white/15">
-                      {formatLiveBattleStatLabel(activeBattleStat, stats, level)}
+                      {formatLiveBattleStatLabel(activeBattleStat, stats, level, locale)}
                     </span>
                   </div>
                 </div>
 
                 <div>
-                  <h3 className="text-xs font-semibold text-slate-200 mb-2">Bannière</h3>
+                  <h3 className="text-xs font-semibold text-slate-200 mb-2">{t.profile.bannerLabel}</h3>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {(cosmetics?.battleBanners ?? []).map((entry) => {
+                    {(cosmetics?.battleBanners ?? []).map((rawEntry) => {
+                      const entry = localizeCosmeticEntry(rawEntry, locale);
                       const locked = !entry.unlocked;
                       return (
                         <button
@@ -1081,10 +1089,10 @@ export function Profile({
                             {locked ? (
                               <>
                                 <IconLock className="w-3 h-3 shrink-0" />
-                                <span>Niv. {entry.requiredLevel}</span>
+                                <span>{t.common.levelShort} {entry.requiredLevel}</span>
                               </>
                             ) : entry.selected ? (
-                              <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                              <span className="text-[#00D4FF] font-semibold">{t.common.equipped}</span>
                             ) : (
                               <span className="truncate">{entry.hint}</span>
                             )}
@@ -1096,11 +1104,12 @@ export function Profile({
                 </div>
 
                 <div>
-                  <h3 className="text-xs font-semibold text-slate-200 mb-2">Statistique mise en avant</h3>
+                  <h3 className="text-xs font-semibold text-slate-200 mb-2">{t.profile.featuredStatLabel}</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {(cosmetics?.battleStats ?? []).map((entry) => {
+                    {(cosmetics?.battleStats ?? []).map((rawEntry) => {
+                      const entry = localizeCosmeticEntry(rawEntry, locale);
                       const locked = !entry.unlocked;
-                      const previewVal = formatLiveBattleStatLabel(entry.id, stats, level);
+                      const previewVal = formatLiveBattleStatLabel(entry.id, stats, level, locale);
                       return (
                         <button
                           key={entry.id}
@@ -1123,7 +1132,7 @@ export function Profile({
                               {locked ? (
                                 <>
                                   <IconLock className="w-3 h-3 shrink-0" />
-                                  <span>Niv. {entry.requiredLevel}</span>
+                                  <span>{t.common.levelShort} {entry.requiredLevel}</span>
                                 </>
                               ) : (
                                 <span className="truncate">{previewVal}</span>
@@ -1141,7 +1150,8 @@ export function Profile({
 
             {cosmeticTab === 'trick_fx' && (
               <div className="flex flex-col gap-2.5">
-                {(cosmetics?.trickFx ?? []).map((entry) => {
+                {(cosmetics?.trickFx ?? []).map((rawEntry) => {
+                  const entry = localizeCosmeticEntry(rawEntry, locale);
                   const locked = !entry.unlocked;
                   const meta = resolveTrickFxMeta(entry.id);
                   return (
@@ -1183,10 +1193,10 @@ export function Profile({
                             {locked ? (
                               <>
                                 <IconLock className="w-3 h-3 shrink-0" />
-                                <span>Niveau {entry.requiredLevel}</span>
+                                <span>{t.common.levelWord} {entry.requiredLevel}</span>
                               </>
                             ) : entry.selected ? (
-                              <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                              <span className="text-[#00D4FF] font-semibold">{t.common.equipped}</span>
                             ) : (
                               <span className="truncate">{entry.hint}</span>
                             )}
@@ -1202,7 +1212,7 @@ export function Profile({
                         }}
                         className="btn-secondary min-h-[34px] px-2.5 py-1 rounded-lg text-[0.7rem] shrink-0"
                       >
-                        Tester l’effet
+                        {t.profile.testEffectBtn}
                       </button>
                     </div>
                   );
@@ -1212,7 +1222,8 @@ export function Profile({
 
             {cosmeticTab === 'avatar_frames' && (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {(cosmetics?.avatarFrames ?? []).map((entry) => {
+                {(cosmetics?.avatarFrames ?? []).map((rawEntry) => {
+                  const entry = localizeCosmeticEntry(rawEntry, locale);
                   const locked = !entry.unlocked;
                   return (
                     <button
@@ -1242,10 +1253,10 @@ export function Profile({
                           {locked ? (
                             <>
                               <IconLock className="w-3 h-3 shrink-0" />
-                              <span>Niv. {entry.requiredLevel}</span>
+                              <span>{t.common.levelShort} {entry.requiredLevel}</span>
                             </>
                           ) : entry.selected ? (
-                            <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                            <span className="text-[#00D4FF] font-semibold">{t.common.equipped}</span>
                           ) : (
                             <span>{entry.hint}</span>
                           )}
@@ -1259,7 +1270,8 @@ export function Profile({
 
             {cosmeticTab === 'card_backs' && (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {(cosmetics?.cardBacks ?? []).map((entry) => {
+                {(cosmetics?.cardBacks ?? []).map((rawEntry) => {
+                  const entry = localizeCosmeticEntry(rawEntry, locale);
                   const locked = !entry.unlocked;
                   return (
                     <button
@@ -1289,10 +1301,10 @@ export function Profile({
                           {locked ? (
                             <>
                               <IconLock className="w-3 h-3 shrink-0" />
-                              <span>Niv. {entry.requiredLevel}</span>
+                              <span>{t.common.levelShort} {entry.requiredLevel}</span>
                             </>
                           ) : entry.selected ? (
-                            <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                            <span className="text-[#00D4FF] font-semibold">{t.common.equipped}</span>
                           ) : (
                             <span>{entry.hint}</span>
                           )}
@@ -1321,9 +1333,9 @@ export function Profile({
                     <IconShuffle className="w-4 h-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-slate-100">Tirage au sort</div>
+                    <div className="text-xs font-semibold text-slate-100">{t.profile.randomThemeTitle}</div>
                     <div className="text-[0.68rem] text-[#8D98A8]">
-                      Alterne automatiquement à chaque partie.
+                      {t.profile.randomThemeSub}
                     </div>
                   </div>
                   {cosmetics?.preferredTableTheme == null && (
@@ -1331,7 +1343,8 @@ export function Profile({
                   )}
                 </button>
 
-                {(cosmetics?.tableThemes ?? []).map((entry) => {
+                {(cosmetics?.tableThemes ?? []).map((rawEntry) => {
+                  const entry = localizeCosmeticEntry(rawEntry, locale);
                   const locked = !entry.unlocked;
                   const swatch = THEME_SWATCH[entry.id] ?? '#175c3c';
                   return (
@@ -1361,10 +1374,10 @@ export function Profile({
                           {locked ? (
                             <>
                               <IconLock className="w-3 h-3 shrink-0" />
-                              <span>Niv. {entry.requiredLevel}</span>
+                              <span>{t.common.levelShort} {entry.requiredLevel}</span>
                             </>
                           ) : entry.selected ? (
-                            <span className="text-[#00D4FF] font-semibold">Équipé</span>
+                            <span className="text-[#00D4FF] font-semibold">{t.common.equipped}</span>
                           ) : (
                             <span>{entry.hint}</span>
                           )}
@@ -1394,10 +1407,10 @@ export function Profile({
           <section className="studio-card p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-display font-bold text-slate-50">
-                Historique récent
+                {t.profile.historyTitle}
               </h2>
               <span className="text-xs text-[#8D98A8]">
-                Touchez un joueur pour voir son profil ou son #ID
+                {t.profile.recentHistoryHint}
               </span>
             </div>
             <MatchHistoryList
@@ -1433,7 +1446,7 @@ export function Profile({
               />
             ) : (
               <p className="text-xs text-[#8D98A8]">
-                Gestion des amis disponible depuis le bouton Amis en haut de l’accueil.
+                {t.profile.friendsHint}
               </p>
             )}
           </section>
@@ -1453,12 +1466,10 @@ export function Profile({
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="delete-account-title" className="text-base font-display font-bold text-slate-50">
-              Supprimer mon compte et mes données ?
+              {t.profile.deleteModalTitle}
             </h2>
             <p className="text-xs text-[#C8D1DD] leading-relaxed">
-              Cette action est définitive. Votre pseudo, vos statistiques, vos trophées, votre
-              niveau XP, vos cosmétiques et vos identifiants de connexion seront supprimés de la
-              base de données et de cet appareil.
+              {t.profile.deleteModalBody}
             </p>
             <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-1">
               <button
@@ -1467,7 +1478,7 @@ export function Profile({
                 onClick={() => setConfirmDeleteOpen(false)}
                 className="btn-secondary flex-1 min-h-[42px] rounded-xl text-xs"
               >
-                Annuler
+                {t.common.cancel}
               </button>
               <button
                 type="button"
@@ -1475,7 +1486,7 @@ export function Profile({
                 onClick={() => void handleConfirmDelete()}
                 className="flex-1 min-h-[42px] px-4 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-500 transition disabled:opacity-40"
               >
-                {loading ? 'Suppression…' : 'Supprimer définitivement'}
+                {loading ? t.profile.deletingBtn : t.profile.deleteConfirmBtn}
               </button>
             </div>
           </div>

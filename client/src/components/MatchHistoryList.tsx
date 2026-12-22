@@ -1,5 +1,5 @@
 import type { MatchHistoryEntry } from '../types';
-import { WIN_REASON_LABELS } from '../utils/cards';
+import { useI18n, type Locale } from '../i18n';
 import { IconTrophy } from './Icons';
 
 interface MatchHistoryListProps {
@@ -16,9 +16,9 @@ const SPECIAL_LABELS: Record<string, string> = {
   carnage: 'Carnage',
 };
 
-function formatMatchDate(ts: number): string {
+function formatMatchDate(ts: number, locale: Locale): string {
   try {
-    return new Intl.DateTimeFormat('fr-FR', {
+    return new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'fr-FR', {
       day: '2-digit',
       month: 'short',
       hour: '2-digit',
@@ -33,11 +33,17 @@ export function MatchHistoryList({
   matches,
   viewerUserId,
   selfUserId,
-  emptyLabel = 'Aucune partie terminée récemment.',
+  emptyLabel,
   onInspectPlayer,
 }: MatchHistoryListProps) {
+  const { t, locale } = useI18n();
+
   if (matches.length === 0) {
-    return <p className="text-xs text-[#8D98A8] py-4 text-center">{emptyLabel}</p>;
+    return (
+      <p className="text-xs text-[#8D98A8] py-4 text-center">
+        {emptyLabel ?? t.matchHistory.emptyDefault}
+      </p>
+    );
   }
 
   return (
@@ -63,11 +69,11 @@ export function MatchHistoryList({
                       : 'bg-rose-500/15 text-rose-300 border border-rose-400/35',
                   ].join(' ')}
                 >
-                  {won ? 'Victoire' : 'Défaite'}
+                  {won ? t.matchHistory.win : t.matchHistory.loss}
                 </span>
                 {m.winReason && (
                   <span className="text-[0.68rem] text-[#B4BECB]">
-                    {WIN_REASON_LABELS[m.winReason] ?? m.winReason}
+                    {t.winReasons[m.winReason] ?? m.winReason}
                   </span>
                 )}
                 {m.specialMoveKind && (
@@ -79,7 +85,7 @@ export function MatchHistoryList({
               </div>
               {opponents.length > 0 ? (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-200">
-                  <span className="text-[#8D98A8]">vs</span>
+                  <span className="text-[#8D98A8]">{t.matchHistory.vs}</span>
                   {opponents.map((opp) => {
                     const canInspect = Boolean(
                       onInspectPlayer &&
@@ -104,7 +110,7 @@ export function MatchHistoryList({
                         key={opp.userId}
                         type="button"
                         onClick={() => onInspectPlayer?.(opp.userId)}
-                        title="Voir le profil et l'identifiant du joueur"
+                        title={t.matchHistory.inspectTooltip}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/6 hover:bg-[#00D4FF]/15 border border-white/10 hover:border-[#00D4FF]/40 text-slate-100 hover:text-[#00D4FF] transition"
                       >
                         <span className="font-semibold">{opp.displayName}</span>
@@ -118,10 +124,12 @@ export function MatchHistoryList({
                   })}
                 </div>
               ) : (
-                <p className="text-xs text-slate-200 truncate mt-1">Salon {m.roomCode}</p>
+                <p className="text-xs text-slate-200 truncate mt-1">
+                  {t.matchHistory.roomPrefix} {m.roomCode}
+                </p>
               )}
               <p className="text-[0.65rem] text-[#8D98A8] mt-1">
-                {formatMatchDate(m.playedAt)} · Salon {m.roomCode}
+                {formatMatchDate(m.playedAt, locale)} · {t.matchHistory.roomPrefix} {m.roomCode}
               </p>
             </div>
 

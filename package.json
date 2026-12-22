@@ -23,7 +23,7 @@
     "@capacitor-firebase/authentication": "8",
     "@capacitor/android": "8",
     "@capacitor/app": "8",
-    "@capacitor/cli": "^0.0.113",
+    "@capacitor/cli": "8",
     "@capacitor/core": "8",
     "@capacitor/haptics": "8",
     "@capacitor/network": "8",

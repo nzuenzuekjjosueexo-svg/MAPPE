@@ -8,6 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { useI18n } from '../i18n';
 import { sfx } from '../audio/sfx';
 import { centerOf, fx } from '../fx/engine';
 import { usePrefs } from '../prefs/PrefsContext';
@@ -99,8 +100,13 @@ export function EmoteWheel({
   cooldownMs = EMOTE_COOLDOWN_MS,
   className = '',
 }: EmoteWheelProps) {
+  const { t } = useI18n();
   const { fxMult } = usePrefs();
   const menuId = useId();
+  const localizedEmotes = emotes.map((e) => ({
+    ...e,
+    label: t.gameplayExtras.emoteWheel.emotes[e.id] ?? e.label,
+  }));
 
   const [open, setOpen] = useState(false);
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
@@ -370,7 +376,7 @@ export function EmoteWheel({
           <div
             id={menuId}
             role="menu"
-            aria-label="Roue d’emotes"
+            aria-label={t.gameplayExtras.emoteWheel.menuAria}
             className="emote-wheel__radial"
             onKeyDown={onMenuKeyDown}
             style={
@@ -383,7 +389,7 @@ export function EmoteWheel({
           >
             <span className="emote-wheel__ring" aria-hidden="true" />
 
-            {emotes.map((emote, i) => {
+            {localizedEmotes.map((emote, i) => {
               const off = itemOffset(i, count, wheelRadius);
               return (
                 <button
@@ -421,7 +427,7 @@ export function EmoteWheel({
             })}
 
             <span className="emote-wheel__hint" aria-hidden="true">
-              {active !== null ? emotes[active]?.label : 'Choisissez une emote'}
+              {active !== null ? localizedEmotes[active]?.label : t.gameplayExtras.emoteWheel.chooseHint}
             </span>
           </div>
         </>
@@ -434,8 +440,16 @@ export function EmoteWheel({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={cooling ? 'Emotes — rechargement en cours' : 'Envoyer une emote'}
-        title={cooling ? 'Rechargement…' : 'Envoyer une emote'}
+        aria-label={
+          cooling
+            ? t.gameplayExtras.emoteWheel.coolingAria
+            : t.gameplayExtras.emoteWheel.sendAria
+        }
+        title={
+          cooling
+            ? t.gameplayExtras.emoteWheel.coolingTitle
+            : t.gameplayExtras.emoteWheel.sendAria
+        }
         disabled={locked}
         data-open={open ? 'true' : undefined}
         data-cooling={cooling ? 'true' : undefined}

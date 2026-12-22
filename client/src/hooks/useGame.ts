@@ -76,7 +76,7 @@ import { ambientMusic } from '../audio/ambient';
 import { sfx } from '../audio/sfx';
 import { haptics } from '../utils/haptics';
 import { usePrefs } from '../prefs/PrefsContext';
-import { SUIT_LABELS, getValidPlays, serializeCardForSocket } from '../utils/cards';
+import { getValidPlays, serializeCardForSocket } from '../utils/cards';
 import { preloadPlayerVisuals, preloadSkinPack } from '../utils/skinPreloader';
 import {
   deleteFirebaseAuthUser,
@@ -1174,11 +1174,10 @@ export function useGame() {
         const msg = err instanceof Error ? err.message : String(err ?? '');
         const isQuotaError = /Quota exceeded|resource-exhausted/i.test(msg);
         if (isQuotaError || cloudRetryCountRef.current >= 3) {
+          const rt = getMessages(loadPrefs().locale).gameRuntime;
           applyState((s) => ({
             ...s,
-            error: isQuotaError
-              ? 'Quota de sauvegarde cloud quotidien atteint. Votre progression locale reste active et reprendra demain.'
-              : 'Sauvegarde cloud temporairement indisponible. Vérifiez votre connexion.',
+            error: isQuotaError ? rt.cloudQuotaReached : rt.cloudSyncUnavailable,
           }));
           return;
         }
@@ -1672,7 +1671,7 @@ export function useGame() {
           resetTable();
           applyState((cur) => ({
             ...resetToLobbyState(cur),
-            statusMessage: 'La partie précédente n’existe plus.',
+            statusMessage: getMessages(loadPrefs().locale).gameRuntime.previousGameGone,
           }));
         });
       }
@@ -1883,12 +1882,13 @@ export function useGame() {
     socket.on(
       'turn_started',
       (payload: { leaderId: string; turnNumber: number; phase?: string }) => {
+        const rt = getMessages(loadPrefs().locale).gameRuntime;
         enqueue({ kind: 'trick_start', turnNumber: payload.turnNumber, leaderId: payload.leaderId });
         applyState((s) =>
           withEvent(
             {
               ...s,
-              statusMessage: `Tour ${payload.turnNumber} — en attente du meneur`,
+              statusMessage: `${rt.waitingLeaderTurnPrefix}${payload.turnNumber}${rt.waitingLeaderTurnSuffix}`,
               timerRemainingMs: null,
               timerEndsAt: null,
             },
@@ -1914,13 +1914,14 @@ export function useGame() {
         auto: false,
         handSize: payload.handSize,
       });
+      const m = getMessages(loadPrefs().locale);
       applyState((s) =>
         withEvent(
           {
             ...s,
             statusMessage: payload.isLeader
-              ? `Couleur demandée : ${SUIT_LABELS[payload.demandedSuit]}`
-              : 'Carte jouée',
+              ? `${m.gameRuntime.demandedSuitPrefix}${m.suits[payload.demandedSuit]}`
+              : m.gameRuntime.cardPlayed,
           },
           'card_played',
           payload,
@@ -1948,7 +1949,7 @@ export function useGame() {
         });
         applyState((s) =>
           withEvent(
-            { ...s, statusMessage: 'Carte auto-jouée (temps écoulé)' },
+            { ...s, statusMessage: getMessages(loadPrefs().locale).gameRuntime.cardAutoPlayed },
             'card_auto_played',
             payload,
           ),
@@ -1962,6 +1963,7 @@ export function useGame() {
       const serverStart = payload.endsAt - payload.durationMs;
       clockOffsetRef.current = serverStart - Date.now();
       const endsAt = payload.endsAt - clockOffsetRef.current;
+      const rt = getMessages(loadPrefs().locale).gameRuntime;
       applyState((s) =>
         withEvent(
           {
@@ -1970,7 +1972,7 @@ export function useGame() {
             timerDurationMs: payload.durationMs,
             timerEndsAt: endsAt,
             clockOffsetMs: clockOffsetRef.current,
-            statusMessage: `Les autres joueurs ont ${Math.round(payload.durationMs / 1000)} secondes`,
+            statusMessage: `${rt.othersTimerPrefix}${Math.round(payload.durationMs / 1000)}${rt.othersTimerSuffix}`,
           },
           'timer_started',
           payload,
@@ -1984,11 +1986,12 @@ export function useGame() {
 
     socket.on('turn_resolved', (payload: TurnResolvedEvent) => {
       enqueue(...expandTurnResolved(payload, playerOrderRef.current));
+      const rt = getMessages(loadPrefs().locale).gameRuntime;
       applyState((s) =>
         withEvent(
           {
             ...s,
-            statusMessage: `Pli remporté — tour ${payload.turnNumber}`,
+            statusMessage: `${rt.trickWonTurnPrefix}${payload.turnNumber}`,
             timerRemainingMs: null,
             timerEndsAt: null,
             lastTrick: payload,
@@ -2002,13 +2005,13 @@ export function useGame() {
     // Kora / Rafale / Carnage — arrive JUSTE AVANT `game_over` (ordre serveur).
     socket.on('special_move', (payload: SpecialMoveView) => {
       enqueue({ kind: 'special_move', move: payload });
+      const rt = getMessages(loadPrefs().locale).gameRuntime;
+      const penaltyWord = payload.penalties > 1 ? rt.penaltyPlural : rt.penaltySingular;
       applyState((s) =>
         withEvent(
           {
             ...s,
-            statusMessage: `${payload.label} — ${payload.penalties} pénalité${
-              payload.penalties > 1 ? 's' : ''
-            } !`,
+            statusMessage: `${payload.label} — ${payload.penalties} ${penaltyWord} !`,
           },
           'special_move',
           payload,
@@ -2034,6 +2037,7 @@ export function useGame() {
         seriesWinnerId: payload.seriesWinnerId,
         postMatchInsights: payload.postMatchInsights,
       });
+      const rt = getMessages(loadPrefs().locale).gameRuntime;
       applyState((s) =>
         withEvent(
           {
@@ -2041,8 +2045,8 @@ export function useGame() {
             gameOver: payload,
             statusMessage:
               payload.seriesTarget === 2 && !payload.isSeriesFinished
-                ? `Manche ${payload.seriesRound ?? 1} terminée`
-                : 'Partie terminée',
+                ? `${rt.roundEndedPrefix}${payload.seriesRound ?? 1}${rt.roundEndedSuffix}`
+                : rt.matchEnded,
             timerRemainingMs: null,
             timerEndsAt: null,
           },
@@ -2077,7 +2081,7 @@ export function useGame() {
             coinAward: null,
             mysteryPackAward: null,
             seatEmotes: {},
-            statusMessage: 'Nouvelle partie',
+            statusMessage: getMessages(loadPrefs().locale).gameRuntime.newGame,
             timerRemainingMs: null,
             timerEndsAt: null,
           },
@@ -2103,13 +2107,14 @@ export function useGame() {
           won: Boolean(payload.won),
           cards: Array.isArray(payload.cards) ? payload.cards : undefined,
         });
+        const rt = getMessages(loadPrefs().locale).gameRuntime;
         applyState((s) =>
           withEvent(
             {
               ...s,
               statusMessage: payload.won
-                ? `Tout déposer réussi (somme ${payload.sum})`
-                : `Tout déposer échoué (somme ${payload.sum})`,
+                ? `${rt.dumpSuccessPrefix} (${rt.sumWord} ${payload.sum})`
+                : `${rt.dumpFailPrefix} (${rt.sumWord} ${payload.sum})`,
             },
             'dump_all',
             payload,
@@ -2128,7 +2133,7 @@ export function useGame() {
         });
         applyState((s) =>
           withEvent(
-            { ...s, statusMessage: 'Annonce Triple 7 — victoire !' },
+            { ...s, statusMessage: getMessages(loadPrefs().locale).gameRuntime.triple7Win },
             'triple_7_win',
             payload ?? null,
           ),
@@ -2225,6 +2230,9 @@ export function useGame() {
       if (roomCodeRef.current !== payload.roomCode) return;
       const meta = EMOTE_META.get(payload.emote);
       if (!meta) return;
+      const localizedLabel =
+        getMessages(loadPrefs().locale).gameplayExtras.emoteWheel.emotes[payload.emote] ??
+        meta.label;
       emoteSeqRef.current += 1;
       const seq = emoteSeqRef.current;
       if (payload.userId !== playerIdRef.current) sfx.play('emote');
@@ -2232,7 +2240,7 @@ export function useGame() {
         ...s,
         seatEmotes: {
           ...s.seatEmotes,
-          [payload.userId]: { glyph: meta.glyph, label: meta.label, seq },
+          [payload.userId]: { glyph: meta.glyph, label: localizedLabel, seq },
         },
       }));
       const timerId = window.setTimeout(() => {
@@ -2256,12 +2264,13 @@ export function useGame() {
      * suit systématiquement cet événement.
      */
     socket.on('player_disconnected', (payload: PlayerDisconnectedEvent) => {
+      const rt = getMessages(loadPrefs().locale).gameRuntime;
       applyState((s) =>
         withEvent(
           {
             ...s,
             graceMs: payload.graceMs || s.graceMs,
-            statusMessage: `${payload.name} s’est déconnecté — reconnexion possible`,
+            statusMessage: `${payload.name}${rt.playerDisconnectedSuffix}`,
           },
           'player_disconnected',
           payload,
@@ -2270,6 +2279,7 @@ export function useGame() {
     });
 
     socket.on('player_reconnected', (payload: { userId: string; name?: string }) => {
+      const rt = getMessages(loadPrefs().locale).gameRuntime;
       applyState((s) => {
         const nextReconnecting = { ...s.reconnectingPlayers };
         delete nextReconnecting[payload.userId];
@@ -2293,7 +2303,7 @@ export function useGame() {
             ...s,
             room: nextRoom,
             reconnectingPlayers: nextReconnecting,
-            statusMessage: name ? `${name} s’est reconnecté` : 'Un joueur s’est reconnecté',
+            statusMessage: name ? `${name}${rt.playerReconnectedSuffix}` : rt.unknownPlayerReconnected,
           },
           'player_reconnected',
           payload,
@@ -2302,6 +2312,7 @@ export function useGame() {
     });
 
     socket.on('player_timed_out', (payload: PlayerTimedOutEvent) => {
+      const rt = getMessages(loadPrefs().locale).gameRuntime;
       applyState((s) => {
         const name =
           payload?.name ?? (payload?.userId ? s.room?.players?.[payload.userId]?.name : undefined);
@@ -2312,8 +2323,8 @@ export function useGame() {
             ...s,
             reconnectingPlayers: nextReconnecting,
             statusMessage: name
-              ? `${name} déclaré forfait (absent trop longtemps)`
-              : 'Un joueur absent a été déclaré forfait',
+              ? `${name}${rt.playerTimedOutSuffix}`
+              : rt.unknownPlayerTimedOut,
           },
           'player_timed_out',
           payload,
@@ -2375,7 +2386,7 @@ export function useGame() {
             timerEndsAt: endsAt,
             timerRemainingMs: endsAt != null ? Math.max(0, endsAt - Date.now()) : null,
             currentTournament: payload.tournament?.snapshot ?? s.currentTournament,
-            statusMessage: 'Partie resynchronisée',
+            statusMessage: getMessages(loadPrefs().locale).gameRuntime.gameResynced,
           },
           'game_state_sync',
           payload,
@@ -2385,6 +2396,7 @@ export function useGame() {
 
     // L'organisateur a annulé : la session serveur n'existe plus, on rentre.
     socket.on('tournament_cancelled', (payload: TournamentCancelledEvent) => {
+      const rt = getMessages(loadPrefs().locale).gameRuntime;
       currentTournamentIdRef.current = null;
       roomRef.current = null;
       roomCodeRef.current = null;
@@ -2395,8 +2407,8 @@ export function useGame() {
         withEvent(
           {
             ...resetToLobbyState(s),
-            error: `Le tournoi « ${payload.name} » a été annulé par son organisateur.`,
-            statusMessage: `Tournoi « ${payload.name} » annulé par l’organisateur`,
+            error: `${rt.tournamentCancelledErrorPrefix}${payload.name}${rt.tournamentCancelledErrorSuffix}`,
+            statusMessage: `${rt.tournamentCancelledStatusPrefix}${payload.name}${rt.tournamentCancelledStatusSuffix}`,
           },
           'tournament_cancelled',
           payload,
@@ -2433,8 +2445,9 @@ export function useGame() {
           typeof document !== 'undefined' &&
           document.hidden
         ) {
-          new Notification('La Mappe — Votre match de tournoi est prêt !', {
-            body: `Table ${payload.roomCode} ouverte.`,
+          const rt = getMessages(loadPrefs().locale).gameRuntime;
+          new Notification(rt.notifMatchReadyTitle, {
+            body: `${rt.notifTablePrefix}${payload.roomCode}${rt.notifTableSuffix}`,
           });
         }
       } catch {
@@ -2497,7 +2510,7 @@ export function useGame() {
         withEvent(
           {
             ...resetToLobbyState(s),
-            error: 'Vous avez été exclu de la salle par l’hôte.',
+            error: getMessages(loadPrefs().locale).gameRuntime.kickedFromRoom,
           },
           'kicked_from_room',
           null,
@@ -2588,7 +2601,7 @@ export function useGame() {
           resetTable();
           applyState((cur) => ({
             ...resetToLobbyState(cur),
-            statusMessage: 'La partie précédente n’existe plus.',
+            statusMessage: getMessages(loadPrefs().locale).gameRuntime.previousGameGone,
           }));
         });
       }
@@ -2652,7 +2665,7 @@ export function useGame() {
       new Promise((resolve) => {
         const socket = socketRef.current;
         if (!socket) {
-          resolve({ ok: false, error: 'Non connecté' } as T);
+          resolve({ ok: false, error: getMessages(loadPrefs().locale).gameRuntime.notConnected } as T);
           return;
         }
         let settled = false;
@@ -2661,7 +2674,7 @@ export function useGame() {
         const timer = window.setTimeout(() => {
           if (settled) return;
           settled = true;
-          resolve({ ok: false, error: 'Le serveur ne répond pas. Réessayez.' } as T);
+          resolve({ ok: false, error: getMessages(loadPrefs().locale).gameRuntime.serverTimeout } as T);
         }, timeoutMs);
         try {
           socket.emit(event, payload, (res: T) => {
@@ -2753,7 +2766,10 @@ export function useGame() {
       }>('create_room', { playerName, visibility, seriesTarget });
 
       if (!res.ok || !res.roomCode) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible de créer le salon.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.createRoomFailed,
+        }));
         return false;
       }
 
@@ -2771,7 +2787,10 @@ export function useGame() {
       const res = await emit<QuickMatchAck>('quick_match', { playerName });
 
       if (!res.ok || !res.roomCode) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Recherche de partie impossible.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.quickMatchFailed,
+        }));
         return false;
       }
 
@@ -2800,7 +2819,10 @@ export function useGame() {
       }>('play_vs_bots', { playerName, botCount, difficulty, seriesTarget });
 
       if (!res.ok || !res.roomCode) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible de lancer la partie solo.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.soloStartFailed,
+        }));
         return false;
       }
 
@@ -2825,12 +2847,13 @@ export function useGame() {
       }>('join_room', { roomCode: code, playerName });
 
       if (!res.ok) {
+        const m = getMessages(loadPrefs().locale);
         const message =
           res.code === 'room_full'
-            ? (res.error ?? 'La salle est pleine (4 joueurs max).')
+            ? (res.error ?? m.serverErrors.ROOM_FULL)
             : res.code === 'room_not_found'
-              ? (res.error ?? 'Salle introuvable. Vérifiez le code.')
-              : (res.error ?? 'Impossible de rejoindre');
+              ? (res.error ?? m.serverErrors.ROOM_NOT_FOUND)
+              : (res.error ?? m.gameRuntime.joinRoomFailed);
         roomRef.current = null;
         roomCodeRef.current = null;
         applyState((s) => ({
@@ -2855,7 +2878,10 @@ export function useGame() {
     sfx.unlock();
     const res = await emit<{ ok: boolean; error?: string }>('start_game', { roomCode });
     if (!res.ok) {
-      applyState((s) => ({ ...s, error: res.error ?? 'Impossible de démarrer' }));
+      applyState((s) => ({
+        ...s,
+        error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.startGameFailed,
+      }));
     }
   }, [applyState, emit]);
 
@@ -2884,7 +2910,7 @@ export function useGame() {
         haptics.buzz('invalid');
         applyState((s) => ({
           ...s,
-          error: res.error ?? 'Coup invalide',
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.invalidMove,
           optimisticPlayedCardId: null,
         }));
       } else {
@@ -2905,7 +2931,10 @@ export function useGame() {
     if (!res.ok) {
       sfx.play('invalid');
       haptics.buzz('invalid');
-      applyState((s) => ({ ...s, error: res.error ?? 'Action impossible' }));
+      applyState((s) => ({
+        ...s,
+        error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.actionFailed,
+      }));
     }
   }, [applyState, emit]);
 
@@ -2920,7 +2949,10 @@ export function useGame() {
     if (!res.ok) {
       sfx.play('invalid');
       haptics.buzz('invalid');
-      applyState((s) => ({ ...s, error: res.error ?? 'Action impossible' }));
+      applyState((s) => ({
+        ...s,
+        error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.actionFailed,
+      }));
     }
   }, [applyState, emit]);
 
@@ -2990,7 +3022,10 @@ export function useGame() {
       applyState((s) => ({ ...s, error: null, gameOver: null }));
       const res = await emit<JoinRandomRoomAck>('join_random_room', { playerName });
       if (!res.ok || !res.roomCode) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Aucune table disponible.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.noOpenRoom,
+        }));
         return false;
       }
       adoptJoinedRoom(res.playerId, res.roomCode, res.room ?? null, false);
@@ -3061,7 +3096,7 @@ export function useGame() {
     if (!res.ok) {
       applyState((s) => ({
         ...s,
-        error: res.error ?? 'Récompense de saison indisponible.',
+        error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.seasonRewardUnavailable,
       }));
       return { ok: false, error: res.error };
     }
@@ -3162,7 +3197,7 @@ export function useGame() {
       reconnecting: false,
       clockOffsetMs: clockOffsetRef.current,
       currentTournament: res.tournament?.snapshot ?? s.currentTournament,
-      statusMessage: 'Partie reprise',
+      statusMessage: getMessages(loadPrefs().locale).gameRuntime.gameResumed,
     }));
     return true;
   }, [applyState, emit, resetTable, setSnapshot]);
@@ -3198,7 +3233,7 @@ export function useGame() {
       economy?: PlayerEconomyStateView;
     }>('claim_daily_gift', {});
     if (!res.ok) {
-      const message = res.error ?? 'Cadeau du jour indisponible.';
+      const message = res.error ?? getMessages(loadPrefs().locale).gameRuntime.dailyGiftUnavailable;
       applyState((s) => ({ ...s, error: message }));
       return { ok: false, error: message };
     }
@@ -3247,7 +3282,10 @@ export function useGame() {
 
       const res = await emit<CosmeticCatalogueAck>('select_cosmetic', { kind, id });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Cosmétique indisponible.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.cosmeticUnavailable,
+        }));
         return false;
       }
       if (preloadPromise) {
@@ -3295,7 +3333,7 @@ export function useGame() {
     ): Promise<{ ok: boolean; error?: string }> => {
       const res = await emit<CosmeticCatalogueAck>('purchase_cosmetic', { kind, id, currency });
       if (!res.ok) {
-        const message = res.error ?? 'Achat impossible.';
+        const message = res.error ?? getMessages(loadPrefs().locale).gameRuntime.purchaseFailed;
         applyState((s) => ({
           ...s,
           error: message,
@@ -3349,7 +3387,7 @@ export function useGame() {
     async (kind: PackKind): Promise<{ ok: boolean; error?: string }> => {
       const res = await emit<CosmeticCatalogueAck>('purchase_mystery_pack', { kind });
       if (!res.ok) {
-        const message = res.error ?? 'Achat du paquet impossible.';
+        const message = res.error ?? getMessages(loadPrefs().locale).gameRuntime.packPurchaseFailed;
         applyState((s) => ({
           ...s,
           error: message,
@@ -3399,7 +3437,7 @@ export function useGame() {
       if (!res.ok || !res.outcome) {
         applyState((s) => ({
           ...s,
-          error: res.error ?? 'Impossible d’ouvrir le paquet.',
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.packOpenFailed,
           stats: s.stats
             ? {
                 ...s.stats,
@@ -3461,7 +3499,10 @@ export function useGame() {
         rankLadder?: RankTierSummary[];
       }>('set_avatar', { avatarUrl });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible d’enregistrer la photo.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.avatarSaveFailed,
+        }));
         return false;
       }
       applyState((s) => ({
@@ -3489,7 +3530,10 @@ export function useGame() {
         difficulty,
       });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible d’ajouter un robot.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.addBotFailed,
+        }));
         return false;
       }
       return true;
@@ -3529,7 +3573,10 @@ export function useGame() {
         stats?: UserStats | null;
       }>('set_display_name', { displayName });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible de changer le pseudo.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.displayNameFailed,
+        }));
         return false;
       }
       applyState((s) => ({
@@ -3558,7 +3605,10 @@ export function useGame() {
         rankLadder?: RankTierSummary[];
       }>('claim_account', { username, password });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible de créer le compte.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.accountCreateFailed,
+        }));
         return false;
       }
       applyState((s) => ({
@@ -3590,7 +3640,10 @@ export function useGame() {
         rankLadder?: RankTierSummary[];
       }>('login_account', { username, password });
       if (!res.ok || !res.userId || !res.deviceToken) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Connexion impossible.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.loginFailed,
+        }));
         return false;
       }
 
@@ -3648,7 +3701,10 @@ export function useGame() {
 
       if (!res.ok || !res.userId || !res.deviceToken) {
         if (!silent) {
-          applyState((s) => ({ ...s, error: res.error ?? 'Connexion impossible.' }));
+          applyState((s) => ({
+            ...s,
+            error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.loginFailed,
+          }));
         }
         return false;
       }
@@ -3677,7 +3733,9 @@ export function useGame() {
         cosmetics: null,
         friends: null,
         error: null,
-        statusMessage: silent ? s.statusMessage : 'Compte connecté.',
+        statusMessage: silent
+          ? s.statusMessage
+          : getMessages(loadPrefs().locale).gameRuntime.accountSignedIn,
       }));
       void emit<{ ok?: boolean } & Partial<FriendsOverview>>('list_friends', {}).then((fRes) => {
         if (!fRes?.ok) return;
@@ -3731,7 +3789,7 @@ export function useGame() {
       if (!res.ok) {
         applyState((s) => ({
           ...s,
-          error: res.error ?? 'Déconnexion impossible pour le moment.',
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.logoutFailed,
         }));
         return false;
       }
@@ -3779,7 +3837,7 @@ export function useGame() {
         lobbyChatMessages: [],
         appView: 'home',
         error: null,
-        statusMessage: 'Déconnecté. Session invitée active.',
+        statusMessage: getMessages(loadPrefs().locale).gameRuntime.signedOutGuest,
       }));
       return true;
     } finally {
@@ -3798,7 +3856,11 @@ export function useGame() {
       if (!res.ok || !res.exportData) {
         applyState((s) => ({
           ...s,
-          error: translateServerError(res, loadPrefs().locale, 'Impossible d’exporter vos données.'),
+          error: translateServerError(
+            res,
+            loadPrefs().locale,
+            getMessages(loadPrefs().locale).serverErrors.EXPORT_FAILED,
+          ),
         }));
         return null;
       }
@@ -3849,7 +3911,7 @@ export function useGame() {
       if (!res.ok) {
         applyState((s) => ({
           ...s,
-          error: res.error ?? 'Impossible de supprimer le compte pour le moment.',
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.deleteAccountFailed,
         }));
         return false;
       }
@@ -3901,7 +3963,7 @@ export function useGame() {
         lobbyChatMessages: [],
         appView: 'home',
         error: null,
-        statusMessage: 'Votre compte et vos données ont été supprimés.',
+        statusMessage: getMessages(loadPrefs().locale).gameRuntime.accountDeleted,
       }));
       return true;
     } finally {
@@ -4329,7 +4391,10 @@ export function useGame() {
         tournament?: TournamentSnapshot;
       }>('create_tournament', { name, format, maxPlayers, playersPerMatch });
       if (!res.ok || !res.tournament) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible de créer le tournoi.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.createTournamentFailed,
+        }));
         return false;
       }
       currentTournamentIdRef.current = res.tournament.tournament.id;
@@ -4353,7 +4418,10 @@ export function useGame() {
         { tournamentId },
       );
       if (!res.ok || !res.tournament) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible de rejoindre le tournoi.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.joinTournamentFailed,
+        }));
         return false;
       }
       currentTournamentIdRef.current = res.tournament.tournament.id;
@@ -4376,7 +4444,10 @@ export function useGame() {
         tournamentId,
       });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible de quitter le tournoi.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.leaveTournamentFailed,
+        }));
         return;
       }
       currentTournamentIdRef.current = null;
@@ -4398,7 +4469,10 @@ export function useGame() {
         tournamentId,
       });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? "Impossible d'annuler le tournoi." }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.cancelTournamentFailed,
+        }));
         return false;
       }
       return true;
@@ -4413,7 +4487,10 @@ export function useGame() {
         { tournamentId },
       );
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible de démarrer le tournoi.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.startTournamentFailed,
+        }));
         return;
       }
       if (res.tournament) {
@@ -4443,7 +4520,10 @@ export function useGame() {
         matchId,
       });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible de relancer le match.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.restartMatchFailed,
+        }));
       }
     },
     [applyState, emit],
@@ -4456,7 +4536,10 @@ export function useGame() {
         { roomCode },
       );
       if (!res.ok || !res.room) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible de rejoindre le match.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.joinMatchFailed,
+        }));
         return;
       }
       const room = res.room;
@@ -4520,7 +4603,10 @@ export function useGame() {
         { roomCode: code },
       );
       if (!res.ok || !res.room) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Impossible d’observer ce match.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.spectateFailed,
+        }));
         return false;
       }
       const room = res.room;
@@ -4560,7 +4646,10 @@ export function useGame() {
         seriesTarget,
       });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Modification impossible.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.updateFailed,
+        }));
         return false;
       }
       return true;
@@ -4580,7 +4669,10 @@ export function useGame() {
         ...variants,
       });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Modification impossible.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.updateFailed,
+        }));
         return false;
       }
       return true;
@@ -4593,7 +4685,10 @@ export function useGame() {
     if (!roomCode) return false;
     const res = await emit<{ ok: boolean; error?: string }>('toggle_rematch_ready', { roomCode });
     if (!res.ok) {
-      applyState((s) => ({ ...s, error: res.error ?? 'Action impossible.' }));
+      applyState((s) => ({
+        ...s,
+        error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.actionFailed,
+      }));
       return false;
     }
     return true;
@@ -4608,7 +4703,10 @@ export function useGame() {
         presetId,
       });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Envoi impossible.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.sendFailed,
+        }));
         return false;
       }
       return true;
@@ -4625,7 +4723,10 @@ export function useGame() {
         targetUserId,
       });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Exclusion impossible.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.kickFailed,
+        }));
         return false;
       }
       return true;
@@ -4657,7 +4758,7 @@ export function useGame() {
         applyState((s) => ({
           ...s,
           publicProfileLoading: false,
-          error: res.error ?? 'Profil indisponible.',
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.profileUnavailable,
         }));
         return;
       }
@@ -4741,7 +4842,10 @@ export function useGame() {
         action,
       });
       if (!res.ok) {
-        applyState((s) => ({ ...s, error: res.error ?? 'Action impossible.' }));
+        applyState((s) => ({
+          ...s,
+          error: res.error ?? getMessages(loadPrefs().locale).gameRuntime.actionFailed,
+        }));
         return false;
       }
       await listFriends();
@@ -4756,7 +4860,9 @@ export function useGame() {
   const inviteFriendToRoom = useCallback(
     async (targetUserId: string, explicitRoomCode?: string): Promise<{ ok: boolean; error?: string }> => {
       const roomCode = explicitRoomCode ?? roomCodeRef.current ?? '';
-      if (!roomCode) return { ok: false, error: 'Aucune salle active.' };
+      if (!roomCode) {
+        return { ok: false, error: getMessages(loadPrefs().locale).gameRuntime.noActiveRoom };
+      }
       return emit<{ ok: boolean; error?: string }>('invite_friend_to_room', {
         targetUserId,
         roomCode,

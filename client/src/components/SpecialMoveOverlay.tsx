@@ -1,4 +1,6 @@
+import type { CSSProperties } from 'react';
 import type { SpecialMoveView } from '../types';
+import { useI18n } from '../i18n';
 
 /* ==========================================================================
    Mise en scène plein écran d'un coup spécial — Kora, Rafale, Carnage.
@@ -23,6 +25,17 @@ export interface SpecialMoveOverlayProps {
 }
 
 export function SpecialMoveOverlay({ move, authorName, isSelf }: SpecialMoveOverlayProps) {
+  const { t } = useI18n();
+  const sm = t.gameplayExtras.specialMove;
+  const localizedHint =
+    move.kind === 'carnage'
+      ? `3 × 3 · ${t.rules.carnageBody}`
+      : move.kind === 'rafale'
+        ? `2 × 3 · ${t.rules.rafaleBody}`
+        : move.kind === 'kora'
+          ? t.rules.koraBody
+          : move.hint;
+
   return (
     <div className="special-move" data-kind={move.kind} role="status" aria-live="assertive">
       <div className="special-move__veil" aria-hidden />
@@ -35,7 +48,7 @@ export function SpecialMoveOverlay({ move, authorName, isSelf }: SpecialMoveOver
             <span
               key={i}
               className="special-move__pip"
-              style={{ '--pip-delay': `${i * 130}ms` } as React.CSSProperties}
+              style={{ '--pip-delay': `${i * 130}ms` } as CSSProperties}
             >
               3
             </span>
@@ -47,22 +60,25 @@ export function SpecialMoveOverlay({ move, authorName, isSelf }: SpecialMoveOver
         <p className="special-move__author">
           {isSelf ? (
             <>
-              <strong>Vous</strong> portez le coup
+              <strong>{t.common.you}</strong> {sm.youStrike}
             </>
           ) : (
             <>
-              <strong>{authorName}</strong> porte le coup
+              <strong>{authorName}</strong> {sm.otherStrike}
             </>
           )}
         </p>
 
-        <p className="special-move__hint">{move.hint}</p>
+        <p className="special-move__hint">{localizedHint}</p>
 
         <div className="special-move__stakes">
-          <span className="special-move__gain">+{move.authorBonus} trophées</span>
+          <span className="special-move__gain">
+            +{move.authorBonus} {sm.trophiesWord}
+          </span>
           <span className="special-move__sep">·</span>
           <span className="special-move__loss">
-            {move.targetPenalty} {move.targetUserIds.length > 1 ? 'par adversaire' : 'adversaire'}
+            {move.targetPenalty}{' '}
+            {move.targetUserIds.length > 1 ? sm.perOpponent : sm.opponentSingular}
           </span>
         </div>
       </div>
@@ -78,18 +94,24 @@ export interface SpecialMoveRecapProps {
 
 /** Rappel compact du coup spécial, sous le résultat de fin de partie. */
 export function SpecialMoveRecap({ move, authorName, isSelf }: SpecialMoveRecapProps) {
+  const { t } = useI18n();
+  const sm = t.gameplayExtras.specialMove;
   const turns = move.turns.join(', ');
   return (
     <div className="special-move-recap" data-kind={move.kind}>
       <div className="special-move-recap__title">{move.label}</div>
       <p className="special-move-recap__body">
-        {isSelf ? 'Vous avez' : `${authorName} a`} remporté{' '}
-        {move.penalties > 1 ? `les tours ${turns}` : `le tour ${turns}`} avec un 3 imbattu.
+        {isSelf ? sm.youWonPrefix : `${authorName} ${sm.otherWonSuffix}`}{' '}
+        {move.penalties > 1 ? `${sm.turnsLabel} ${turns}` : `${sm.turnLabel} ${turns}`}{' '}
+        {sm.unbeaten3Suffix}
         <br />
-        <span className="special-move__gain">+{move.authorBonus} trophées</span>
+        <span className="special-move__gain">
+          +{move.authorBonus} {sm.trophiesWord}
+        </span>
         {' · '}
         <span className="special-move__loss">
-          {move.targetPenalty} pour {move.targetUserIds.length > 1 ? 'chaque adversaire' : 'l’adversaire'}
+          {move.targetPenalty}{' '}
+          {move.targetUserIds.length > 1 ? sm.forEachOpponent : sm.forOpponent}
         </span>
       </p>
     </div>

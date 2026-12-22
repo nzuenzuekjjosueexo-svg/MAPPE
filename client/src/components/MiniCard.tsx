@@ -1,12 +1,13 @@
 import type { CSSProperties } from 'react';
 import type { Card as CardType } from '../types';
-import { PIP_INK, SUIT_LABELS } from '../utils/cards';
+import { useI18n } from '../i18n';
+import { PIP_INK } from '../utils/cards';
 import { SUIT_PATHS } from '../utils/pips';
 
 /**
  * Carte miniature statique (taille `sm`) pour le journal des plis et les
  * récapitulatifs. Purement décorative côté mise en page, mais toujours
- * annoncée : chaque miniature porte son nom accessible en français.
+ * annoncée : chaque miniature porte son nom accessible localisé.
  *
  * À cette échelle (26 à 34 px de large) les pips sont illisibles : on n'affiche
  * que le rang et l'enseigne, exactement comme l'index de coin d'une vraie carte.
@@ -35,13 +36,14 @@ export function MiniCard({
   className = '',
   ariaLabel,
 }: MiniCardProps) {
+  const { t } = useI18n();
   const label =
     ariaLabel === null
       ? null
       : (ariaLabel ??
         (faceDown
-          ? 'Carte face cachée'
-          : `${card.rank} de ${SUIT_LABELS[card.suit] ?? card.suit}`));
+          ? t.gameplayExtras.card.faceDownAria
+          : `${card.rank} ${t.gameplayExtras.card.ofWord} ${t.suits[card.suit] ?? card.suit}`));
 
   const a11y =
     label === null ? ({ 'aria-hidden': true } as const) : ({ role: 'img', 'aria-label': label } as const);

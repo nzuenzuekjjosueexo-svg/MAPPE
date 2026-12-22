@@ -144,6 +144,85 @@ export const TUTORIAL_TRICKS: readonly TutorialTrickScript[] = [
   },
 ] as const;
 
+export interface LocalizedTutorialCopy {
+  playRuleTitle: string;
+  playHint: string;
+  recapTitle: string;
+  recapText: string;
+  nextButtonLabel: string;
+  wrongCardHint: string;
+}
+
+const EN_TRICK_COPY: Record<1 | 2 | 3 | 4 | 5, LocalizedTutorialCopy> = {
+  1: {
+    playRuleTitle: 'Follow the led suit',
+    playHint:
+      'Léa leads Hearts. Since you hold a Heart, you must follow suit: your other cards are dimmed. Play the 9 of Hearts.',
+    recapTitle: 'Trick won!',
+    recapText:
+      'Your 9 of Hearts beats the 6 and the 4. Played cards go to the Bank and you lead the 2nd trick.',
+    nextButtonLabel: 'Next trick →',
+    wrongCardHint: 'You must follow the led suit (Hearts): play the 9 of Hearts.',
+  },
+  2: {
+    playRuleTitle: 'Lead a trick (and Dump All ≤ 21)',
+    playHint:
+      'You lead: play the 7 of Spades to set Spades. (With 5 cards totaling ≤ 21, the "Dump all" button wins instantly.)',
+    recapTitle: 'Léa takes the lead',
+    recapText:
+      'Léa held the 9 of Spades, higher than your 7. The highest card of the led suit always wins the trick and leads next.',
+    nextButtonLabel: 'Next trick →',
+    wrongCardHint: 'For this step, play the 7 of Spades to see how opponents respond.',
+  },
+  3: {
+    playRuleTitle: '"Sleeping" without the suit',
+    playHint:
+      'Léa leads Hearts but you have none left: you "sleep" (cannot win this trick). Discard the 5 of Spades and save your 3 of Clubs!',
+    recapTitle: 'Safe discard',
+    recapText:
+      'An off-suit card can never beat the led suit. You kept your 8 of Diamonds and 3 of Clubs for the finish.',
+    nextButtonLabel: 'Next trick →',
+    wrongCardHint: 'Discard the 5 of Spades to save your key cards for the final two tricks.',
+  },
+  4: {
+    playRuleTitle: 'Retake the lead before the end',
+    playHint:
+      'Léa leads Diamonds. Follow with your 8 of Diamonds to beat the 6 and the 4 and lead the very last trick!',
+    recapTitle: 'Decisive final trick!',
+    recapText:
+      'Nice! You lead the 5th and final trick — the one that decides the winner of the whole match.',
+    nextButtonLabel: 'Play final trick →',
+    wrongCardHint: 'Follow Diamonds with your 8 of Diamonds.',
+  },
+  5: {
+    playRuleTitle: 'Win the last trick & Kora',
+    playHint:
+      'Play your 3 of Clubs! A 3 is the lowest card, but if nobody has Clubs it stays unbeaten and triggers a Kora.',
+    recapTitle: 'Victory and Kora!',
+    recapText:
+      'Nobody held a Club: your 3 wins the final trick and scores a Kora (+5 bonus trophies in online matches).',
+    nextButtonLabel: 'Finish →',
+    wrongCardHint: 'Play your last card: the 3 of Clubs.',
+  },
+};
+
+export function getLocalizedTutorialCopy(
+  trick: TutorialTrickScript,
+  locale: 'fr' | 'en',
+): LocalizedTutorialCopy {
+  if (locale === 'en') {
+    return EN_TRICK_COPY[trick.turnNumber];
+  }
+  return {
+    playRuleTitle: trick.playRuleTitle,
+    playHint: trick.playHint,
+    recapTitle: trick.recapTitle,
+    recapText: trick.recapText,
+    nextButtonLabel: trick.nextButtonLabel,
+    wrongCardHint: trick.wrongCardHint,
+  };
+}
+
 export function getTutorialGuidedCards(
   remainingHand: Card[],
   trick: TutorialTrickScript,

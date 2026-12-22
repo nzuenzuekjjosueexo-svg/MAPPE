@@ -1,4 +1,5 @@
 import type { DailyQuestState, UserStats } from '../types';
+import { translateQuest, useI18n } from '../i18n';
 import { IconCheck, IconGift } from './Icons';
 
 interface DailyQuestsCardProps {
@@ -7,6 +8,7 @@ interface DailyQuestsCardProps {
 }
 
 export function DailyQuestsCard({ stats, compact = false }: DailyQuestsCardProps) {
+  const { locale, t } = useI18n();
   const daily: DailyQuestState | undefined = stats?.dailyQuests;
   const winStreak = stats?.winStreak ?? 0;
   const bestWinStreak = stats?.bestWinStreak ?? 0;
@@ -19,11 +21,11 @@ export function DailyQuestsCard({ stats, compact = false }: DailyQuestsCardProps
   return (
     <section
       className="studio-card p-4 sm:p-5 flex flex-col gap-3"
-      aria-label="Missions du jour et séries"
+      aria-label={t.dailyQuests.title}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-display font-bold tracking-tight text-slate-100">
-          {compact ? 'Missions du jour' : 'Missions du jour et séries'}
+          {compact ? t.dailyQuests.compactTitle : t.dailyQuests.title}
         </h2>
 
         {daily && (
@@ -33,7 +35,7 @@ export function DailyQuestsCard({ stats, compact = false }: DailyQuestsCardProps
               daily.firstWinClaimed ? 'text-emerald-300' : 'text-[#dfc47c]',
             ].join(' ')}
           >
-            {daily.firstWinClaimed ? '1re victoire validée' : '1re victoire · +30 XP'}
+            {daily.firstWinClaimed ? t.dailyQuests.firstWinDone : t.dailyQuests.firstWinBonus}
           </span>
         )}
       </div>
@@ -44,19 +46,19 @@ export function DailyQuestsCard({ stats, compact = false }: DailyQuestsCardProps
             <div className="text-lg font-mono font-bold text-[#f3dfb0] tabular-nums">
               {winStreak}
             </div>
-            <div className="text-[11px] text-[#93a1a8]">Série actuelle</div>
+            <div className="text-[11px] text-[#93a1a8]">{t.dailyQuests.currentStreak}</div>
           </div>
           <div className="px-2 text-center">
             <div className="text-lg font-mono font-bold text-emerald-300 tabular-nums">
               {bestWinStreak}
             </div>
-            <div className="text-[11px] text-[#93a1a8]">Record série</div>
+            <div className="text-[11px] text-[#93a1a8]">{t.dailyQuests.bestStreak}</div>
           </div>
           <div className="px-2 text-center">
             <div className="text-lg font-mono font-bold text-slate-200 tabular-nums">
               {koraWins}
             </div>
-            <div className="text-[11px] text-[#93a1a8]">Coups Kora</div>
+            <div className="text-[11px] text-[#93a1a8]">{t.dailyQuests.koraMoves}</div>
           </div>
         </div>
       )}
@@ -65,11 +67,9 @@ export function DailyQuestsCard({ stats, compact = false }: DailyQuestsCardProps
         <div className="divide-y divide-white/[0.065]">
           {daily.quests.map((q) => {
             const pct = q.target > 0 ? Math.min(100, Math.round((q.progress / q.target) * 100)) : 0;
+            const localized = translateQuest(q.kind, q.title, q.description, locale);
             return (
-              <div
-                key={q.kind}
-                className="py-2.5 first:pt-1 last:pb-0 flex items-center gap-3"
-              >
+              <div key={q.kind} className="py-2.5 first:pt-1 last:pb-0 flex items-center gap-3">
                 <div
                   className={[
                     'w-8 h-8 rounded-lg grid place-items-center shrink-0 border',
@@ -93,7 +93,7 @@ export function DailyQuestsCard({ stats, compact = false }: DailyQuestsCardProps
                         q.completed ? 'text-emerald-200' : 'text-slate-100',
                       ].join(' ')}
                     >
-                      {q.title}
+                      {localized.title}
                     </span>
                     <span className="text-[11px] font-mono text-[#9fb0ae] shrink-0 whitespace-nowrap tabular-nums">
                       +{q.rewardXp} XP
@@ -115,7 +115,7 @@ export function DailyQuestsCard({ stats, compact = false }: DailyQuestsCardProps
                     </div>
                     <span className="text-[10.5px] font-mono text-[#93a1a8] tabular-nums shrink-0">
                       {q.completed
-                        ? 'Fait'
+                        ? t.dailyQuests.done
                         : `${Math.min(q.progress, q.target)}/${q.target}`}
                     </span>
                   </div>
@@ -129,9 +129,7 @@ export function DailyQuestsCard({ stats, compact = false }: DailyQuestsCardProps
           <span className="w-8 h-8 rounded-lg bg-white/[0.035] border border-white/[0.075] grid place-items-center text-[#D4AF37] shrink-0">
             <IconGift className="w-4 h-4" />
           </span>
-          <p className="text-xs text-[#9fb0ae]">
-            Joue une partie pour activer tes missions quotidiennes.
-          </p>
+          <p className="text-xs text-[#9fb0ae]">{t.dailyQuests.emptyPrompt}</p>
         </div>
       )}
     </section>

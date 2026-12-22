@@ -3,11 +3,11 @@ import { createPortal } from 'react-dom';
 import type {
   PackOpenOutcomeView,
   PackRarity,
-  PackSource,
   PendingPackView,
 } from '../types';
 import { resolveSkin, skinProps } from '../utils/skins';
 import { computePackTapProgress } from '../utils/packTapLogic';
+import { localizeCosmeticLabel, useI18n } from '../i18n';
 import { sfx } from '../audio/sfx';
 import {
   IconCheck,
@@ -31,7 +31,6 @@ export interface MysteryPackModalProps {
 const RARITY_STYLES: Record<
   PackRarity,
   {
-    label: string;
     stars: string;
     border: string;
     glow: string;
@@ -41,7 +40,6 @@ const RARITY_STYLES: Record<
   }
 > = {
   rare: {
-    label: 'Rare',
     stars: '★',
     border: 'border-sky-400/55',
     glow: 'shadow-[0_0_28px_rgba(56,189,248,0.22)]',
@@ -50,7 +48,6 @@ const RARITY_STYLES: Record<
     pipFill: 'bg-sky-400 border-sky-200 shadow-[0_0_10px_rgba(56,189,248,0.55)]',
   },
   super_rare: {
-    label: 'Super Rare',
     stars: '★★',
     border: 'border-[#00D4FF]/65',
     glow: 'shadow-[0_0_32px_rgba(0,212,255,0.28)]',
@@ -59,7 +56,6 @@ const RARITY_STYLES: Record<
     pipFill: 'bg-[#00D4FF] border-cyan-100 shadow-[0_0_10px_rgba(0,212,255,0.6)]',
   },
   epic: {
-    label: 'Épique',
     stars: '★★★',
     border: 'border-violet-400/65',
     glow: 'shadow-[0_0_36px_rgba(167,139,250,0.34)]',
@@ -68,7 +64,6 @@ const RARITY_STYLES: Record<
     pipFill: 'bg-violet-400 border-violet-200 shadow-[0_0_10px_rgba(167,139,250,0.6)]',
   },
   mythic: {
-    label: 'Mythique',
     stars: '★★★★',
     border: 'border-rose-400/70',
     glow: 'shadow-[0_0_40px_rgba(251,113,133,0.38)]',
@@ -77,7 +72,6 @@ const RARITY_STYLES: Record<
     pipFill: 'bg-rose-400 border-rose-200 shadow-[0_0_10px_rgba(251,113,133,0.6)]',
   },
   legendary: {
-    label: 'Légendaire',
     stars: '★★★★★',
     border: 'border-amber-300/80',
     glow: 'shadow-[0_0_48px_rgba(251,191,36,0.45)]',
@@ -85,21 +79,6 @@ const RARITY_STYLES: Record<
     surface: 'bg-amber-400/20',
     pipFill: 'bg-amber-300 border-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.7)]',
   },
-};
-
-const SOURCE_LABELS: Record<PackSource, string> = {
-  daily_win_1: '1re victoire du jour',
-  daily_win_3: '3e victoire du jour',
-  daily_win_6: '6e victoire du jour',
-  daily_quests: 'Bonus 3/3 défis quotidiens',
-  daily_gift: 'Cadeau quotidien',
-  shop: 'Achat en boutique',
-  season_reward: 'Récompense de saison',
-};
-
-const KIND_LABELS: Record<'standard' | 'epic_plus', string> = {
-  standard: 'Paquet Mystère Standard',
-  epic_plus: 'Paquet Mystère Épique+',
 };
 
 type Phase = 'ready' | 'tapping' | 'revealed';
@@ -113,6 +92,7 @@ export function MysteryPackModal({
   onOpenShop,
   onClose,
 }: MysteryPackModalProps) {
+  const { locale, t } = useI18n();
   const [phase, setPhase] = useState<Phase>('ready');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -157,7 +137,7 @@ export function MysteryPackModal({
     const result = await onOpenPack(activePack.id);
     setBusy(false);
     if (!result) {
-      setError('Impossible d’ouvrir ce paquet pour le moment.');
+      setError(t.mysteryPack.openError);
       return;
     }
     sfx.play('pack-tap');
@@ -222,15 +202,16 @@ export function MysteryPackModal({
         ? tapProgress.currentRarity
         : baseRarity;
   const style = RARITY_STYLES[currentRarity];
+  const currentRarityLabel = t.mysteryPack.rarities[currentRarity];
 
   const tapPromptLabel =
     tapProgress.currentRarity === 'legendary' && tapProgress.tapsRemainingInTier === 1
-      ? 'Dernier tap : ouvrir la récompense Légendaire !'
+      ? t.mysteryPack.tapLastLegendary
       : tapProgress.tapsRemainingInTier === 1
-        ? 'Dernier tap de ce palier !'
+        ? t.mysteryPack.tapLastTier
         : tapProgress.justUpgraded
-          ? 'Palier supérieur ! Compteur remis à 4 taps'
-          : 'Tapez sur le paquet !';
+          ? t.mysteryPack.tapUpgraded
+          : t.mysteryPack.tapPrompt;
 
   return createPortal(
     <div
@@ -251,18 +232,18 @@ export function MysteryPackModal({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="mystery-pack-title" className="text-lg font-display font-extrabold text-slate-50">
-              Paquets Mystères
+              {t.mysteryPack.title}
             </h2>
             <p className="text-xs text-[#8D98A8] mt-0.5 tabular-nums">
               {phase === 'tapping'
                 ? pendingPacks.length > 0
-                  ? `Ouverture en cours · ${pendingPacks.length} en attente`
-                  : 'Ouverture en cours'
+                  ? `${t.mysteryPack.openingProgress} · ${pendingPacks.length} ${t.mysteryPack.pendingSuffix}`
+                  : t.mysteryPack.openingProgress
                 : pendingPacks.length > 0
-                  ? `${pendingPacks.length} paquet${pendingPacks.length > 1 ? 's' : ''} en attente`
+                  ? `${pendingPacks.length} ${pendingPacks.length > 1 ? t.mysteryPack.packPlural : t.mysteryPack.packSingular} ${t.mysteryPack.pendingSuffix}`
                   : phase === 'revealed'
-                    ? 'Ouverture terminée'
-                    : 'Aucun paquet en attente'}
+                    ? t.mysteryPack.openingDone
+                    : t.mysteryPack.noPending}
             </p>
           </div>
           <button
@@ -271,7 +252,7 @@ export function MysteryPackModal({
             onClick={onClose}
             className="btn-secondary min-h-[36px] px-3 rounded-xl text-xs shrink-0"
           >
-            Fermer
+            {t.common.close}
           </button>
         </div>
 
@@ -300,16 +281,16 @@ export function MysteryPackModal({
                   </div>
                   <div className="space-y-1">
                     <div className="text-base font-display font-extrabold text-slate-50">
-                      {KIND_LABELS[activePack.kind]}
+                      {t.mysteryPack.kinds[activePack.kind]}
                     </div>
                     <div className="text-xs text-[#B4BECB]">
-                      {SOURCE_LABELS[activePack.source]}
+                      {t.mysteryPack.sources[activePack.source]}
                     </div>
                   </div>
                   <p className="text-[0.72rem] text-[#8D98A8] leading-relaxed max-w-xs">
                     {activePack.kind === 'epic_plus'
-                      ? 'Rareté Épique garantie dès le départ · 4 taps par palier jusqu’à Légendaire.'
-                      : '4 taps par palier : chaque amélioration de rareté réinitialise le compteur à 4.'}
+                      ? t.mysteryPack.epicPlusGuaranteed
+                      : t.mysteryPack.standardGuaranteed}
                   </p>
                 </div>
 
@@ -319,16 +300,16 @@ export function MysteryPackModal({
                   onClick={() => void handleStartOpen()}
                   className="btn-primary w-full min-h-[48px] rounded-xl text-sm font-bold"
                 >
-                  {busy ? 'Préparation du paquet…' : 'Ouvrir le paquet'}
+                  {busy ? t.mysteryPack.preparing : t.mysteryPack.openPack}
                 </button>
               </div>
             ) : (
               <div className="studio-subcard p-5 text-center space-y-3">
                 <p className="text-sm font-semibold text-slate-100">
-                  Vous n’avez aucun paquet à ouvrir pour l’instant.
+                  {t.mysteryPack.emptyTitle}
                 </p>
                 <p className="text-xs text-[#8D98A8] leading-relaxed">
-                  Gagnez des paquets sur votre 1<sup>re</sup>, 3<sup>e</sup> et 6<sup>e</sup> victoire en ligne du jour, en complétant vos 3 défis quotidiens ou dans la boutique.
+                  {t.mysteryPack.emptyBody}
                 </p>
                 {onOpenShop && (
                   <button
@@ -339,7 +320,7 @@ export function MysteryPackModal({
                     }}
                     className="btn-primary w-full min-h-[44px] rounded-xl text-xs font-bold"
                   >
-                    Aller à la boutique
+                    {t.mysteryPack.goToShop}
                   </button>
                 )}
               </div>
@@ -349,7 +330,6 @@ export function MysteryPackModal({
 
         {phase === 'tapping' && outcome && (
           <div className="space-y-4 text-center">
-            {/* Échelle des raretés atteintes (sans spoiler sur le palier final) */}
             <div className="flex items-center justify-center gap-1" aria-hidden="true">
               {tapProgress.tierLadder.map((tier, idx) => {
                 const st = RARITY_STYLES[tier];
@@ -364,13 +344,12 @@ export function MysteryPackModal({
                         : 'bg-white/[0.03] border-white/10 text-[#687385]',
                     ].join(' ')}
                   >
-                    {st.label}
+                    {t.mysteryPack.rarities[tier]}
                   </span>
                 );
               })}
             </div>
 
-            {/* Compteur 4 taps du palier actif (réinitialisé à 0/4 à chaque montée de rareté) */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-center gap-2" aria-hidden="true">
                 {Array.from({ length: tapProgress.tapsPerTier }).map((_, idx) => {
@@ -387,9 +366,11 @@ export function MysteryPackModal({
                 })}
               </div>
               <div className="text-[0.72rem] text-[#B4BECB] font-semibold tabular-nums">
-                {tapProgress.tapsInCurrentTier}/{tapProgress.tapsPerTier} taps sur ce palier ·{' '}
-                {tapProgress.tapsRemainingInTier} restant
-                {tapProgress.tapsRemainingInTier > 1 ? 's' : ''}
+                {tapProgress.tapsInCurrentTier}/{tapProgress.tapsPerTier} {t.mysteryPack.tapsCounter}{' '}
+                {tapProgress.tapsRemainingInTier}{' '}
+                {tapProgress.tapsRemainingInTier > 1
+                  ? t.mysteryPack.remainingPlural
+                  : t.mysteryPack.remainingSingular}
               </div>
             </div>
 
@@ -412,12 +393,12 @@ export function MysteryPackModal({
                     'bg-[#0F121A]/80',
                   ].join(' ')}
                 >
-                  Amélioration ! Compteur réinitialisé
+                  {t.mysteryPack.upgradedBadge}
                 </span>
               )}
               <IconPack className={`w-14 h-14 ${style.text}`} />
               <div className={`text-xl font-display font-extrabold tracking-wide ${style.text}`}>
-                {style.label}
+                {currentRarityLabel}
               </div>
               <div className={`text-xs tracking-[0.2em] ${style.text}`} aria-hidden="true">
                 {style.stars}
@@ -432,7 +413,7 @@ export function MysteryPackModal({
               onClick={() => revealNow(outcome)}
               className="btn-secondary w-full min-h-[40px] rounded-xl text-xs"
             >
-              Tout révéler
+              {t.mysteryPack.revealAll}
             </button>
           </div>
         )}
@@ -453,7 +434,7 @@ export function MysteryPackModal({
                   <IconTrophy className={`w-4 h-4 ${style.text}`} />
                 )}
                 <span className={style.text}>
-                  Paquet {style.label} · {style.stars}
+                  {t.mysteryPack.packLabel} {currentRarityLabel} · {style.stars}
                 </span>
               </div>
             </div>
@@ -462,8 +443,8 @@ export function MysteryPackModal({
               <div className="studio-subcard p-4 border-amber-400/35 space-y-3">
                 <div className="text-[0.7rem] uppercase tracking-wider font-bold text-amber-200">
                   {outcome.reward.unlockedCosmetic.kind === 'skin'
-                    ? 'Nouveau skin débloqué'
-                    : 'Nouveau cosmétique débloqué'}
+                    ? t.mysteryPack.newSkin
+                    : t.mysteryPack.newCosmetic}
                 </div>
 
                 {outcome.reward.unlockedCosmetic.kind === 'skin' ? (
@@ -480,12 +461,17 @@ export function MysteryPackModal({
                     />
                     <div className="min-w-0 flex-1 space-y-2">
                       <div className="text-sm font-display font-bold text-slate-50 truncate">
-                        {outcome.reward.unlockedCosmetic.label}
+                        {localizeCosmeticLabel(
+                          outcome.reward.unlockedCosmetic.kind,
+                          outcome.reward.unlockedCosmetic.id,
+                          outcome.reward.unlockedCosmetic.label,
+                          locale,
+                        )}
                       </div>
                       {equippedSkinId === outcome.reward.unlockedCosmetic.id ? (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-300">
                           <IconCheck className="w-3.5 h-3.5" />
-                          Équipé sur votre jeu
+                          {t.mysteryPack.equippedOnDeck}
                         </span>
                       ) : (
                         <button
@@ -496,14 +482,19 @@ export function MysteryPackModal({
                           }
                           className="btn-primary min-h-[38px] px-3.5 rounded-xl text-xs font-bold"
                         >
-                          {busy ? 'Application…' : 'Équiper ce skin'}
+                          {busy ? t.common.applying : t.mysteryPack.equipSkin}
                         </button>
                       )}
                     </div>
                   </div>
                 ) : (
                   <div className="text-sm font-display font-bold text-slate-50">
-                    {outcome.reward.unlockedCosmetic.label}
+                    {localizeCosmeticLabel(
+                      outcome.reward.unlockedCosmetic.kind,
+                      outcome.reward.unlockedCosmetic.id,
+                      outcome.reward.unlockedCosmetic.label,
+                      locale,
+                    )}
                   </div>
                 )}
               </div>
@@ -511,10 +502,10 @@ export function MysteryPackModal({
 
             {outcome.reward.duplicateConverted && (
               <div className="studio-subcard p-3 border-cyan-400/30 text-xs text-cyan-100">
-                Doublon converti automatiquement :{' '}
-                <strong className="tabular-nums">+{outcome.reward.duplicateCoins} pièces</strong>
+                {t.mysteryPack.duplicateConverted}{' '}
+                <strong className="tabular-nums">+{outcome.reward.duplicateCoins} {t.common.piecesWord}</strong>
                 {' · '}
-                <strong className="tabular-nums">+{outcome.reward.duplicateShards} Éclats</strong>
+                <strong className="tabular-nums">+{outcome.reward.duplicateShards} {t.common.shardsWord}</strong>
               </div>
             )}
 
@@ -524,20 +515,20 @@ export function MysteryPackModal({
                   <IconCoin className="w-4 h-4 shrink-0" />
                   <span>+{outcome.reward.coinsGained}</span>
                 </div>
-                <div className="text-[0.65rem] text-[#8D98A8] mt-0.5">Pièces d’or</div>
+                <div className="text-[0.65rem] text-[#8D98A8] mt-0.5">{t.mysteryPack.coinsLabel}</div>
               </div>
               <div className="studio-subcard p-3 text-center">
                 <div className="inline-flex items-center justify-center gap-1 text-sm font-display font-extrabold text-fuchsia-300 tabular-nums">
                   <IconShard className="w-4 h-4 shrink-0" />
                   <span>+{outcome.reward.shardsGained}</span>
                 </div>
-                <div className="text-[0.65rem] text-[#8D98A8] mt-0.5">Éclats</div>
+                <div className="text-[0.65rem] text-[#8D98A8] mt-0.5">{t.mysteryPack.shardsLabel}</div>
               </div>
               <div className="studio-subcard p-3 text-center">
                 <div className="text-sm font-display font-extrabold text-[#7CEBFF] tabular-nums">
                   +{outcome.reward.xpGained} XP
                 </div>
-                <div className="text-[0.65rem] text-[#8D98A8] mt-0.5">Expérience</div>
+                <div className="text-[0.65rem] text-[#8D98A8] mt-0.5">{t.mysteryPack.xpLabel}</div>
               </div>
             </div>
 
@@ -549,14 +540,14 @@ export function MysteryPackModal({
                     onClick={handleResetNext}
                     className="btn-primary flex-1 min-h-[44px] rounded-xl text-sm font-bold"
                   >
-                    Ouvrir le suivant ({pendingPacks.length})
+                    {t.mysteryPack.openNext} ({pendingPacks.length})
                   </button>
                   <button
                     type="button"
                     onClick={onClose}
                     className="btn-secondary min-h-[44px] px-4 rounded-xl text-xs"
                   >
-                    Fermer
+                    {t.common.close}
                   </button>
                 </>
               ) : (
@@ -565,7 +556,7 @@ export function MysteryPackModal({
                   onClick={onClose}
                   className="btn-primary w-full min-h-[44px] rounded-xl text-sm font-bold"
                 >
-                  Super !
+                  {t.mysteryPack.awesome}
                 </button>
               )}
             </div>

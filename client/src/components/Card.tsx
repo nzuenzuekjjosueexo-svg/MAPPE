@@ -7,7 +7,7 @@ import type {
   Ref,
 } from 'react';
 import type { Card as CardType, Rank, Suit } from '../types';
-import { SUIT_LABELS } from '../utils/cards';
+import { getMessages, useI18n, type Locale } from '../i18n';
 import { PIP_LAYOUT, SUIT_PATHS, cardJitter, pipTransform } from '../utils/pips';
 import { SkinContext, cardFaceUrl, resolveSkin, skinProps } from '../utils/skins';
 import { isAssetReady, markAssetReady, preloadAssetUrl } from '../utils/skinPreloader';
@@ -141,11 +141,15 @@ export interface CardProps {
 
 const NO_PIPS: readonly { x: number; y: number; flip: boolean }[] = [];
 
-/** Nom accessible en français : « 7 de Cœur », « 3 de Trèfle ». */
-export function cardLabel(card: CardType | null | undefined, faceDown = false): string {
-  if (faceDown || !card) return 'Carte face cachée';
-  const suit = SUIT_LABELS[card.suit] ?? card.suit;
-  return `${card.rank} de ${suit}`;
+export function cardLabel(
+  card: CardType | null | undefined,
+  faceDown = false,
+  locale: Locale = 'fr',
+): string {
+  const m = getMessages(locale);
+  if (faceDown || !card) return m.gameplayExtras.card.faceDownAria;
+  const suit = m.suits[card.suit] ?? card.suit;
+  return `${card.rank} ${m.gameplayExtras.card.ofWord} ${suit}`;
 }
 
 /** Pips de la face, en SVG dans le repère carte 630 × 880. */
@@ -232,6 +236,7 @@ export function Card({
   style,
   ariaLabel,
 }: CardProps) {
+  const { locale } = useI18n();
   const isInteractive = interactive ?? Boolean(onClick);
   const isDimmed = dimmed ?? disabled;
   const jitter = useMemo(() => cardJitter(card?.id ?? ''), [card?.id]);
@@ -330,7 +335,7 @@ export function Card({
     return { ...s, ...style } as CSSProperties;
   }, [cardSkinAttrs.style, jitter.rot, placement, motionDelayMs, collectTo, motionFrom, style]);
 
-  const label = ariaLabel ?? cardLabel(card, faceDown && !animFlipping);
+  const label = ariaLabel ?? cardLabel(card, faceDown && !animFlipping, locale);
 
   const handleAnimationEnd = (e: ReactAnimationEvent<HTMLDivElement>) => {
     const name = e.animationName;
@@ -471,10 +476,12 @@ export function CardBack({
   placement,
   className = '',
   style,
-  ariaLabel = 'Carte face cachée',
+  ariaLabel,
   ref,
   domId,
 }: CardBackProps) {
+  const { t } = useI18n();
+  const resolvedAria = ariaLabel === undefined ? t.gameplayExtras.card.faceDownAria : ariaLabel;
   const contextSkinId = useContext(SkinContext);
   const effectiveSkin = useMemo(() => resolveSkin(skin ?? contextSkinId), [skin, contextSkinId]);
   const cardSkinAttrs = useMemo(() => skinProps(effectiveSkin.id), [effectiveSkin.id]);
@@ -507,7 +514,9 @@ export function CardBack({
       data-absolute={placement ? 'true' : undefined}
       className={['card', className].filter(Boolean).join(' ')}
       style={slotStyle}
-      {...(ariaLabel === null ? { 'aria-hidden': true } : { role: 'img', 'aria-label': ariaLabel })}
+      {...(resolvedAria === null
+        ? { 'aria-hidden': true }
+        : { role: 'img', 'aria-label': resolvedAria })}
     >
       <div className="card__lift">
         <div className="card__inner">

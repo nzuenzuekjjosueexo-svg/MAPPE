@@ -19,10 +19,9 @@ import type { TableDisplayView, TrickRecord } from '../hooks/useGame';
 import { useTurnTimer } from '../hooks/useTurnTimer';
 import {
   SUIT_COLORS_ON_DARK,
-  SUIT_LABELS,
-  WIN_REASON_LABELS,
   cardsEqual,
 } from '../utils/cards';
+import { localizeCosmeticLabel, translateRankLabel, useI18n } from '../i18n';
 import {
   placeTrickCard,
   rotateSeats,
@@ -202,6 +201,7 @@ export function GameTable({
   const lastTrickFxSeqRef = useRef<number | null>(null);
 
   const { fxMult, reducedMotion } = usePrefs();
+  const { locale, t } = useI18n();
   const layout = useLayoutMode();
   const isMobile = layout === 'mobile';
   const isHost = room.hostId === playerId;
@@ -678,6 +678,39 @@ export function GameTable({
     onLeave();
   }, [tutorial, room.gamePhase, display.gameOver, onLeave]);
 
+  const showStatusPill = display.turnNumber > 0 || Boolean(demandedSuit);
+  const statusPill = showStatusPill ? (
+    <div className="game-status-pill" aria-live="polite">
+      {display.turnNumber > 0 && (
+        <span className="game-status-pill__turn">
+          {t.game.turn} {display.turnNumber}
+        </span>
+      )}
+      {display.turnNumber > 0 && demandedSuit && (
+        <span className="game-status-pill__sep" aria-hidden>
+          ·
+        </span>
+      )}
+      {demandedSuit && (
+        <span className="inline-flex items-center gap-1.5">
+          <span className="game-status-pill__lbl">{t.game.suit}</span>
+          <span
+            className="text-sm leading-none flex items-center"
+            style={{ color: SUIT_COLORS_ON_DARK[demandedSuit] }}
+          >
+            <SuitIcon suit={demandedSuit} className="w-3.5 h-3.5" />
+          </span>
+          <span
+            className="font-semibold"
+            style={{ color: SUIT_COLORS_ON_DARK[demandedSuit] }}
+          >
+            {t.suits[demandedSuit]}
+          </span>
+        </span>
+      )}
+    </div>
+  ) : null;
+
   return (
     // Le contexte descend le skin jusqu'à chaque `Card`, qui résout elle-même
     // sa face illustrée. Aucun appelant intermédiaire n'a à le transporter.
@@ -714,13 +747,13 @@ export function GameTable({
           <span className="hidden min-[420px]:inline font-display font-bold text-[#f8fafc] tracking-tight text-sm sm:text-xl whitespace-nowrap">
             La Mappe
           </span>
-          <span className="px-1.5 sm:px-2 py-0.5 rounded-md text-[0.65rem] sm:text-[0.68rem] bg-[#1e212c] border border-white/10 font-mono tracking-[0.14em] sm:tracking-[0.18em] font-semibold text-[#9aa4b2]">
+          <span className="px-2 py-0.5 rounded-md text-[0.65rem] sm:text-[0.68rem] bg-[#0e1517] border border-[#D4AF37]/25 font-mono tracking-[0.14em] sm:tracking-[0.18em] font-semibold text-[#f3dfb0]/85">
             {room.code}
           </span>
           {room.seriesTarget === 2 && (
             <span
               className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md text-[0.62rem] sm:text-[0.65rem] font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-200 whitespace-nowrap"
-              title="Série en 2 manches gagnantes (Best-of-3)"
+              title={t.game.bo3Title}
             >
               M.{room.seriesRound ?? 1} · Bo3
               {room.seriesScores && (
@@ -739,90 +772,98 @@ export function GameTable({
           {room.turnDurationSec === 15 && (
             <span
               className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[0.65rem] font-semibold bg-[#00D4FF]/12 border border-[#00D4FF]/35 text-[#7CEBFF] whitespace-nowrap"
-              title="Cadence rapide : 15 secondes par tour"
+              title={t.game.blitzTitle}
             >
-              15s Blitz
+              {t.game.blitzLabel}
             </span>
           )}
           {room.turnDurationSec === 60 && (
             <span
               className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[0.65rem] font-semibold bg-emerald-500/12 border border-emerald-400/35 text-emerald-200 whitespace-nowrap"
-              title="Cadence détendue : 60 secondes par tour"
+              title={t.game.relaxedTitle}
             >
-              60s Détente
+              {t.game.relaxedLabel}
             </span>
           )}
           {room.allowQuickWins === false && (
             <span
               className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[0.65rem] font-semibold bg-violet-500/15 border border-violet-400/35 text-violet-200 whitespace-nowrap"
-              title="Tout déposer et Triple 7 désactivés"
+              title={t.game.pureTricksTitle}
             >
-              Plis purs
+              {t.game.pureTricksLabel}
             </span>
           )}
           {(room.spectatorCount ?? 0) > 0 && (
             <span
               className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md text-[0.65rem] font-mono bg-[#00D4FF]/12 border border-[#00D4FF]/30 text-[#00D4FF] whitespace-nowrap"
-              title={`${room.spectatorCount} spectateur(s)`}
+              title={`${room.spectatorCount} ${t.game.spectatorsTitle}`}
             >
-              {room.spectatorCount} spect.
+              {room.spectatorCount} {t.game.spectatorsShort}
             </span>
           )}
         </div>
+
+        {/* Dedicated non-overlapping status slot on desktop */}
+        <div className="game-hud__status">{statusPill}</div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setPanel('log')}
-            title="Journal des plis"
-            aria-label="Journal des plis"
-            className="min-w-[34px] sm:min-w-[38px] min-h-[36px] sm:min-h-[38px] px-2 sm:px-2.5 rounded-xl flex items-center justify-center gap-1 bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
+            title={t.game.trickLogAria}
+            aria-label={t.game.trickLogAria}
+            className="min-w-[36px] sm:min-w-[38px] min-h-[36px] sm:min-h-[38px] px-2 sm:px-2.5 rounded-xl flex items-center justify-center gap-1 bg-[#0e1517]/90 border border-white/10 text-[#b7c4c9] transition hover:bg-[#142023] hover:border-emerald-400/35 hover:text-white"
           >
             <IconLog className="w-4 h-4" />
             {display.tricks.length > 0 && (
-              <span className="text-[0.68rem] font-mono text-[#9aa4b2]">{display.tricks.length}</span>
+              <span className="text-[0.68rem] font-mono tabular-nums text-[#f3dfb0]">
+                {display.tricks.length}
+              </span>
             )}
           </button>
           <button
             type="button"
             onClick={() => setPanel('rules')}
-            title="Les règles"
-            aria-label="Les règles"
-            className="min-w-[34px] sm:min-w-[38px] min-h-[36px] sm:min-h-[38px] px-1.5 sm:px-2 rounded-xl flex items-center justify-center bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
+            title={t.game.rulesAria}
+            aria-label={t.game.rulesAria}
+            className="min-w-[36px] sm:min-w-[38px] min-h-[36px] sm:min-h-[38px] px-1.5 sm:px-2 rounded-xl flex items-center justify-center bg-[#0e1517]/90 border border-white/10 text-[#b7c4c9] transition hover:bg-[#142023] hover:border-[#D4AF37]/35 hover:text-white"
           >
             <IconHelp className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={() => setPanel('settings')}
-            title="Réglages"
-            aria-label="Réglages"
-            className="min-w-[34px] sm:min-w-[38px] min-h-[36px] sm:min-h-[38px] px-1.5 sm:px-2 rounded-xl flex items-center justify-center bg-[#171922] border border-white/10 text-[#9aa4b2] transition hover:bg-[#1e212c] hover:text-white"
+            title={t.game.settingsAria}
+            aria-label={t.game.settingsAria}
+            className="min-w-[36px] sm:min-w-[38px] min-h-[36px] sm:min-h-[38px] px-1.5 sm:px-2 rounded-xl flex items-center justify-center bg-[#0e1517]/90 border border-white/10 text-[#b7c4c9] transition hover:bg-[#142023] hover:border-white/25 hover:text-white"
           >
             <IconSliders className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={handleQuitClick}
-            className="min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3 rounded-xl text-xs font-medium bg-[#171922] border border-white/10 text-[#9aa4b2] whitespace-nowrap shrink-0 transition hover:bg-[#1e212c] hover:text-white"
+            className="min-h-[36px] sm:min-h-[38px] px-2.5 sm:px-3.5 rounded-xl text-xs font-medium bg-[#0e1517]/90 border border-white/10 text-[#c6d1d5] whitespace-nowrap shrink-0 transition hover:bg-rose-500/15 hover:border-rose-400/35 hover:text-rose-100"
           >
             {tutorial ? (
               <>
-                <span className="sm:hidden">Quitter</span>
-                <span className="hidden sm:inline">Quitter le tutoriel</span>
+                <span className="sm:hidden">{t.game.leave}</span>
+                <span className="hidden sm:inline">{t.game.leaveTutorial}</span>
               </>
             ) : (
-              'Quitter'
+              t.game.leave
             )}
           </button>
         </div>
       </header>
 
+      {/* Dedicated non-overlapping status strip on mobile & tablet */}
+      <div className="game-status-strip">{statusPill}</div>
+
       {tutorial && !display.gameOver && (
-        <section className="tutorial-coach-slot" aria-live="polite" aria-label="Guide du tutoriel">
-          <div className="w-full max-w-2xl rounded-xl bg-[#121926] border border-[#00D4FF]/35 px-3.5 py-2.5 sm:px-4 sm:py-3 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <section className="tutorial-coach-slot" aria-live="polite" aria-label={t.game.tutorialGuideAria}>
+          <div className="w-full max-w-2xl rounded-2xl bg-[#0d1517]/95 border border-emerald-400/30 px-3.5 py-2.5 sm:px-4 sm:py-3 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="min-w-0 flex-1">
-              <div className="text-[0.7rem] font-medium text-[#00D4FF]">
+              <div className="text-[0.7rem] font-semibold text-emerald-300">
                 {tutorial.stepLabel} · {tutorial.title}
               </div>
               <p className="mt-0.5 text-xs sm:text-sm text-slate-100 leading-snug">
@@ -849,7 +890,7 @@ export function GameTable({
           style={{ borderColor: 'rgba(0, 212, 255, 0.35)' }}
         >
           <span className="text-xs text-[#00D4FF] font-medium">
-            Mode spectateur — Vous observez cette table en direct ({room.spectatorCount ?? 1} spectateur{(room.spectatorCount ?? 1) > 1 ? 's' : ''}).
+            {t.game.spectatorBanner} ({room.spectatorCount ?? 1}).
           </span>
         </div>
       )}
@@ -860,7 +901,7 @@ export function GameTable({
           <button
             type="button"
             onClick={onClearError}
-            aria-label="Fermer l’alerte"
+            aria-label={t.game.closeAlertAria}
             className="text-rose-200/70 text-lg leading-none px-1"
           >
             ×
@@ -868,11 +909,6 @@ export function GameTable({
         </div>
       )}
 
-      {/*
-        Reconnexion en cours — la partie CONTINUE pendant ce délai. Le compte à
-        rebours évite que l'attente passe pour un plantage : on annonce
-        explicitement ce qui se passera à l'expiration (forfait).
-      */}
       {reconnectingIds.length > 0 && (
         <div className="game-alert animate-pop-in" role="status" style={{ borderColor: 'rgba(251,191,36,0.45)' }}>
           <span className="flex flex-wrap items-center gap-2 text-amber-100">
@@ -881,11 +917,11 @@ export function GameTable({
               return (
                 <span key={id} className="reconnect-pill">
                   <span className="reconnect-pill__dot" aria-hidden />
-                  {room.players[id]?.name ?? 'Joueur'} — reconnexion {left}s
+                  {room.players[id]?.name ?? t.common.guest} — {t.game.reconnecting} {left}s
                 </span>
               );
             })}
-            <span className="text-amber-200/60 text-xs">Forfait à l’expiration.</span>
+            <span className="text-amber-200/60 text-xs">{t.game.forfeitOnExpire}</span>
           </span>
         </div>
       )}
@@ -953,25 +989,6 @@ export function GameTable({
               });
             })()}
 
-            {/* Couleur demandée */}
-            {demandedSuit && (
-              <div className="trick-suit-badge">
-                <span className="lbl">Couleur</span>
-                <span
-                  className="text-base leading-none flex items-center"
-                  style={{ color: SUIT_COLORS_ON_DARK[demandedSuit] }}
-                >
-                  <SuitIcon suit={demandedSuit} className="w-3.5 h-3.5" />
-                </span>
-                <span
-                  className="font-semibold"
-                  style={{ color: SUIT_COLORS_ON_DARK[demandedSuit] }}
-                >
-                  {SUIT_LABELS[demandedSuit]}
-                </span>
-              </div>
-            )}
-
             {/* Cartes du pli */}
             <div className="trick-zone" ref={trickZoneRef}>
               {orderedSlots.map((slot) => {
@@ -1025,19 +1042,15 @@ export function GameTable({
                 (turn?.phase === 'waiting_leader'
                   ? turn.leaderId !== playerId && (
                       <p className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-sm text-white/45 pointer-events-none">
-                        {`${room.players[turn.leaderId]?.name ?? 'Le meneur'} ouvre le pli…`}
+                        {`${room.players[turn.leaderId]?.name ?? t.game.stateLeader} ${t.game.leaderOpening}`}
                       </p>
                     )
                   : (
                       <p className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap text-sm text-white/45 pointer-events-none">
-                        Préparation du tour…
+                        {t.game.preparingTurn}
                       </p>
                     ))}
             </div>
-
-            {display.turnNumber > 0 && (
-              <div className="trick-turn-label">Tour {display.turnNumber}</div>
-            )}
 
             <Timer endsAt={timerEndsAt} durationMs={timerDurationMs} active={timerActive} />
 
@@ -1071,54 +1084,62 @@ export function GameTable({
         {room.isSpectator ? (
           <div className="w-full py-2 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#9aa4b2]">
             <span>
-              Vous observez cette table en direct · Tour {display.turnNumber || 1}
+              {t.game.spectatorFooter} · {t.game.turn} {display.turnNumber || 1}
             </span>
             <button
               type="button"
               onClick={onLeave}
               className="btn-secondary min-h-[38px] px-4 rounded-xl text-xs"
             >
-              Quitter l’observation
+              {t.game.leaveSpectator}
             </button>
           </div>
         ) : (
           <>
             <div className="hand-meta">
-              {isMobile && room.players[playerId] && (
-                <span className="inline-flex items-center gap-1.5 max-w-full min-w-0 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-xs font-semibold text-[#f8fafc]">
-                  <PlayerAvatar
-                    size="xs"
-                    name={room.players[playerId].name}
-                    avatarUrl={room.players[playerId].avatarUrl}
-                    avatarFrame={room.players[playerId].avatarFrame}
-                  />
-                  <StyledPlayerName
-                    name={room.players[playerId].name}
-                    nameStyle={room.players[playerId].nameStyle}
-                    suffix={<span className="text-white/45 font-normal shrink-0">(vous)</span>}
-                    nameClassName="max-w-[14ch]"
-                  />
-                </span>
-              )}
-              <span className="flex items-center gap-1.5 font-semibold">
-                {room.leaderId === playerId && (
-                  <IconCrown className="w-3.5 h-3.5 text-amber-300" aria-hidden />
+              <div className="flex items-center justify-center lg:justify-start gap-2 min-w-0">
+                {isMobile && room.players[playerId] && (
+                  <span className="inline-flex items-center gap-1.5 min-w-0 text-xs font-semibold text-[#f8fafc]">
+                    <PlayerAvatar
+                      size="xs"
+                      name={room.players[playerId].name}
+                      avatarUrl={room.players[playerId].avatarUrl}
+                      avatarFrame={room.players[playerId].avatarFrame}
+                    />
+                    <StyledPlayerName
+                      name={room.players[playerId].name}
+                      nameStyle={room.players[playerId].nameStyle}
+                      nameClassName="max-w-[11ch]"
+                    />
+                  </span>
                 )}
-                Votre main
-                <span className="text-[#9aa4b2] font-normal">({handCards.length})</span>
-              </span>
+                {isMobile && room.players[playerId] && (
+                  <span className="text-white/25 text-xs" aria-hidden>
+                    ·
+                  </span>
+                )}
+                <span className="flex items-center gap-1.5 font-semibold text-xs sm:text-sm whitespace-nowrap">
+                  {room.leaderId === playerId && (
+                    <IconCrown className="w-3.5 h-3.5 text-amber-300" aria-hidden />
+                  )}
+                  {t.game.yourHand}
+                  <span className="text-[#93a1a8] font-normal tabular-nums">
+                    ({handCards.length})
+                  </span>
+                </span>
+              </div>
               {isMyTurn && (
-                <span className="text-[#00d4ff] font-medium animate-fade-in">
-                  {turn?.phase === 'waiting_leader' ? 'À vous de mener' : 'À vous de suivre'}
+                <span className="text-xs font-semibold text-emerald-300 animate-fade-in whitespace-nowrap">
+                  {turn?.phase === 'waiting_leader' ? t.game.toLead : t.game.toFollow}
                 </span>
               )}
               {!isMyTurn && !display.gameOver && (
-                <span className="text-white/45">
+                <span className="text-[11px] sm:text-xs text-[#93a1a8] whitespace-nowrap">
                   {turn?.leaderId === playerId && turn.phase === 'others_responding'
-                    ? 'En attente des autres joueurs…'
+                    ? t.game.waitingOthers
                     : room.players[playerId]?.eliminated
-                      ? 'Vous êtes éliminé'
-                      : 'En attente de votre tour…'}
+                      ? t.game.eliminated
+                      : t.game.waitingTurn}
                 </span>
               )}
             </div>
@@ -1144,16 +1165,16 @@ export function GameTable({
                   onClick={() => onDeclareTriple7?.()}
                   className="min-h-[44px] px-3.5 sm:px-5 rounded-xl font-semibold text-xs sm:text-sm text-amber-100 bg-amber-500/20 border border-amber-400/55 whitespace-nowrap transition hover:bg-amber-500/30 hover:-translate-y-0.5 cursor-pointer"
                 >
-                  Annoncer Triple 7
+                  {t.game.declareTriple7}
                 </button>
               )}
               {canDumpAll && (
                 <button
                   type="button"
                   onClick={onDumpAll}
-                  className="min-h-[44px] px-3.5 sm:px-5 rounded-xl font-semibold text-xs sm:text-sm text-lime-100 bg-lime-500/15 border border-lime-400/40 whitespace-nowrap transition hover:bg-lime-500/25 hover:-translate-y-0.5"
+                  className="btn-gold min-h-[44px] px-4 sm:px-5 rounded-xl text-xs sm:text-sm whitespace-nowrap"
                 >
-                  Tout déposer <span className="text-lime-300/70">(≤ 21)</span>
+                  {t.game.dumpAll} <span className="opacity-75 font-mono">(≤ 21)</span>
                 </button>
               )}
               {isMyTurn && (
@@ -1163,26 +1184,28 @@ export function GameTable({
                   disabled={!selectedCard}
                   aria-label={
                     selectedCard
-                      ? `Jouer le ${selectedCard.rank} de ${SUIT_LABELS[selectedCard.suit]}`
-                      : 'Jouer la carte'
+                      ? `${t.game.playCardAria} ${selectedCard.rank} ${t.suits[selectedCard.suit]}`
+                      : t.game.playCard
                   }
                   className="btn-primary min-h-[44px] px-5 sm:px-7 text-xs sm:text-sm whitespace-nowrap inline-flex items-center justify-center gap-1.5"
                 >
                   {selectedCard ? (
                     <>
-                      <span>Jouer · {selectedCard.rank}</span>
+                      <span>
+                        {t.game.playCardAria} · {selectedCard.rank}
+                      </span>
                       <span style={{ color: SUIT_COLORS_ON_DARK[selectedCard.suit] }}>
                         <SuitIcon suit={selectedCard.suit} className="w-3.5 h-3.5" />
                       </span>
                     </>
                   ) : (
-                    'Jouer la carte'
+                    t.game.playCard
                   )}
                 </button>
               )}
             </div>
-            <p className="hidden lg:block text-[0.64rem] text-white/35 mt-1 tracking-wide select-none">
-              ←/→ Choisir · Entrée Jouer{allowQuickWins ? ' · D Tout déposer' : ''} · L Journal
+            <p className="hidden lg:block lg:col-span-3 text-center text-[0.66rem] text-[#839297] -mt-0.5 tracking-wide select-none">
+              {t.game.shortcuts}
             </p>
           </>
         )}
@@ -1216,10 +1239,10 @@ export function GameTable({
         >
           <div className="studio-card rounded-2xl p-6 max-w-xs w-full text-center animate-pop-in">
             <h2 id="confirm-leave-title" className="text-lg font-display font-bold text-[#f8fafc]">
-              Quitter la partie en cours ?
+              {t.game.confirmLeaveTitle}
             </h2>
             <p className="mt-2 text-xs text-[#9aa4b2] leading-relaxed">
-              Vos cartes seront défaussées et vous quitterez immédiatement la table.
+              {t.game.confirmLeaveBody}
             </p>
             <div className="mt-5 flex gap-2.5">
               <button
@@ -1227,7 +1250,7 @@ export function GameTable({
                 onClick={() => setConfirmLeave(false)}
                 className="btn-secondary flex-1 min-h-[44px] text-sm"
               >
-                Rester
+                {t.game.stay}
               </button>
               <button
                 type="button"
@@ -1237,34 +1260,26 @@ export function GameTable({
                 }}
                 className="flex-1 min-h-[44px] rounded-xl font-semibold text-sm text-white bg-rose-600 border border-rose-500/60 hover:bg-rose-500 transition"
               >
-                Quitter
+                {t.game.leave}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/*
-        NOTRE connexion est tombée. Sans ce voile, le joueur voit une table
-        figée sans explication pendant que son délai de forfait s'écoule — le
-        pire moment possible pour ne rien dire. On annonce donc l'échéance ET
-        le fait que la reconnexion se fait toute seule.
-      */}
       {selfDropped && (
         <div className="reconnect-veil" role="alert">
           <div className="reconnect-veil__panel">
             <span className="reconnect-veil__spinner" aria-hidden />
-            <h2 className="reconnect-veil__title">Connexion perdue</h2>
-            <p className="reconnect-veil__body">
-              Reconnexion automatique en cours. Votre main et votre place vous attendent.
-            </p>
+            <h2 className="reconnect-veil__title">{t.game.connLostTitle}</h2>
+            <p className="reconnect-veil__body">{t.game.connLostBody}</p>
             <p
               className="reconnect-veil__count"
               data-urgent={selfGraceLeft <= 10 ? 'true' : undefined}
             >
               {selfGraceLeft > 0
-                ? `${selfGraceLeft} s avant forfait`
-                : 'Délai dépassé — vérification…'}
+                ? `${selfGraceLeft} ${t.game.graceLeft}`
+                : t.game.graceChecking}
             </p>
           </div>
         </div>
@@ -1292,22 +1307,16 @@ export function GameTable({
                   <IconTrophy className="w-6 h-6 text-[#00D4FF]" />
                 </div>
                 <h2 className="text-2xl font-display font-bold text-[#f8fafc] tracking-tight">
-                  Vous savez jouer !
+                  {t.game.tutorialDoneTitle}
                 </h2>
                 <p className="mt-2 text-sm text-[#B4BECB] leading-relaxed">
-                  Vous venez de gagner votre premier match sur La Mappe avec un <strong className="text-slate-50">Kora</strong>.
+                  {t.game.tutorialDoneIntro}
                 </p>
 
                 <ul className="mt-4 studio-subcard p-3.5 text-left text-xs text-[#C8D1DD] space-y-2">
-                  <li>
-                    <strong className="text-slate-50">Suivre ou dormir :</strong> jouez la couleur demandée si vous l’avez, sinon défaussez une carte faible.
-                  </li>
-                  <li>
-                    <strong className="text-slate-50">Dernier pli &amp; Kora :</strong> gagner le 5<sup>e</sup> pli remporte la partie ; le gagner avec un 3 déclenche un Kora.
-                  </li>
-                  <li>
-                    <strong className="text-slate-50">Victoires rapides :</strong> annoncez <em>Tout déposer</em> (somme ≤ 21) avant de mener, ou gagnez d’office avec un <em>Triple 7</em>.
-                  </li>
+                  <li>{t.game.tutorialBullet1}</li>
+                  <li>{t.game.tutorialBullet2}</li>
+                  <li>{t.game.tutorialBullet3}</li>
                 </ul>
 
                 <div className="mt-5 flex flex-col gap-2.5">
@@ -1317,7 +1326,7 @@ export function GameTable({
                       onClick={tutorial.onStartVsBots}
                       className="btn-primary w-full min-h-[46px] text-sm"
                     >
-                      Jouer contre les robots
+                      {t.game.playVsBotsBtn}
                     </button>
                   )}
                   <button
@@ -1325,14 +1334,14 @@ export function GameTable({
                     onClick={onReplay}
                     className="btn-secondary w-full min-h-[44px] text-sm"
                   >
-                    Revoir le tutoriel
+                    {t.game.replayTutorialBtn}
                   </button>
                   <button
                     type="button"
                     onClick={onLeave}
                     className="btn-secondary w-full min-h-[44px] text-sm"
                   >
-                    Retour à l’accueil
+                    {t.game.backHomeBtn}
                   </button>
                 </div>
               </>
@@ -1342,24 +1351,25 @@ export function GameTable({
                   <IconCards className="w-6 h-6 text-amber-300" />
                 </div>
                 <span className="inline-block mb-2 px-2.5 py-0.5 rounded-full text-[0.68rem] font-semibold uppercase tracking-wider bg-amber-500/15 border border-amber-400/35 text-amber-200">
-                  Best-of-3 · Premier à 2 manches
+                  {t.game.bo3Badge}
                 </span>
                 <h2 className="text-2xl font-display font-bold text-[#f8fafc] tracking-tight">
-                  Manche {display.gameOver.seriesRound ?? room.seriesRound ?? 1} terminée
+                  {display.gameOver.seriesRound ?? room.seriesRound ?? 1} · {t.game.roundFinished}
                 </h2>
                 <p className="mt-2 text-sm text-[#9aa4b2]">
-                  Manche remportée par <strong className="text-[#f8fafc]">{roundWinnerName}</strong>
+                  {t.game.roundWonBy}{' '}
+                  <strong className="text-[#f8fafc]">{roundWinnerName}</strong>
                 </p>
                 {display.gameOver.reason && (
                   <span className="inline-block mt-2 px-2.5 py-1 rounded-md text-xs bg-white/[0.06] border border-white/10 text-slate-200">
-                    {WIN_REASON_LABELS[display.gameOver.reason] ?? display.gameOver.reason}
+                    {t.winReasons[display.gameOver.reason] ?? display.gameOver.reason}
                   </span>
                 )}
 
                 <div className="mt-4 studio-subcard rounded-xl px-4 py-3 text-left">
                   <div className="flex items-center justify-between text-[0.7rem] uppercase tracking-wider text-amber-200/80 font-semibold mb-2">
-                    <span>Score de la série</span>
-                    <span>Objectif : 2 victoires</span>
+                    <span>{t.game.seriesScore}</span>
+                    <span>{t.game.target2Wins}</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {room.playerOrder.map((pid) => (
@@ -1367,7 +1377,7 @@ export function GameTable({
                         key={pid}
                         className="px-2.5 py-1 rounded-lg text-xs bg-black/35 border border-white/10 text-slate-200 tabular-nums"
                       >
-                        {room.players[pid]?.name ?? 'Joueur'} :{' '}
+                        {room.players[pid]?.name ?? t.common.guest} :{' '}
                         <strong className="text-amber-300">{bo3Scores[pid] ?? 0}/2</strong>
                       </span>
                     ))}
@@ -1387,7 +1397,7 @@ export function GameTable({
                 )}
 
                 <p className="mt-3 text-[0.72rem] text-[#8D98A8]">
-                  Les récompenses finales (pièces, trophées, paquets) seront attribuées à la fin de la série.
+                  {t.game.rewardsAtSeriesEnd}
                 </p>
 
                 <div className="mt-5 flex flex-col gap-2.5">
@@ -1412,9 +1422,8 @@ export function GameTable({
                                 : 'btn-secondary',
                             ].join(' ')}
                           >
-                            {iAmReady
-                              ? `Prêt pour la manche ${nextRoundNumber} ✓ (${readyIds.length}/${humanIds.length})`
-                              : `Prêt pour la manche ${nextRoundNumber} (${readyIds.length}/${humanIds.length})`}
+                            {t.game.readyNextRound} {nextRoundNumber}{' '}
+                            {iAmReady ? '✓ ' : ''}({readyIds.length}/{humanIds.length})
                           </button>
                         )}
                         {isHost ? (
@@ -1423,11 +1432,11 @@ export function GameTable({
                             onClick={onReplay}
                             className="btn-primary w-full min-h-[46px] text-sm"
                           >
-                            Lancer la manche {nextRoundNumber}
+                            {t.game.startNextRound} {nextRoundNumber}
                           </button>
                         ) : (
                           <p className="text-sm text-[#9aa4b2] py-1">
-                            En attente de l’hôte pour lancer la manche {nextRoundNumber}…
+                            {t.game.waitingHostRound} {nextRoundNumber}…
                           </p>
                         )}
                       </>
@@ -1439,14 +1448,14 @@ export function GameTable({
                     className="btn-secondary w-full min-h-[44px] flex items-center justify-center gap-2 text-sm"
                   >
                     <IconLog className="w-4 h-4" />
-                    Revoir les plis
+                    {t.game.reviewTricks}
                   </button>
                   <button
                     type="button"
                     onClick={onLeave}
                     className="btn-secondary w-full min-h-[44px] text-sm"
                   >
-                    Quitter la série
+                    {t.game.leaveSeries}
                   </button>
                 </div>
               </>
@@ -1462,19 +1471,19 @@ export function GameTable({
                 <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#f8fafc] tracking-tight">
                   {iWon
                     ? isBo3
-                      ? 'Série remportée !'
-                      : 'Vous gagnez !'
+                      ? t.game.seriesWon
+                      : t.game.youWon
                     : isBo3
-                      ? 'Série terminée'
-                      : 'Partie terminée'}
+                      ? t.game.seriesFinished
+                      : t.game.matchFinished}
                 </h2>
                 <p className="mt-2.5 text-sm text-[#9aa4b2]">
-                  {isBo3 ? 'Vainqueur de la série : ' : 'Victoire de '}
+                  {isBo3 ? `${t.game.seriesWinnerIs} ` : `${t.game.victoryOf} `}
                   <strong className="text-[#f8fafc]">{winnerName}</strong>
                 </p>
                 {display.gameOver.reason && (
                   <span className="inline-block mt-2.5 px-2.5 py-1 rounded-md text-xs bg-amber-500/10 border border-amber-400/30 text-amber-200">
-                    {WIN_REASON_LABELS[display.gameOver.reason] ?? display.gameOver.reason}
+                    {t.winReasons[display.gameOver.reason] ?? display.gameOver.reason}
                   </span>
                 )}
 
@@ -1490,7 +1499,7 @@ export function GameTable({
                   <div className="mt-4 studio-subcard rounded-xl px-4 py-3">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-[0.7rem] uppercase tracking-wider text-white/50">
-                        Trophées
+                        {t.game.trophies}
                       </span>
                       <span
                         className={[
@@ -1508,7 +1517,7 @@ export function GameTable({
 
                     <div className="mt-1 flex items-center justify-between gap-3 text-xs text-white/55">
                       <span className={`font-semibold ${rankStyle(trophyAward.rank).textClass}`}>
-                        {trophyAward.rank.label}
+                        {translateRankLabel(trophyAward.rank.label, locale)}
                       </span>
                       <span className="tabular-nums">
                         {trophyAward.previousTrophies} → {trophyAward.trophies}
@@ -1517,8 +1526,8 @@ export function GameTable({
 
                     {trophyAward.specialDelta !== 0 && (
                       <p className="mt-1.5 text-[0.7rem] text-white/45">
-                        dont {formatTrophyDelta(trophyAward.baseDelta)} de barème et{' '}
-                        {formatTrophyDelta(trophyAward.specialDelta)} de coup spécial
+                        {formatTrophyDelta(trophyAward.baseDelta)} /{' '}
+                        {formatTrophyDelta(trophyAward.specialDelta)} ({t.game.trophyBreakdown})
                       </p>
                     )}
 
@@ -1530,15 +1539,15 @@ export function GameTable({
                         ].join(' ')}
                       >
                         {trophyAward.promoted
-                          ? `Nouveau rang : ${trophyAward.rank.label} !`
-                          : `Rang perdu : vous repassez ${trophyAward.rank.label}.`}
+                          ? `${t.game.rankUp} ${translateRankLabel(trophyAward.rank.label, locale)} !`
+                          : `${t.game.rankDown} ${translateRankLabel(trophyAward.rank.label, locale)}.`}
                       </p>
                     )}
                   </div>
                 ) : (
                   hasBots && (
                     <p className="mt-4 text-xs text-white/40">
-                      Partie d’entraînement : aucun trophée en jeu.
+                      {t.game.trainingNoTrophies}
                     </p>
                   )
                 )}
@@ -1554,13 +1563,13 @@ export function GameTable({
                     />
                     {xpAward.leveledUp && (
                       <p className="mt-2 text-xs font-semibold text-cyan-200 text-center">
-                        Niveau supérieur atteint : Niv. {xpAward.level} !
+                        {t.game.leveledUp} {t.common.levelShort} {xpAward.level} !
                       </p>
                     )}
                     {xpAward.unlocked.length > 0 && (
                       <div className="mt-2.5 pt-2.5 border-t border-white/10">
                         <div className="text-[0.65rem] uppercase tracking-wider text-amber-200/80 font-semibold text-center mb-1.5">
-                          Débloqué
+                          {t.game.unlockedLabel}
                         </div>
                         <div className="flex flex-wrap justify-center gap-1.5">
                           {xpAward.unlocked.map((item) => (
@@ -1568,7 +1577,7 @@ export function GameTable({
                               key={`${item.kind}-${item.id}`}
                               className="px-2.5 py-1 rounded-lg text-[0.7rem] bg-amber-400/15 border border-amber-400/40 text-amber-100"
                             >
-                              {item.label}
+                              {localizeCosmeticLabel(item.kind, item.id, item.label, locale)}
                             </span>
                           ))}
                         </div>
@@ -1582,7 +1591,7 @@ export function GameTable({
                     <div className="flex items-center gap-2 min-w-0">
                       <IconCoin className="w-4 h-4 text-amber-300 shrink-0" />
                       <span className="text-xs font-semibold text-amber-100 truncate">
-                        Pièces d’or gagnées
+                        {t.game.coinsEarned}
                       </span>
                     </div>
                     <div className="text-right shrink-0">
@@ -1590,7 +1599,7 @@ export function GameTable({
                         +{coinAward.coinsGained}
                       </span>
                       <span className="ml-2 text-[0.7rem] text-[#8D98A8] tabular-nums">
-                        ({coinAward.coins} au total)
+                        ({coinAward.coins} {t.game.totalCoinsSuffix})
                       </span>
                     </div>
                   </div>
@@ -1601,11 +1610,11 @@ export function GameTable({
                     <div className="flex items-center gap-2 min-w-0">
                       <IconPack className="w-4 h-4 text-[#00D4FF] shrink-0" />
                       <span className="text-xs font-semibold text-[#7CEBFF] truncate">
-                        +{mysteryPackAward.newlyEarned.length} Paquet{mysteryPackAward.newlyEarned.length > 1 ? 's' : ''} Mystère{mysteryPackAward.newlyEarned.length > 1 ? 's' : ''} gagné{mysteryPackAward.newlyEarned.length > 1 ? 's' : ''}
+                        +{mysteryPackAward.newlyEarned.length} {t.game.packsEarned}
                       </span>
                     </div>
                     <span className="text-[0.7rem] text-[#B4BECB] shrink-0 tabular-nums">
-                      ({mysteryPackAward.totalPending} prêt{mysteryPackAward.totalPending > 1 ? 's' : ''})
+                      ({mysteryPackAward.totalPending} {t.game.packsReadySuffix})
                     </span>
                   </div>
                 )}
@@ -1613,8 +1622,8 @@ export function GameTable({
                 {isBo3 && (
                   <div className="mt-4 studio-subcard rounded-xl px-4 py-3 text-left">
                     <div className="flex items-center justify-between text-[0.7rem] uppercase tracking-wider text-amber-200/80 font-semibold mb-1.5">
-                      <span>Bilan Best-of-3</span>
-                      <span>Série terminée</span>
+                      <span>{t.game.bo3Summary}</span>
+                      <span>{t.game.seriesFinished}</span>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {room.playerOrder.map((pid) => (
@@ -1622,7 +1631,7 @@ export function GameTable({
                           key={pid}
                           className="px-2.5 py-1 rounded-lg text-xs bg-black/35 border border-white/10 text-slate-200 tabular-nums"
                         >
-                          {room.players[pid]?.name ?? 'Joueur'} :{' '}
+                          {room.players[pid]?.name ?? t.common.guest} :{' '}
                           <strong className="text-amber-300">
                             {bo3Scores[pid] ?? 0}/2
                           </strong>
@@ -1642,7 +1651,7 @@ export function GameTable({
                     <div className="mt-4 studio-subcard rounded-xl border-[#00D4FF]/30 bg-[#101826]/90 px-4 py-3 text-left">
                       <div className="flex items-center gap-1.5 text-[0.66rem] uppercase tracking-wider font-bold text-[#00D4FF]">
                         <IconBolt className="w-3.5 h-3.5 shrink-0" />
-                        <span>Conseil du coach</span>
+                        <span>{t.game.coachTip}</span>
                       </div>
                       <div className="mt-1 text-xs font-semibold text-slate-100">
                         {myInsight.headline}
@@ -1663,14 +1672,14 @@ export function GameTable({
                         className="btn-secondary w-full min-h-[44px] flex items-center justify-center gap-2 text-sm"
                       >
                         <IconLog className="w-4 h-4" />
-                        Revoir les plis
+                        {t.game.reviewTricks}
                       </button>
                       <button
                         type="button"
                         onClick={onLeave}
                         className="btn-primary w-full min-h-[46px] text-sm"
                       >
-                        Quitter l’observation
+                        {t.game.leaveSpectator}
                       </button>
                     </>
                   ) : isTournamentMatch ? (
@@ -1682,7 +1691,7 @@ export function GameTable({
                           className="btn-primary w-full min-h-[46px] flex items-center justify-center gap-2 text-sm"
                         >
                           <IconBolt className="w-4 h-4" />
-                          Match suivant
+                          {t.game.nextMatch}
                         </button>
                       )}
                       <button
@@ -1694,7 +1703,7 @@ export function GameTable({
                         ].join(' ')}
                       >
                         <IconTrophy className="w-4 h-4" />
-                        Retour au tournoi
+                        {t.game.backToTournament}
                       </button>
                     </>
                   ) : (
@@ -1720,9 +1729,7 @@ export function GameTable({
                                     : 'btn-secondary',
                                 ].join(' ')}
                               >
-                                {iAmReady
-                                  ? `Prêt pour la revanche ✓ (${readyIds.length}/${humanIds.length})`
-                                  : `Prêt pour la revanche (${readyIds.length}/${humanIds.length})`}
+                                {t.game.readyRematch} {iAmReady ? '✓ ' : ''}({readyIds.length}/{humanIds.length})
                               </button>
                             )}
                             {isHost ? (
@@ -1731,11 +1738,11 @@ export function GameTable({
                                 onClick={onReplay}
                                 className="btn-primary w-full min-h-[46px] text-sm"
                               >
-                                Rejouer
+                                {t.game.playAgain}
                               </button>
                             ) : (
                               <p className="text-sm text-[#9aa4b2] py-1">
-                                En attente de l’hôte (ou vote unanime)…
+                                {t.game.waitingHostRematch}
                               </p>
                             )}
                           </>
@@ -1747,14 +1754,14 @@ export function GameTable({
                         className="btn-secondary w-full min-h-[44px] flex items-center justify-center gap-2 text-sm"
                       >
                         <IconLog className="w-4 h-4" />
-                        Revoir les plis
+                        {t.game.reviewTricks}
                       </button>
                       <button
                         type="button"
                         onClick={onLeave}
                         className="btn-secondary w-full min-h-[44px] text-sm"
                       >
-                        Quitter le salon
+                        {t.game.leaveRoom}
                       </button>
                     </>
                   )}

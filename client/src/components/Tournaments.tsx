@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import type { TournamentFormat, TournamentSummary } from '../types';
+import { useI18n } from '../i18n';
 import { IconArrowLeft, IconRefresh, IconTrophy } from './Icons';
 
 interface TournamentsProps {
@@ -20,11 +21,6 @@ interface TournamentsProps {
   onClearError: () => void;
 }
 
-const FORMAT_LABELS: Record<TournamentFormat, string> = {
-  single_elim: 'Élimination simple',
-  round_robin: 'Championnat',
-};
-
 export function Tournaments({
   tournaments,
   displayName = '',
@@ -37,6 +33,11 @@ export function Tournaments({
   onBack,
   onClearError,
 }: TournamentsProps) {
+  const { t } = useI18n();
+  const formatLabels: Record<TournamentFormat, string> = {
+    single_elim: t.tournaments.singleElim,
+    round_robin: t.tournaments.roundRobin,
+  };
   const [showCreate, setShowCreate] = useState(false);
   const [listTab, setListTab] = useState<'active' | 'completed'>('active');
   const [pseudoDraft, setPseudoDraft] = useState(displayName);
@@ -111,44 +112,46 @@ export function Tournaments({
             className="hidden lg:inline-flex btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm shrink-0"
           >
             <IconArrowLeft className="w-4 h-4" />
-            <span>Accueil</span>
+            <span>{t.common.home}</span>
           </button>
           <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 truncate">
-            Tournois
+            {t.tournaments.title}
           </h1>
           <button
             type="button"
             onClick={onRefresh}
-            aria-label="Actualiser les tournois"
+            aria-label={t.tournaments.refreshAria}
             className="btn-secondary min-h-[42px] min-w-[42px] px-3 rounded-xl text-sm shrink-0"
           >
             <IconRefresh className="w-4 h-4" />
           </button>
         </header>
 
-        <div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr] items-start">
+        <div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr] items-stretch">
           {/* Colonne gauche : Pseudo & création */}
-          <section className="studio-card p-5">
+          <section className="studio-card p-5 flex flex-col">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-9 h-9 rounded-xl bg-[#1E212C] border border-white/10 grid place-items-center text-amber-400 shrink-0">
                 <IconTrophy className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-base font-display font-bold text-slate-50">Organiser</h2>
-                <p className="text-xs text-[#8D98A8]">Tableaux à élimination ou championnats</p>
+                <h2 className="text-base font-display font-bold text-slate-50">
+                  {t.tournaments.organizeTitle}
+                </h2>
+                <p className="text-xs text-[#8D98A8]">{t.tournaments.organizeSub}</p>
               </div>
             </div>
 
             {onSaveDisplayName && (
               <label className="flex flex-col gap-1.5 mb-4">
                 <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
-                  Votre pseudo en tournoi
+                  {t.tournaments.pseudoLabel}
                 </span>
                 <input
                   value={pseudoDraft}
                   onChange={(e) => setPseudoDraft(e.target.value)}
                   onBlur={() => void ensurePseudo()}
-                  placeholder="Ex. Simon"
+                  placeholder={t.tournaments.pseudoPlaceholder}
                   maxLength={20}
                   className="px-4 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
                 />
@@ -163,19 +166,19 @@ export function Tournaments({
               }}
               className="btn-primary w-full min-h-[46px] rounded-xl text-sm"
             >
-              {showCreate ? 'Fermer le formulaire' : 'Créer un tournoi'}
+              {showCreate ? t.tournaments.closeForm : t.tournaments.createBtn}
             </button>
 
             {showCreate && (
               <form onSubmit={handleCreate} className="mt-4 pt-4 border-t border-white/8 flex flex-col gap-3.5 animate-fade-in">
                 <label className="flex flex-col gap-1.5">
                   <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
-                    Nom du tournoi
+                    {t.tournaments.nameLabel}
                   </span>
                   <input
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Ex. Coupe du salon"
+                    placeholder={t.tournaments.namePlaceholder}
                     maxLength={40}
                     className="px-4 py-2.5 rounded-xl bg-[#11131B] border border-white/10 text-slate-50 placeholder:text-slate-500 outline-none focus:border-[#00D4FF]"
                   />
@@ -183,7 +186,7 @@ export function Tournaments({
 
                 <div className="flex flex-col gap-1.5">
                   <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
-                    Format
+                    {t.tournaments.formatLabel}
                   </span>
                   <div className="grid grid-cols-2 gap-1 seg-track">
                     {(['single_elim', 'round_robin'] as const).map((f) => (
@@ -194,21 +197,21 @@ export function Tournaments({
                         onClick={() => setFormat(f)}
                         className="seg-btn py-2 text-xs font-semibold"
                       >
-                        {FORMAT_LABELS[f]}
+                        {formatLabels[f]}
                       </button>
                     ))}
                   </div>
                   <p className="text-xs text-[#8D98A8] leading-relaxed">
                     {format === 'single_elim'
-                      ? 'Tableau à élimination directe : le gagnant de chaque table avance.'
-                      : 'Championnat : plusieurs manches, classement aux points.'}
+                      ? t.tournaments.singleElimHint
+                      : t.tournaments.roundRobinHint}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <label className="flex flex-col gap-1.5">
                     <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
-                      Joueurs max
+                      {t.tournaments.maxPlayersLabel}
                     </span>
                     <select
                       value={maxPlayers}
@@ -224,7 +227,7 @@ export function Tournaments({
                   </label>
                   <label className="flex flex-col gap-1.5">
                     <span className="text-[0.7rem] font-semibold uppercase tracking-wider text-[#8D98A8]">
-                      Joueurs / table
+                      {t.tournaments.playersPerTableLabel}
                     </span>
                     <select
                       value={playersPerMatch}
@@ -245,7 +248,7 @@ export function Tournaments({
                   disabled={!name.trim() || busy}
                   className="btn-primary min-h-[44px] rounded-xl text-sm"
                 >
-                  {busy ? 'Création…' : 'Ouvrir les inscriptions'}
+                  {busy ? t.tournaments.creating : t.tournaments.openRegBtn}
                 </button>
               </form>
             )}
@@ -261,14 +264,14 @@ export function Tournaments({
                   onClick={onClearError}
                   className="shrink-0 underline hover:text-white"
                 >
-                  Fermer
+                  {t.common.close}
                 </button>
               </div>
             )}
           </section>
 
           {/* Colonne droite : Liste */}
-          <section className="studio-card p-5">
+          <section className="studio-card p-5 flex flex-col">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <div className="grid grid-cols-2 gap-1 seg-track flex-1">
                 <button
@@ -277,7 +280,7 @@ export function Tournaments({
                   onClick={() => setListTab('active')}
                   className="seg-btn py-1.5 px-3 text-xs font-semibold"
                 >
-                  Ouverts & en cours ({activeTournaments.length})
+                  {t.tournaments.tabActive} ({activeTournaments.length})
                 </button>
                 <button
                   type="button"
@@ -285,49 +288,51 @@ export function Tournaments({
                   onClick={() => setListTab('completed')}
                   className="seg-btn py-1.5 px-3 text-xs font-semibold"
                 >
-                  Terminés ({completedTournaments.length})
+                  {t.tournaments.tabCompleted} ({completedTournaments.length})
                 </button>
               </div>
             </div>
 
             {shownTournaments.length === 0 ? (
-              <p className="text-sm text-[#8D98A8] py-10 text-center">
-                {listTab === 'active'
-                  ? 'Aucun tournoi actif pour le moment.'
-                  : 'Aucun tournoi terminé récemment.'}
-              </p>
+              <div className="flex-1 grid place-items-center text-sm text-[#8D98A8] py-10 text-center">
+                <p>
+                  {listTab === 'active'
+                    ? t.tournaments.emptyActive
+                    : t.tournaments.emptyCompleted}
+                </p>
+              </div>
             ) : (
               <ul className="grid gap-2.5">
-                {shownTournaments.map((t) => {
-                  const full = t.playerCount >= t.maxPlayers;
-                  const open = t.status === 'registration';
-                  const finished = t.status === 'completed';
+                {shownTournaments.map((tourney) => {
+                  const full = tourney.playerCount >= tourney.maxPlayers;
+                  const open = tourney.status === 'registration';
+                  const finished = tourney.status === 'completed';
                   return (
                     <li
-                      key={t.id}
+                      key={tourney.id}
                       className="studio-subcard flex items-center gap-3 p-3.5 animate-pop-in"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-slate-50 truncate">{t.name}</p>
+                        <p className="text-sm font-semibold text-slate-50 truncate">{tourney.name}</p>
                         <p className="text-xs text-[#8D98A8] mt-0.5">
-                          {FORMAT_LABELS[t.format]} · {t.playerCount}/{t.maxPlayers} joueurs ·{' '}
-                          {t.playersPerMatch}/table
-                          {!open && !finished && ' · en cours'}
-                          {finished && t.championName && (
+                          {formatLabels[tourney.format]} · {tourney.playerCount}/{tourney.maxPlayers}{' '}
+                          {t.tournaments.playersWord} · {tourney.playersPerMatch}/{t.tournaments.perTable}
+                          {!open && !finished && ` · ${t.tournaments.inProgress}`}
+                          {finished && tourney.championName && (
                             <span className="text-amber-300 font-semibold">
                               {' '}
-                              · Champion : {t.championName}
+                              · {t.tournaments.champion}: {tourney.championName}
                             </span>
                           )}
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => (open ? handleJoin(t.id) : onView(t.id))}
+                        onClick={() => (open ? handleJoin(tourney.id) : onView(tourney.id))}
                         disabled={busy || (open && full)}
                         className="btn-primary shrink-0 px-4 min-h-[40px] rounded-xl text-xs"
                       >
-                        {open ? (full ? 'Complet' : 'Rejoindre') : 'Voir'}
+                        {open ? (full ? t.tournaments.full : t.tournaments.join) : t.tournaments.view}
                       </button>
                     </li>
                   );

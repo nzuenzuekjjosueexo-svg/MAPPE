@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import { useI18n } from '../i18n';
 import { usePrefs } from '../prefs/PrefsContext';
 
 export interface XpBarProps {
@@ -38,8 +39,6 @@ const MIN_SEG_MS = 220;
 /** Garde-fou : au-delà, on ne joue plus la comédie palier par palier. */
 const MAX_SEGMENTS = 10;
 
-const NUM = new Intl.NumberFormat('fr-FR');
-
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3);
 
@@ -60,7 +59,16 @@ const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3);
  * relance pas la barre depuis zéro.
  */
 export function XpBar({ fromXp, toXp, fromLevel, toLevel, levelBounds, onDone }: XpBarProps) {
+  const { t, locale } = useI18n();
   const { paceMult } = usePrefs();
+  const numFmt = useMemo(
+    () => new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'fr-FR'),
+    [locale],
+  );
+  const numFmtRef = useRef(numFmt);
+  numFmtRef.current = numFmt;
+  const maxLabelRef = useRef(t.common.max);
+  maxLabelRef.current = t.common.max;
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const fillRef = useRef<HTMLDivElement | null>(null);
@@ -94,14 +102,14 @@ export function XpBar({ fromXp, toXp, fromLevel, toLevel, levelBounds, onDone }:
         const span = Math.max(1, Math.round(b.max - b.min));
         const isMax = bounds(level + 1).max === b.max && xp >= b.max;
         if (isMax) {
-          numsRef.current.textContent = `${NUM.format(Math.round(xp))} XP · Max`;
+          numsRef.current.textContent = `${numFmtRef.current.format(Math.round(xp))} XP · ${maxLabelRef.current}`;
         } else {
           const intoLevel = Math.max(0, Math.min(span, Math.round(xp - b.min)));
-          numsRef.current.textContent = `${NUM.format(intoLevel)} / ${NUM.format(span)} XP`;
+          numsRef.current.textContent = `${numFmtRef.current.format(intoLevel)} / ${numFmtRef.current.format(span)} XP`;
         }
       }
       if (gainRef.current && gain > 0) {
-        gainRef.current.textContent = `+${NUM.format(Math.round(xp - fromXp))} XP`;
+        gainRef.current.textContent = `+${numFmtRef.current.format(Math.round(xp - fromXp))} XP`;
       }
     };
 
@@ -242,7 +250,8 @@ export function XpBar({ fromXp, toXp, fromLevel, toLevel, levelBounds, onDone }:
     <div className="xpbar" ref={rootRef} data-state="idle">
       <div className="xpbar__head">
         <span className="xpbar__level">
-          Niveau <span className="xpbar__level-num" ref={levelRef}>{fromLevel}</span>
+          {t.gameplayExtras.xpBar.levelLabel}{' '}
+          <span className="xpbar__level-num" ref={levelRef}>{fromLevel}</span>
         </span>
         {gain > 0 && (
           <span className="xpbar__gain" ref={gainRef}>
@@ -254,14 +263,14 @@ export function XpBar({ fromXp, toXp, fromLevel, toLevel, levelBounds, onDone }:
       <div
         className="xpbar__track"
         role="progressbar"
-        aria-label="Progression d’expérience"
+        aria-label={t.gameplayExtras.xpBar.ariaLabel}
         aria-valuemin={0}
         aria-valuemax={finalSpan}
         aria-valuenow={finalIsMax ? finalSpan : finalInto}
         aria-valuetext={
           finalIsMax
-            ? `${NUM.format(Math.round(toXp))} XP, niveau ${endLevelShown} (Max)`
-            : `${NUM.format(finalInto)} / ${NUM.format(finalSpan)} XP, niveau ${endLevelShown}`
+            ? `${numFmt.format(Math.round(toXp))} ${t.gameplayExtras.xpBar.maxValuePrefix} ${endLevelShown} (${t.common.max})`
+            : `${numFmt.format(finalInto)} / ${numFmt.format(finalSpan)} ${t.gameplayExtras.xpBar.valuePrefix} ${endLevelShown}`
         }
       >
         <div className="xpbar__fill" ref={fillRef}>
@@ -272,8 +281,8 @@ export function XpBar({ fromXp, toXp, fromLevel, toLevel, levelBounds, onDone }:
 
       <div className="xpbar__nums" ref={numsRef} aria-hidden="true">
         {startIsMax
-          ? `${NUM.format(Math.round(fromXp))} XP · Max`
-          : `${NUM.format(startInto)} / ${NUM.format(startSpan)} XP`}
+          ? `${numFmt.format(Math.round(fromXp))} XP · ${t.common.max}`
+          : `${numFmt.format(startInto)} / ${numFmt.format(startSpan)} XP`}
       </div>
     </div>
   );

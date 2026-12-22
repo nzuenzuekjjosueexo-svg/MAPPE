@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CosmeticEntryView } from '../types';
+import { localizeCosmeticEntry, useI18n } from '../i18n';
 import { resolveSkin, skinProps } from '../utils/skins';
 import {
   allSkinPackManifest,
@@ -32,6 +33,7 @@ export function SkinGallery({
   onSelect,
   onOpenShop,
 }: SkinGalleryProps) {
+  const { locale, t } = useI18n();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [filter, setFilter] = useState<SkinFilter>('all');
   const [cacheStatus, setCacheStatus] = useState<LocalSkinCacheStatus | null>(null);
@@ -55,11 +57,13 @@ export function SkinGallery({
     };
   }, [isNative]);
 
-  const visibleEntries = entries.filter((e) => {
-    if (resolveSkin(e.id).placeholder) return false;
-    if (ownedOnly) return e.unlocked;
-    return true;
-  });
+  const visibleEntries = entries
+    .filter((e) => {
+      if (resolveSkin(e.id).placeholder) return false;
+      if (ownedOnly) return e.unlocked;
+      return true;
+    })
+    .map((e) => localizeCosmeticEntry(e, locale));
   if (visibleEntries.length === 0) return null;
 
   const unlockedCount = visibleEntries.filter((e) => e.unlocked).length;
@@ -119,7 +123,7 @@ export function SkinGallery({
       {ownedOnly ? (
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/8 px-3.5 py-2.5 text-xs overflow-hidden">
           <span className="text-slate-200 min-w-0 leading-relaxed">
-            Vos skins acquis ({visibleEntries.length}). Débloquez-en davantage via la boutique, les Paquets Mystères ou la Forge.
+            {t.skinGallery.ownedSummary} ({visibleEntries.length}) · {t.skinGallery.shopPacksForge}.
           </span>
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0 min-w-0">
             {onOpenShop && (
@@ -129,7 +133,7 @@ export function SkinGallery({
                 className="btn-primary inline-flex items-center gap-1.5 min-h-[34px] max-w-full px-3 py-1.5 rounded-lg text-xs font-bold text-left leading-tight"
               >
                 <IconShop className="w-3.5 h-3.5 shrink-0" />
-                <span>Obtenir plus de skins en Boutique</span>
+                <span>{t.skinGallery.getMoreInShop}</span>
               </button>
             )}
             {!isNative && (
@@ -150,8 +154,8 @@ export function SkinGallery({
                   {downloading
                     ? `${progressPct}%`
                     : isComplete
-                      ? 'Cache prêt'
-                      : `Précharger (${cachedAssets}/${totalAssets})`}
+                      ? t.skinGallery.cacheReady
+                      : `${t.skinGallery.preloadBtn} (${cachedAssets}/${totalAssets})`}
                 </span>
               </button>
             )}
@@ -163,14 +167,14 @@ export function SkinGallery({
             <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-[#151822]/90 px-3.5 py-2.5">
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-slate-100">
-                  Téléchargement hors ligne des skins
+                  {t.skinGallery.offlineTitle}
                 </div>
                 <div className="text-[0.72rem] text-[#8D98A8]">
                   {downloading && downloadProgress
-                    ? `Mise en cache des textures… ${downloadProgress.completed} / ${downloadProgress.total}`
+                    ? `${t.skinGallery.cachingProgress} ${downloadProgress.completed} / ${downloadProgress.total}`
                     : isComplete
-                      ? `Les ${packCount} packs (${totalAssets} cartes et plateaux) sont stockés localement.`
-                      : `Préchargez les ${packCount} packs (${cachedAssets}/${totalAssets} en cache) pour supprimer tout délai.`}
+                      ? `${t.skinGallery.offlineCompletePrefix} ${packCount} ${t.skinGallery.offlineCompleteMid} (${totalAssets} ${t.skinGallery.offlineCompleteSuffix}`
+                      : `${t.skinGallery.offlinePreloadPrefix} ${packCount} ${t.skinGallery.offlinePreloadMid} (${cachedAssets}/${totalAssets} ${t.skinGallery.offlinePreloadSuffix}`}
                 </div>
                 {downloading && (
                   <div className="mt-1.5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
@@ -199,8 +203,8 @@ export function SkinGallery({
                   {downloading
                     ? `${progressPct}%`
                     : isComplete
-                      ? 'Tous les skins téléchargés'
-                      : 'Télécharger tous les skins'}
+                      ? t.skinGallery.allDownloaded
+                      : t.skinGallery.downloadAll}
                 </span>
               </button>
             </div>
@@ -208,7 +212,7 @@ export function SkinGallery({
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-[#8D98A8]">
-              Débloquez les skins en jouant ou achetez-les en boutique ({coins} pièces).
+              {t.skinGallery.unlockHint} ({coins} {t.common.piecesWord}).
             </span>
             <div className="flex flex-wrap items-center gap-2">
               {onOpenShop && (
@@ -218,15 +222,15 @@ export function SkinGallery({
                   className="btn-secondary min-h-[32px] px-2.5 py-1 rounded-lg text-[0.72rem] whitespace-nowrap"
                 >
                   <IconShop className="w-3.5 h-3.5 text-amber-300" />
-                  <span>Ouvrir la boutique</span>
+                  <span>{t.skinGallery.openShop}</span>
                 </button>
               )}
               <div className="inline-flex rounded-lg border border-white/10 bg-[#151822] p-0.5">
                 {(
                   [
-                    ['all', `Tous (${visibleEntries.length})`],
-                    ['unlocked', `Débloqués (${unlockedCount})`],
-                    ['locked', `À débloquer (${lockedCount})`],
+                    ['all', `${t.skinGallery.filterAll} (${visibleEntries.length})`],
+                    ['unlocked', `${t.skinGallery.filterUnlocked} (${unlockedCount})`],
+                    ['locked', `${t.skinGallery.filterLocked} (${lockedCount})`],
                   ] as const
                 ).map(([id, text]) => (
                   <button
@@ -271,10 +275,10 @@ export function SkinGallery({
                 aria-hidden
               />
               {tier === 2 && (
-                <span className="skin-card__tier skin-card__tier--mythic">Mythique</span>
+                <span className="skin-card__tier skin-card__tier--mythic">{t.skinGallery.tierMythic}</span>
               )}
               {tier === 3 && (
-                <span className="skin-card__tier skin-card__tier--legendary">Légendaire</span>
+                <span className="skin-card__tier skin-card__tier--legendary">{t.skinGallery.tierLegendary}</span>
               )}
 
               <span className="skin-card__label">{entry.label}</span>
@@ -289,17 +293,17 @@ export function SkinGallery({
                   )}
                   <span className="leading-tight">
                     {typeof entry.priceCoins === 'number'
-                      ? `${entry.priceCoins} pièces${typeof entry.priceShards === 'number' ? ` · ${entry.priceShards} Éclats` : ''} · ${entry.unlockLabel ?? 'Boutique · Paquets · Forge'}`
-                      : (entry.unlockLabel ?? `Niv. ${entry.requiredLevel} (vous : ${level})`)}
+                      ? `${entry.priceCoins} ${t.common.piecesWord}${typeof entry.priceShards === 'number' ? ` · ${entry.priceShards} ${t.common.shardsWord}` : ''} · ${entry.unlockLabel ?? t.skinGallery.shopPacksForge}`
+                      : (entry.unlockLabel ?? `${t.common.levelShort} ${entry.requiredLevel} (${t.skinGallery.youParen} ${level})`)}
                   </span>
                 </span>
               ) : (
                 <span className="skin-card__lock inline-flex items-center justify-between gap-2 text-[#00D4FF]">
-                  <span>{busyId === entry.id ? '…' : isSelected ? 'Équipé' : 'Équiper'}</span>
+                  <span>{busyId === entry.id ? '…' : isSelected ? t.common.equipped : t.common.equip}</span>
                   {entry.purchased ? (
                     <span className="inline-flex items-center gap-1 text-[0.65rem] text-amber-200 truncate">
                       <IconCoin className="w-3 h-3 shrink-0" />
-                      <span>Acheté</span>
+                      <span>{t.skinGallery.purchased}</span>
                     </span>
                   ) : entry.altUnlock ? (
                     <span className="text-[0.65rem] text-[#8D98A8] truncate">

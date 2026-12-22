@@ -25,7 +25,7 @@ export function Timer({ endsAt, durationMs, active }: TimerProps) {
 
   if (!active || seconds <= 0) return null;
 
-  const color = urgent ? '#fb7185' : progress > 0.45 ? '#22d3ee' : '#fbbf24';
+  const color = urgent ? '#fb7185' : progress > 0.45 ? '#34d399' : '#D4AF37';
 
   return (
     <div className="trick-timer">

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { PublicRoomSummary, TableTheme } from '../types';
+import { useI18n, type Messages } from '../i18n';
 import { IconArrowLeft, IconCards, IconRefresh, IconShuffle } from './Icons';
 
 export interface TableBrowserProps {
@@ -16,22 +17,18 @@ export interface TableBrowserProps {
   onClearError: () => void;
 }
 
-const THEME_META: Record<TableTheme, { label: string; swatch: string }> = {
-  'felt-green': { label: 'Feutre vert', swatch: '#175c3c' },
-  'felt-burgundy': { label: 'Bordeaux', swatch: '#5e1726' },
-  wood: { label: 'Bois ciré', swatch: '#6b4529' },
-  midnight: { label: 'Minuit', swatch: '#16233f' },
-  'sable-royal': { label: 'Sable royal', swatch: '#b78b4b' },
-  emeraude: { label: 'Émeraude', swatch: '#0e6b54' },
-  ardoise: { label: 'Ardoise', swatch: '#3d4756' },
-  'velours-nuit': { label: 'Velours de nuit', swatch: '#3f2259' },
+const THEME_SWATCHES: Record<TableTheme, string> = {
+  'felt-green': '#175c3c',
+  'felt-burgundy': '#5e1726',
+  wood: '#6b4529',
+  midnight: '#16233f',
+  'sable-royal': '#b78b4b',
+  emeraude: '#0e6b54',
+  ardoise: '#3d4756',
+  'velours-nuit': '#3f2259',
 };
 
-function themeMeta(theme: TableTheme) {
-  return THEME_META[theme] ?? THEME_META['felt-green'];
-}
-
-function useAgo(timestamp: number | null): string {
+function useAgo(timestamp: number | null, dict: Messages['tableBrowser']): string {
   const [, tick] = useState(0);
   useEffect(() => {
     if (timestamp == null) return undefined;
@@ -41,9 +38,12 @@ function useAgo(timestamp: number | null): string {
 
   if (timestamp == null) return '';
   const s = Math.max(0, Math.round((Date.now() - timestamp) / 1000));
-  if (s < 2) return 'à l’instant';
-  if (s < 60) return `il y a ${s} s`;
-  return `il y a ${Math.floor(s / 60)} min`;
+  if (s < 2) return dict.justNow;
+  if (s < 60) {
+    return dict.secAgoPrefix ? `${dict.secAgoPrefix} ${s} ${dict.secAgoSuffix}` : `${s}${dict.secAgoSuffix}`;
+  }
+  const m = Math.floor(s / 60);
+  return dict.minAgoPrefix ? `${dict.minAgoPrefix} ${m} ${dict.minAgoSuffix}` : `${m}${dict.minAgoSuffix}`;
 }
 
 function Seats({ filled, total }: { filled: number; total: number }) {
@@ -71,8 +71,13 @@ function RoomCard({
   disabled: boolean;
   onJoin: (code: string) => void;
 }) {
-  const meta = themeMeta(room.tableTheme);
-  const names = room.players.map((p) => (p.isBot ? `${p.name} (bot)` : p.name)).join(' · ');
+  const { t } = useI18n();
+  const swatch = THEME_SWATCHES[room.tableTheme] ?? THEME_SWATCHES['felt-green'];
+  const themeLabel =
+    t.tableBrowser.themes[room.tableTheme] ?? t.tableBrowser.themes['felt-green'];
+  const names = room.players
+    .map((p) => (p.isBot ? `${p.name} (${t.waitingRoom.botTag.toLowerCase()})` : p.name))
+    .join(' · ');
 
   return (
     <li className="studio-card p-4 flex flex-col gap-3 transition hover:border-white/20 min-w-0">
@@ -84,12 +89,12 @@ function RoomCard({
             </span>
             <span
               className="w-2.5 h-2.5 rounded-sm border border-white/25 shrink-0"
-              style={{ backgroundColor: meta.swatch }}
-              title={`Décor : ${meta.label}`}
+              style={{ backgroundColor: swatch }}
+              title={`${t.tableBrowser.themePrefix} ${themeLabel}`}
               aria-hidden
             />
           </div>
-          <p className="mt-0.5 text-xs text-[#8D98A8]">{meta.label}</p>
+          <p className="mt-0.5 text-xs text-[#8D98A8]">{themeLabel}</p>
         </div>
         <div className="text-right shrink-0 flex flex-col items-end gap-1">
           <div className="text-xs font-mono font-bold text-slate-200">
@@ -100,12 +105,12 @@ function RoomCard({
       </div>
 
       <p className="text-xs text-[#B4BECB] truncate" title={names}>
-        {names || 'Table vide'}
+        {names || t.tableBrowser.emptyTable}
       </p>
 
       {room.countdownSecondsLeft != null && (
         <p className="text-xs font-medium text-[#00D4FF]">
-          Démarrage dans {room.countdownSecondsLeft} s
+          {t.tableBrowser.startsInPrefix} {room.countdownSecondsLeft} s
         </p>
       )}
 
@@ -115,7 +120,9 @@ function RoomCard({
         onClick={() => onJoin(room.code)}
         className="btn-primary mt-auto min-h-[42px] py-2 rounded-xl text-sm"
       >
-        Rejoindre · {room.seatsLeft} place{room.seatsLeft > 1 ? 's' : ''}
+        {room.seatsLeft <= 1
+          ? t.tableBrowser.joinSeatSingular
+          : `${t.app.join} · ${room.seatsLeft} ${t.tableBrowser.joinSeatPlural}`}
       </button>
     </li>
   );
@@ -134,7 +141,8 @@ export function TableBrowser({
   onBack,
   onClearError,
 }: TableBrowserProps) {
-  const ago = useAgo(lastUpdated);
+  const { t } = useI18n();
+  const ago = useAgo(lastUpdated, t.tableBrowser);
   const ready = connected && playerName.trim().length > 0;
 
   useEffect(() => {
@@ -153,16 +161,16 @@ export function TableBrowser({
             className="btn-secondary min-h-[42px] px-3.5 rounded-xl text-sm shrink-0"
           >
             <IconArrowLeft className="w-4 h-4" />
-            <span>Accueil</span>
+            <span>{t.common.home}</span>
           </button>
           <h1 className="text-lg sm:text-xl font-display font-bold text-slate-50 text-center truncate min-w-0">
-            Tables ouvertes
+            {t.tableBrowser.title}
           </h1>
           <button
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            aria-label="Actualiser les tables"
+            aria-label={t.tableBrowser.refreshAria}
             className="btn-secondary min-h-[42px] min-w-[42px] px-3 rounded-xl text-sm shrink-0"
           >
             <IconRefresh className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -172,12 +180,12 @@ export function TableBrowser({
         <div className="studio-hero p-4 sm:p-5 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-display font-bold text-slate-50">
-              Entrer sur une table libre
+              {t.tableBrowser.joinFreeTitle}
             </h2>
             <p className="text-xs text-[#B4BECB] mt-0.5">
               {ready
-                ? 'Vous rejoignez aléatoirement une table publique, ou une nouvelle s’ouvre.'
-                : 'Saisissez d’abord un pseudo sur l’accueil.'}
+                ? t.tableBrowser.readyDesc
+                : t.tableBrowser.needNameDesc}
             </p>
           </div>
           <button
@@ -187,7 +195,7 @@ export function TableBrowser({
             className="btn-primary min-h-[44px] px-5 py-2.5 rounded-xl text-sm shrink-0"
           >
             <IconShuffle className="w-4 h-4" />
-            <span>Table au hasard</span>
+            <span>{t.tableBrowser.randomTableBtn}</span>
           </button>
         </div>
 
@@ -202,22 +210,27 @@ export function TableBrowser({
               onClick={onClearError}
               className="shrink-0 underline text-xs hover:text-white"
             >
-              Fermer
+              {t.common.close}
             </button>
           </div>
         )}
 
         <div className="flex items-center justify-between gap-2 mb-3">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8D98A8]">
-            {rooms.length} table{rooms.length > 1 ? 's' : ''} disponible{rooms.length > 1 ? 's' : ''}
+            {rooms.length}{' '}
+            {rooms.length > 1 ? t.tableBrowser.availablePlural : t.tableBrowser.availableSingular}
           </h2>
           <div className="flex items-center gap-2">
-            {ago && <span className="text-xs text-[#8D98A8]">Actualisé {ago}</span>}
+            {ago && (
+              <span className="text-xs text-[#8D98A8]">
+                {t.tableBrowser.updatedLabel} {ago}
+              </span>
+            )}
             <button
               type="button"
               onClick={onRefresh}
               disabled={loading}
-              aria-label="Actualiser les tables"
+              aria-label={t.tableBrowser.refreshAria}
               className="lg:hidden btn-secondary min-h-[32px] min-w-[32px] px-2 rounded-lg text-xs"
             >
               <IconRefresh className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -228,9 +241,9 @@ export function TableBrowser({
         {rooms.length === 0 ? (
           <div className="studio-card p-10 text-center">
             <IconCards className="w-8 h-8 mx-auto mb-3 text-[#8D98A8]" />
-            <p className="text-slate-100 font-semibold">Aucune table ouverte</p>
+            <p className="text-slate-100 font-semibold">{t.tableBrowser.noOpenTables}</p>
             <p className="mt-1 text-xs text-[#8D98A8] max-w-sm mx-auto">
-              Utilisez « Table au hasard » pour ouvrir une table publique immédiatement.
+              {t.tableBrowser.noOpenTablesHint}
             </p>
           </div>
         ) : (

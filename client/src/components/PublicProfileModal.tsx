@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { PublicProfileView } from '../types';
 import { rankStyle } from '../utils/rank';
 import { resolveBattleBannerClass } from '../utils/playerCosmetics';
+import { translateRankLabel, useI18n } from '../i18n';
 import { PlayerAvatar, StyledPlayerName } from './PlayerBadgeParts';
 import { MatchHistoryList } from './MatchHistoryList';
 import { IconCheck, IconTrophy } from './Icons';
@@ -18,12 +19,6 @@ interface PublicProfileModalProps {
   onInspectPlayer?: (userId: string) => void;
 }
 
-const REPORT_REASONS = [
-  'Anti-jeu ou abandon volontaire',
-  'Pseudo ou photo inapproprié',
-  'Comportement suspect / triche',
-];
-
 export function PublicProfileModal({
   profile,
   loading,
@@ -34,18 +29,19 @@ export function PublicProfileModal({
   onReportPlayer,
   onInspectPlayer,
 }: PublicProfileModalProps) {
+  const { locale, t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [showReport, setShowReport] = useState(false);
-  const [reason, setReason] = useState(REPORT_REASONS[0]);
+  const [reason, setReason] = useState<string>(t.publicProfile.reportReasons[0]);
   const [idCopied, setIdCopied] = useState(false);
 
   useEffect(() => {
     setNotice(null);
     setShowReport(false);
-    setReason(REPORT_REASONS[0]);
+    setReason(t.publicProfile.reportReasons[0]);
     setIdCopied(false);
-  }, [profile?.userId]);
+  }, [profile?.userId, t.publicProfile.reportReasons]);
 
   useEffect(() => {
     if (!profile && !loading) return;
@@ -74,13 +70,13 @@ export function PublicProfileModal({
     setNotice(null);
     if (profile.friendStatus === 'none') {
       const res = await onAddFriend(profile.userId);
-      setNotice(res.ok ? 'Demande d’ami envoyée.' : (res.error ?? 'Action impossible.'));
+      setNotice(res.ok ? t.friends.requestSent : (res.error ?? t.publicProfile.actionError));
     } else if (profile.friendStatus === 'pending_in') {
       const ok = await onRespondFriend(profile.userId, 'accept');
-      if (ok) setNotice('Demande acceptée !');
+      if (ok) setNotice(t.publicProfile.acceptedNotice);
     } else if (profile.friendStatus === 'accepted') {
       const ok = await onRespondFriend(profile.userId, 'remove');
-      if (ok) setNotice('Retiré de la liste d’amis.');
+      if (ok) setNotice(t.publicProfile.removedNotice);
     }
     setBusy(false);
   };
@@ -93,9 +89,9 @@ export function PublicProfileModal({
     setBusy(false);
     if (res.ok) {
       setShowReport(false);
-      setNotice('Signalement transmis à la modération.');
+      setNotice(t.publicProfile.reportSent);
     } else {
-      setNotice(res.error ?? 'Impossible d’envoyer le signalement.');
+      setNotice(res.error ?? t.publicProfile.reportError);
     }
   };
 
@@ -113,20 +109,20 @@ export function PublicProfileModal({
       >
         {loading && !profile ? (
           <div className="py-12 text-center text-sm text-[#8D98A8]">
-            Chargement du profil…
+            {t.publicProfile.loading}
           </div>
         ) : profile ? (
           <>
             <div className="flex items-start justify-between gap-3">
               <h2 id="public-profile-title" className="text-base font-display font-bold text-slate-50">
-                Fiche joueur
+                {t.publicProfile.title}
               </h2>
               <button
                 type="button"
                 onClick={onClose}
                 className="btn-secondary min-h-[34px] px-3 rounded-lg text-xs"
               >
-                Fermer
+                {t.common.close}
               </button>
             </div>
 
@@ -148,9 +144,9 @@ export function PublicProfileModal({
                 </div>
                 <div className="text-xs text-[#C8D1DD] mt-1 flex flex-wrap items-center gap-1.5">
                   <IconTrophy className="w-3.5 h-3.5 shrink-0" style={{ color: badge.accentColor }} />
-                  <span className={badge.textClass}>{badge.label}</span>
+                  <span className={badge.textClass}>{translateRankLabel(badge.label, locale)}</span>
                   <span className="text-white/40">·</span>
-                  <span>Niveau {profile.stats.level ?? 1}</span>
+                  <span>{t.common.levelWord} {profile.stats.level ?? 1}</span>
                   {profile.playerTag && (
                     <button
                       type="button"
@@ -160,12 +156,12 @@ export function PublicProfileModal({
                           window.setTimeout(() => setIdCopied(false), 1600);
                         }).catch(() => {});
                       }}
-                      title="Copier l’ID joueur"
+                      title={t.publicProfile.copyIdTitle}
                       className="ml-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/35 hover:bg-black/55 border border-white/15 font-mono text-[0.68rem] text-slate-100 transition"
                     >
                       <span>{profile.playerTag}</span>
                       {idCopied && (
-                        <span className="text-[0.62rem] font-sans text-emerald-300">Copié</span>
+                        <span className="text-[0.62rem] font-sans text-emerald-300">{t.publicProfile.copied}</span>
                       )}
                     </button>
                   )}
@@ -184,21 +180,21 @@ export function PublicProfileModal({
             <div className="grid grid-cols-4 gap-2">
               <div className="studio-subcard p-2.5 text-center">
                 <div className="text-base font-display font-bold text-slate-50 tabular-nums">{games}</div>
-                <div className="text-[0.65rem] text-[#8D98A8]">Parties</div>
+                <div className="text-[0.65rem] text-[#8D98A8]">{t.publicProfile.games}</div>
               </div>
               <div className="studio-subcard p-2.5 text-center">
                 <div className="text-base font-display font-bold text-emerald-400 tabular-nums">{wins}</div>
-                <div className="text-[0.65rem] text-[#8D98A8]">Victoires</div>
+                <div className="text-[0.65rem] text-[#8D98A8]">{t.publicProfile.wins}</div>
               </div>
               <div className="studio-subcard p-2.5 text-center">
                 <div className="text-base font-display font-bold text-slate-100 tabular-nums">{winRate}%</div>
-                <div className="text-[0.65rem] text-[#8D98A8]">Réussite</div>
+                <div className="text-[0.65rem] text-[#8D98A8]">{t.publicProfile.winRate}</div>
               </div>
               <div className="studio-subcard p-2.5 text-center">
                 <div className="text-base font-display font-bold text-amber-300 tabular-nums">
                   {profile.stats.bestWinStreak ?? 0}
                 </div>
-                <div className="text-[0.65rem] text-[#8D98A8]">Meilleure série</div>
+                <div className="text-[0.65rem] text-[#8D98A8]">{t.publicProfile.bestStreak}</div>
               </div>
             </div>
 
@@ -206,7 +202,7 @@ export function PublicProfileModal({
               <div className="flex flex-wrap gap-2">
                 {profile.friendStatus === 'pending_out' ? (
                   <span className="btn-secondary flex-1 min-h-[40px] px-3 rounded-xl text-xs opacity-75">
-                    Invitation envoyée
+                    {t.publicProfile.inviteSent}
                   </span>
                 ) : (
                   <button
@@ -223,10 +219,10 @@ export function PublicProfileModal({
                     {profile.friendStatus === 'accepted' && <IconCheck className="w-3.5 h-3.5" />}
                     <span>
                       {profile.friendStatus === 'none'
-                        ? 'Ajouter en ami'
+                        ? t.publicProfile.addFriend
                         : profile.friendStatus === 'pending_in'
-                          ? 'Accepter l’invitation'
-                          : 'Amis (retirer)'}
+                          ? t.publicProfile.acceptInvite
+                          : t.publicProfile.removeFriend}
                     </span>
                   </button>
                 )}
@@ -236,7 +232,7 @@ export function PublicProfileModal({
                   onClick={() => setShowReport((v) => !v)}
                   className="btn-secondary min-h-[40px] px-3 rounded-xl text-xs text-rose-300"
                 >
-                  Signaler
+                  {t.publicProfile.reportBtn}
                 </button>
               </div>
             )}
@@ -256,13 +252,13 @@ export function PublicProfileModal({
                 className="studio-subcard p-3.5 flex flex-col gap-2.5 animate-fade-in"
               >
                 <label className="text-xs font-semibold text-slate-200">
-                  Motif du signalement
+                  {t.publicProfile.reportReasonLabel}
                   <select
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     className="mt-1.5 w-full px-3 py-2 rounded-xl bg-[#11131B] border border-white/10 text-xs text-slate-100 outline-none focus:border-[#00D4FF]"
                   >
-                    {REPORT_REASONS.map((r) => (
+                    {t.publicProfile.reportReasons.map((r) => (
                       <option key={r} value={r} className="bg-[#171922]">
                         {r}
                       </option>
@@ -275,14 +271,14 @@ export function PublicProfileModal({
                     onClick={() => setShowReport(false)}
                     className="btn-secondary min-h-[34px] px-3 rounded-lg text-xs"
                   >
-                    Annuler
+                    {t.common.cancel}
                   </button>
                   <button
                     type="submit"
                     disabled={busy}
                     className="min-h-[34px] px-3.5 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-500 transition"
                   >
-                    Envoyer
+                    {t.publicProfile.sendReportBtn}
                   </button>
                 </div>
               </form>
@@ -290,14 +286,14 @@ export function PublicProfileModal({
 
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[#8D98A8] mb-2">
-                Dernières parties
+                {t.publicProfile.recentMatches}
               </h3>
               <MatchHistoryList
                 matches={profile.recentMatches}
                 viewerUserId={profile.userId}
                 selfUserId={selfUserId}
                 onInspectPlayer={onInspectPlayer}
-                emptyLabel="Aucune partie publique enregistrée."
+                emptyLabel={t.publicProfile.emptyMatches}
               />
             </div>
           </>

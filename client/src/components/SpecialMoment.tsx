@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Card as CardType } from '../types';
+import { useI18n } from '../i18n';
 import { usePrefs } from '../prefs/PrefsContext';
 import { sfx } from '../audio/sfx';
 import { haptics } from '../utils/haptics';
@@ -197,6 +198,7 @@ function buildPlan(
 }
 
 export function SpecialMoment({ moment, onDone }: SpecialMomentProps) {
+  const { t } = useI18n();
   const { paceMult, fxMult, reducedMotion } = usePrefs();
 
   const [shown, setShown] = useState(0);
@@ -314,13 +316,14 @@ export function SpecialMoment({ moment, onDone }: SpecialMomentProps) {
   const spread = slots <= 3 ? 9 : 8;
   const isFail = moment.kind === 'dumpFail';
   const who = moment.kind === 'triple7' ? moment.winnerName : moment.playerName;
+  const sm = t.gameplayExtras.specialMoment;
 
   const srText =
     moment.kind === 'triple7'
-      ? `Triple 7 : ${who} gagne la partie.`
+      ? `Triple 7 : ${who} ${sm.triple7Sr}`
       : isFail
-        ? `${who} dépose sa main : ${shown} points, plus de 21. Éliminé.`
-        : `${who} dépose sa main : ${shown} points, 21 ou moins. Dépôt réussi.`;
+        ? `${who} ${sm.dumpFailSr.replace('{n}', String(shown))}`
+        : `${who} ${sm.dumpOkSr.replace('{n}', String(shown))}`;
 
   return (
     <div
@@ -351,7 +354,7 @@ export function SpecialMoment({ moment, onDone }: SpecialMomentProps) {
 
         {isDump && (
           <p className="moment-subtitle">
-            <strong>{who}</strong> dépose toute sa main
+            <strong>{who}</strong> {sm.dumpsHandSuffix}
           </p>
         )}
 
@@ -401,7 +404,7 @@ export function SpecialMoment({ moment, onDone }: SpecialMomentProps) {
           <>
             <h2 className="moment-title">TRIPLE 7</h2>
             <p className="moment-subtitle">
-              Victoire immédiate de <strong>{who}</strong>
+              {sm.instantWinOf} <strong>{who}</strong>
             </p>
           </>
         ) : (
@@ -414,7 +417,7 @@ export function SpecialMoment({ moment, onDone }: SpecialMomentProps) {
             </div>
             {revealed && (
               <span className="moment-verdict" data-tone={isFail ? 'ko' : 'ok'}>
-                {isFail ? '> 21 · Éliminé' : '≤ 21 · Dépôt réussi'}
+                {isFail ? sm.verdictFail : sm.verdictOk}
               </span>
             )}
           </>

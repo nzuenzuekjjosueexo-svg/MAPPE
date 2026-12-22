@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { CosmeticCatalogueAck, CosmeticEntryView, PackKind } from '../types';
 import { resolveSkin, skinProps } from '../utils/skins';
 import { preloadSkinGalleryPreviews, preloadSkinPack } from '../utils/skinPreloader';
+import { localizeCosmeticEntry, useI18n } from '../i18n';
 import {
   IconArrowLeft,
   IconCheck,
@@ -38,12 +39,6 @@ export interface CosmeticShopProps {
 type ShopMainTab = 'skins' | 'packs' | 'guide';
 type ShopFilter = 'all' | 'for_sale' | 'affordable' | 'owned';
 
-const TIER_LABELS: Record<1 | 2 | 3, string> = {
-  1: 'Palier I',
-  2: 'Palier II',
-  3: 'Palier III',
-};
-
 export function CosmeticShop({
   connected,
   coins,
@@ -58,6 +53,12 @@ export function CosmeticShop({
   onClearError,
   onBack,
 }: CosmeticShopProps) {
+  const { locale, t } = useI18n();
+  const tierLabels: Record<1 | 2 | 3, string> = {
+    1: t.shop.tierLabels.t1,
+    2: t.shop.tierLabels.t2,
+    3: t.shop.tierLabels.t3,
+  };
   const [mainTab, setMainTab] = useState<ShopMainTab>('skins');
   const [filter, setFilter] = useState<ShopFilter>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -86,8 +87,10 @@ export function CosmeticShop({
 
   const entries = useMemo<CosmeticEntryView[]>(() => {
     const raw = cosmetics?.skins ?? [];
-    return raw.filter((e) => !resolveSkin(e.id).placeholder && e.id !== 'aucun');
-  }, [cosmetics?.skins]);
+    return raw
+      .filter((e) => !resolveSkin(e.id).placeholder && e.id !== 'aucun')
+      .map((e) => localizeCosmeticEntry(e, locale));
+  }, [cosmetics?.skins, locale]);
 
   const weeklyDealEntry = useMemo(() => {
     const dealId = cosmetics?.weeklyDeal?.skinId;
@@ -148,13 +151,13 @@ export function CosmeticShop({
         tone: 'ok',
         text:
           currency === 'shards'
-            ? `Skin « ${entry.label} » forgé avec vos Éclats !`
-            : `Skin « ${entry.label} » acheté ! Vous pouvez maintenant l’équiper.`,
+            ? `${t.shop.skinForgedPrefix} ${entry.label} ${t.shop.skinForgedSuffix}`
+            : `${t.shop.skinBoughtPrefix} ${entry.label} ${t.shop.skinBoughtSuffix}`,
       });
     } else {
       setFeedback({
         tone: 'err',
-        text: res.error ?? 'Impossible de finaliser cette opération.',
+        text: res.error ?? t.shop.skinOpErr,
       });
     }
   };
@@ -171,7 +174,7 @@ export function CosmeticShop({
     } else {
       setFeedback({
         tone: 'err',
-        text: res.error ?? 'Impossible d’acheter ce paquet pour le moment.',
+        text: res.error ?? t.shop.packBuyErr,
       });
     }
   };
@@ -186,7 +189,7 @@ export function CosmeticShop({
     if (ok) {
       setFeedback({
         tone: 'ok',
-        text: `Skin « ${entry.label} » équipé pour vos prochaines parties.`,
+        text: `${t.shop.skinEquippedPrefix} ${entry.label} ${t.shop.skinEquippedSuffix}`,
       });
     }
   };
@@ -206,18 +209,18 @@ export function CosmeticShop({
             className="hidden lg:inline-flex order-1 btn-secondary min-h-[40px] px-3 rounded-xl text-xs sm:text-sm shrink-0 whitespace-nowrap"
           >
             <IconArrowLeft className="w-4 h-4" />
-            <span>Retour</span>
+            <span>{t.common.back}</span>
           </button>
 
           <h1 className="order-3 sm:order-2 w-full sm:w-auto sm:flex-1 min-w-0 text-base sm:text-xl font-display font-extrabold text-slate-50 flex items-center gap-2">
             <IconShop className="w-5 h-5 text-amber-300 shrink-0" />
-            <span className="truncate">Boutique</span>
+            <span className="truncate">{t.nav.shop}</span>
           </h1>
 
           <div className="order-2 sm:order-3 flex items-center gap-2 shrink-0">
             <div
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#151822] border border-amber-400/35"
-              aria-label={`Solde : ${effectiveCoins} pièces d'or`}
+              aria-label={`${t.shop.coinsBalanceAria} ${effectiveCoins}`}
             >
               <IconCoin className="w-4 h-4 text-amber-300 shrink-0" />
               <span className="text-sm font-display font-extrabold text-amber-300 tabular-nums">
@@ -227,7 +230,7 @@ export function CosmeticShop({
 
             <div
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#151822] border border-fuchsia-400/35"
-              aria-label={`Solde : ${effectiveShards} Éclats`}
+              aria-label={`${t.shop.shardsBalanceAria} ${effectiveShards}`}
             >
               <IconShard className="w-4 h-4 text-fuchsia-300 shrink-0" />
               <span className="text-sm font-display font-extrabold text-fuchsia-300 tabular-nums">
@@ -242,7 +245,7 @@ export function CosmeticShop({
             role="status"
             className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200"
           >
-            Hors ligne — reconnexion au serveur en cours…
+            {t.profile.offlineReconnecting}
           </div>
         )}
 
@@ -250,7 +253,7 @@ export function CosmeticShop({
         <div
           className="grid grid-cols-3 gap-1 seg-track"
           role="tablist"
-          aria-label="Sections de la boutique"
+          aria-label={t.shop.sectionsAria}
         >
           <button
             type="button"
@@ -260,7 +263,7 @@ export function CosmeticShop({
             onClick={() => setMainTab('skins')}
             className="seg-btn min-h-[40px] py-2 px-2 text-xs sm:text-sm"
           >
-            Skins ({counts.all})
+            {t.shop.tabSkins} ({counts.all})
           </button>
           <button
             type="button"
@@ -270,7 +273,7 @@ export function CosmeticShop({
             onClick={() => setMainTab('packs')}
             className="seg-btn min-h-[40px] py-2 px-2 text-xs sm:text-sm flex items-center justify-center gap-1.5"
           >
-            <span>Paquets &amp; Forge</span>
+            <span>{t.shop.tabPacks}</span>
             {pendingCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-md bg-amber-400 text-[#09121B] text-[0.65rem] font-extrabold leading-none tabular-nums">
                 {pendingCount}
@@ -285,7 +288,7 @@ export function CosmeticShop({
             onClick={() => setMainTab('guide')}
             className="seg-btn min-h-[40px] py-2 px-2 text-xs sm:text-sm"
           >
-            Infos &amp; Gains
+            {t.shop.tabGuide}
           </button>
         </div>
 
@@ -308,7 +311,7 @@ export function CosmeticShop({
               }}
               className="shrink-0 underline text-xs hover:text-white cursor-pointer"
             >
-              Fermer
+              {t.common.close}
             </button>
           </div>
         )}
@@ -318,7 +321,7 @@ export function CosmeticShop({
             {weeklyDealEntry && !weeklyDealEntry.unlocked && (
               <div className="studio-subcard p-3.5 border-amber-400/35 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="text-amber-200">
-                  Offre de la semaine (-{cosmetics?.weeklyDeal?.discountPercent ?? 20}%) :{' '}
+                  {t.shop.weeklyDeal} (-{cosmetics?.weeklyDeal?.discountPercent ?? 20}%) :{' '}
                   <strong className="text-slate-50">{weeklyDealEntry.label}</strong>
                 </div>
                 {typeof weeklyDealEntry.priceCoins === 'number' && (
@@ -334,7 +337,7 @@ export function CosmeticShop({
                     className="btn-primary min-h-[34px] px-3 rounded-lg text-xs font-bold whitespace-nowrap disabled:opacity-45"
                   >
                     <IconCoin className="w-3.5 h-3.5 shrink-0" />
-                    <span className="tabular-nums">{weeklyDealEntry.priceCoins} pièces</span>
+                    <span className="tabular-nums">{weeklyDealEntry.priceCoins} {t.common.piecesWord}</span>
                   </button>
                 )}
               </div>
@@ -343,14 +346,14 @@ export function CosmeticShop({
             <div
               className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl bg-[#11131B] border border-white/10"
               role="tablist"
-              aria-label="Filtrer les skins"
+              aria-label={t.shop.filterAria}
             >
               {(
                 [
-                  ['all', `Tous (${counts.all})`],
-                  ['for_sale', `À débloquer (${counts.forSale})`],
-                  ['affordable', `Abordables (${counts.affordable})`],
-                  ['owned', `Possédés (${counts.owned})`],
+                  ['all', `${t.shop.filterAll} (${counts.all})`],
+                  ['for_sale', `${t.shop.filterForSale} (${counts.forSale})`],
+                  ['affordable', `${t.shop.filterAffordable} (${counts.affordable})`],
+                  ['owned', `${t.shop.filterOwned} (${counts.owned})`],
                 ] as const
               ).map(([tabId, label]) => (
                 <button
@@ -373,17 +376,17 @@ export function CosmeticShop({
 
             {!cosmetics ? (
               <div className="studio-card p-8 text-center text-sm text-[#8D98A8]">
-                Chargement du catalogue de skins…
+                {t.shop.loadingCatalog}
               </div>
             ) : filteredEntries.length === 0 ? (
               <div className="studio-card p-7 text-center space-y-2">
                 <p className="text-sm font-semibold text-slate-200">
-                  Aucun skin ne correspond à ce filtre pour le moment.
+                  {t.shop.noSkinsMatch}
                 </p>
                 <p className="text-xs text-[#8D98A8]">
                   {filter === 'affordable'
-                    ? 'Remportez des parties, ouvrez votre cadeau quotidien ou des Paquets Mystères pour accumuler pièces et Éclats.'
-                    : 'Consultez l’onglet Tous pour parcourir la collection complète.'}
+                    ? t.shop.noSkinsAffordableHint
+                    : t.shop.noSkinsDefaultHint}
                 </p>
                 <div className="pt-2">
                   <button
@@ -391,7 +394,7 @@ export function CosmeticShop({
                     onClick={() => setFilter('all')}
                     className="btn-secondary min-h-[40px] px-4 rounded-xl text-xs"
                   >
-                    Afficher tous les skins
+                    {t.shop.showAllSkins}
                   </button>
                 </div>
               </div>
@@ -410,8 +413,8 @@ export function CosmeticShop({
                   const isBusyShards = busyId === `${entry.id}:shards`;
                   const isBusyEquip = busyId === entry.id;
                   const anyBusy = busyId !== null || packBusy !== null;
-                  const unlockMeta = entry.unlockLabel ?? `Niveau ${entry.requiredLevel}`;
-                  const tierLabel = entry.tier ? TIER_LABELS[entry.tier] : null;
+                  const unlockMeta = entry.unlockLabel ?? `${t.common.levelWord} ${entry.requiredLevel}`;
+                  const tierLabel = entry.tier ? tierLabels[entry.tier] : null;
 
                   return (
                     <article
@@ -450,7 +453,7 @@ export function CosmeticShop({
                                 entry.purchased ? 'text-amber-200' : 'text-emerald-300',
                               ].join(' ')}
                             >
-                              {entry.purchased ? 'Collection' : 'Débloqué'}
+                              {entry.purchased ? t.shop.collectionBadge : t.shop.unlockedBadge}
                             </span>
                           ) : tierLabel ? (
                             <span className="text-[0.68rem] font-semibold text-[#8D98A8] shrink-0">
@@ -474,10 +477,10 @@ export function CosmeticShop({
                           <span className="truncate">
                             {isOwned
                               ? entry.purchased
-                                ? 'Obtenu en boutique, forge ou paquet'
+                                ? t.shop.obtainedInShop
                                 : entry.requiredLevel <= 1 && !entry.altUnlock && !entry.achievementId
-                                  ? 'Inclus dès le départ'
-                                  : `Débloqué · ${unlockMeta}`
+                                  ? t.shop.includedFromStart
+                                  : `${t.shop.unlockedBadge} · ${unlockMeta}`
                               : unlockMeta}
                           </span>
                         </div>
@@ -492,7 +495,7 @@ export function CosmeticShop({
                               className="w-full min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold bg-[#00D4FF]/15 border border-[#00D4FF]/55 text-[#7CEBFF] flex items-center justify-center gap-1.5 cursor-default"
                             >
                               <IconCheck className="w-4 h-4 shrink-0" />
-                              <span>Équipé</span>
+                              <span>{t.common.equipped}</span>
                             </button>
                           ) : (
                             <button
@@ -501,7 +504,7 @@ export function CosmeticShop({
                               onClick={() => void handleEquip(entry)}
                               className="btn-secondary w-full min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-45"
                             >
-                              {isBusyEquip ? 'Application…' : 'Équiper'}
+                              {isBusyEquip ? t.common.applying : t.common.equip}
                             </button>
                           )
                         ) : (
@@ -519,7 +522,7 @@ export function CosmeticShop({
                               >
                                 <IconCoin className="w-3.5 h-3.5 shrink-0 text-amber-300" />
                                 <span className="tabular-nums">
-                                  {isBusyCoins ? 'Achat…' : `${priceCoins} pièces`}
+                                  {isBusyCoins ? t.shop.buying : `${priceCoins} ${t.common.piecesWord}`}
                                 </span>
                                 {discountPct > 0 && typeof entry.basePriceCoins === 'number' && (
                                   <span className="line-through opacity-60 text-[0.65rem] tabular-nums">
@@ -542,7 +545,7 @@ export function CosmeticShop({
                               >
                                 <IconShard className="w-3.5 h-3.5 shrink-0 text-fuchsia-300" />
                                 <span className="tabular-nums">
-                                  {isBusyShards ? 'Forge…' : `Forger · ${priceShards}`}
+                                  {isBusyShards ? t.shop.forging : `${t.shop.forgeAction} · ${priceShards}`}
                                 </span>
                               </button>
                             )}
@@ -564,10 +567,10 @@ export function CosmeticShop({
                 <div className="min-w-0">
                   <h2 className="text-sm sm:text-base font-display font-bold text-slate-50 flex items-center gap-2">
                     <IconPack className="w-4 h-4 text-[#00D4FF] shrink-0" />
-                    <span>Paquets Mystères</span>
+                    <span>{t.shop.packsTitle}</span>
                   </h2>
                   <p className="text-xs text-[#B4BECB] mt-0.5 tabular-nums">
-                    4 taps par palier (réinitialisés à chaque montée) · Rare 50% · Super Rare 28% · Épique 15% · Mythique 5% · Légendaire 2%
+                    {t.shop.packsOddsHint}
                   </p>
                 </div>
 
@@ -584,8 +587,8 @@ export function CosmeticShop({
                     <IconPack className="w-3.5 h-3.5 shrink-0" />
                     <span className="tabular-nums">
                       {pendingCount > 0
-                        ? `Ouvrir mes paquets (${pendingCount})`
-                        : 'Aucun paquet en attente'}
+                        ? `${t.shop.openMyPacks} (${pendingCount})`
+                        : t.shop.noPendingPacks}
                     </span>
                   </button>
                 )}
@@ -595,13 +598,13 @@ export function CosmeticShop({
                 <div className="studio-subcard p-4 flex flex-col justify-between gap-3">
                   <div className="space-y-1">
                     <div className="text-sm font-display font-bold text-slate-50">
-                      Paquet Mystère Standard
+                      {t.shop.buyStandardBtn}
                     </div>
                     <p className="text-xs text-[#8D98A8] leading-snug">
-                      De Rare à Légendaire · Contient pièces, XP, Éclats et skins/cosmétiques.
+                      {t.shop.standardPackDesc}
                     </p>
                     <div className="text-[0.7rem] text-[#7CEBFF] font-semibold tabular-nums">
-                      Limite quotidienne : {standardRemaining}/{packShop?.maxDailyShopPacks ?? 2} restant aujourd’hui
+                      {t.shop.dailyLimitLabel}: {standardRemaining}/{packShop?.maxDailyShopPacks ?? 2} {t.shop.remainingTodaySuffix}
                     </div>
                   </div>
                   <button
@@ -621,10 +624,10 @@ export function CosmeticShop({
                     <IconCoin className="w-3.5 h-3.5 shrink-0" />
                     <span className="tabular-nums">
                       {packBusy === 'standard'
-                        ? 'Achat…'
+                        ? t.shop.buying
                         : standardRemaining <= 0
-                          ? 'Épuisé aujourd’hui'
-                          : `Acheter · ${standardPrice} pièces`}
+                          ? t.shop.soldOutToday
+                          : `${t.shop.buyAction} · ${standardPrice} ${t.common.piecesWord}`}
                     </span>
                   </button>
                 </div>
@@ -632,13 +635,13 @@ export function CosmeticShop({
                 <div className="studio-subcard p-4 border-violet-400/35 flex flex-col justify-between gap-3">
                   <div className="space-y-1">
                     <div className="text-sm font-display font-bold text-violet-200">
-                      Paquet Mystère Épique+
+                      {t.shop.buyEpicBtn}
                     </div>
                     <p className="text-xs text-[#8D98A8] leading-snug">
-                      Épique minimum garanti · Hautes chances de skins complets et d’Éclats.
+                      {t.shop.epicPackDesc}
                     </p>
                     <div className="text-[0.7rem] text-violet-300 font-semibold tabular-nums">
-                      Offre hebdomadaire : {epicRemaining}/{packShop?.maxWeeklyPrestigePacks ?? 1} restant cette semaine
+                      {t.shop.weeklyOfferLabel}: {epicRemaining}/{packShop?.maxWeeklyPrestigePacks ?? 1} {t.shop.remainingWeekSuffix}
                     </div>
                   </div>
                   <button
@@ -658,10 +661,10 @@ export function CosmeticShop({
                     <IconCoin className="w-3.5 h-3.5 shrink-0" />
                     <span className="tabular-nums">
                       {packBusy === 'epic_plus'
-                        ? 'Achat…'
+                        ? t.shop.buying
                         : epicRemaining <= 0
-                          ? 'Épuisé cette semaine'
-                          : `Acheter · ${epicPrice} pièces`}
+                          ? t.shop.soldOutWeek
+                          : `${t.shop.buyAction} · ${epicPrice} ${t.common.piecesWord}`}
                     </span>
                   </button>
                 </div>
@@ -672,10 +675,10 @@ export function CosmeticShop({
               <div className="min-w-0 space-y-1">
                 <h3 className="text-sm font-display font-bold text-fuchsia-200 flex items-center gap-2">
                   <IconShard className="w-4 h-4 text-fuchsia-300 shrink-0" />
-                  <span>Forge aux Éclats</span>
+                  <span>{t.shop.forgeTitle}</span>
                 </h3>
                 <p className="text-xs text-[#B4BECB] leading-relaxed">
-                  Vos Éclats ({effectiveShards}) proviennent des Paquets Mystères, des doublons convertis et du Cadeau quotidien. Utilisez-les depuis l’onglet Skins pour forger n’importe quel skin verrouillé.
+                  {t.shop.forgeBodyPrefix} ({effectiveShards}) {t.shop.forgeBodySuffix}
                 </p>
               </div>
               <button
@@ -686,7 +689,7 @@ export function CosmeticShop({
                 }}
                 className="btn-secondary min-h-[38px] px-3.5 rounded-xl text-xs text-fuchsia-200 border-fuchsia-400/35 shrink-0"
               >
-                Voir les skins forgeables
+                {t.shop.viewForgeableBtn}
               </button>
             </section>
           </div>
@@ -697,24 +700,24 @@ export function CosmeticShop({
             <section className="studio-card p-4 space-y-2">
               <h2 className="text-sm font-display font-bold text-slate-50 flex items-center gap-2">
                 <IconCoin className="w-4 h-4 text-amber-300 shrink-0" />
-                <span>Gagner des pièces</span>
+                <span>{t.shop.earnCoinsTitle}</span>
               </h2>
               <ul className="space-y-1.5 text-xs text-[#B4BECB]">
                 <li className="flex justify-between gap-2">
-                  <span>Victoire en ligne</span>
-                  <span className="font-bold text-amber-300 tabular-nums">+20 pièces</span>
+                  <span>{t.shop.earnOnlineWin}</span>
+                  <span className="font-bold text-amber-300 tabular-nums">{t.shop.rewardOnlineWinVal}</span>
                 </li>
                 <li className="flex justify-between gap-2">
-                  <span>Victoire par Tout déposer</span>
-                  <span className="font-bold text-amber-300 tabular-nums">+5 bonus</span>
+                  <span>{t.shop.earnDumpAll}</span>
+                  <span className="font-bold text-amber-300 tabular-nums">{t.shop.rewardDumpAllVal}</span>
                 </li>
                 <li className="flex justify-between gap-2">
-                  <span>Triple 7 / Kora / Rafale / Carnage</span>
-                  <span className="font-bold text-amber-300 tabular-nums">+10 bonus</span>
+                  <span>{t.shop.earnSpecialBonus}</span>
+                  <span className="font-bold text-amber-300 tabular-nums">{t.shop.rewardSpecialVal}</span>
                 </li>
                 <li className="flex justify-between gap-2">
-                  <span>Victoire solo face aux robots</span>
-                  <span className="font-bold text-amber-300 tabular-nums">+5 (5/jour max)</span>
+                  <span>{t.shop.earnSoloWin}</span>
+                  <span className="font-bold text-amber-300 tabular-nums">{t.shop.rewardSoloVal}</span>
                 </li>
               </ul>
             </section>
@@ -722,25 +725,25 @@ export function CosmeticShop({
             <section className="studio-card p-4 space-y-2">
               <h2 className="text-sm font-display font-bold text-slate-50 flex items-center gap-2">
                 <IconGift className="w-4 h-4 text-[#00D4FF] shrink-0" />
-                <span>Cadeau quotidien &amp; Paquets</span>
+                <span>{t.shop.dailyPacksTitle}</span>
               </h2>
               <ul className="space-y-1.5 text-xs text-[#B4BECB] leading-relaxed">
-                <li>• Cadeau quotidien gratuit chaque jour : pièces (≤ 100), Éclats (≤ 50) ou paquets sans répétition directe.</li>
-                <li>• Méga Paquet garanti tous les 7 jours de cadeaux quotidiens.</li>
-                <li>• Paquets du jour en jouant : 1re, 3e et 6e victoires + 3/3 défis quotidiens.</li>
+                <li>{t.shop.dailyPackBullet1}</li>
+                <li>{t.shop.dailyPackBullet2}</li>
+                <li>{t.shop.dailyPackBullet3}</li>
               </ul>
             </section>
 
             <section className="studio-card p-4 space-y-2 md:col-span-2">
               <h2 className="text-sm font-display font-bold text-slate-50 flex items-center gap-2">
                 <IconTrophy className="w-4 h-4 text-emerald-300 shrink-0" />
-                <span>Skins exclusifs de série active</span>
+                <span>{t.shop.streakSkinsTitle}</span>
               </h2>
               <p className="text-xs text-[#B4BECB] leading-relaxed">
-                Disputez au moins une partie par jour pour débloquer les apparences de fidélité :{' '}
-                <strong className="text-teal-300">Aurore Boréale (3 jours)</strong>,{' '}
-                <strong className="text-amber-300">Cosmos Doré (7 jours)</strong> et{' '}
-                <strong className="text-orange-300">Phénix Impérial (14 jours)</strong>.
+                {t.shop.streakSkinsIntro}{' '}
+                <strong className="text-teal-300">{t.shop.streakSkin3}</strong>,{' '}
+                <strong className="text-amber-300">{t.shop.streakSkin7}</strong>,{' '}
+                <strong className="text-orange-300">{t.shop.streakSkin14}</strong>.
               </p>
             </section>
           </div>

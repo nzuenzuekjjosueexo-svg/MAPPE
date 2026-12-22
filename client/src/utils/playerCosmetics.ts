@@ -7,6 +7,7 @@ import type {
   TrickFxId,
   UserStats,
 } from '../types';
+import type { Locale } from '../prefs/prefs';
 
 export interface NameStyleMeta {
   id: NameStyleId;
@@ -68,6 +69,22 @@ export const PLAYER_TITLE_LABELS: Record<PlayerTitleId, string | null> = {
   'habitue-table': 'Habitué du Feutre',
 };
 
+export const PLAYER_TITLE_LABELS_EN: Record<PlayerTitleId, string | null> = {
+  aucun: null,
+  apprenti: 'Table Apprentice',
+  'roi-du-3': 'Master of 3',
+  'tout-ou-rien': 'All or Nothing',
+  'chasseur-de-7': 'Seven Hunter',
+  stratege: 'Sharp Tactician',
+  'maitre-kora': 'Kora King',
+  legende: 'Legend of La Mappe',
+  'vainqueur-777': 'Triple Seven',
+  'as-du-21': 'Ace of 21',
+  'dompteur-kora': 'Tamer of 3',
+  centurion: 'Centurion',
+  'habitue-table': 'Felt Regular',
+};
+
 export const AVATAR_FRAME_CLASSES: Record<AvatarFrameId, string> = {
   aucun: 'avatar-frame--aucun',
   cyan: 'avatar-frame--cyan',
@@ -116,9 +133,14 @@ export function resolveNameStyleSwatch(id?: NameStyleId | string | null): string
   return NAME_STYLE_META.classique.swatch;
 }
 
-export function resolvePlayerTitleLabel(id?: PlayerTitleId | string | null): string | null {
+export function resolvePlayerTitleLabel(
+  id?: PlayerTitleId | string | null,
+  locale: Locale = 'fr',
+): string | null {
   if (id && id in PLAYER_TITLE_LABELS) {
-    return PLAYER_TITLE_LABELS[id as PlayerTitleId];
+    return locale === 'en'
+      ? PLAYER_TITLE_LABELS_EN[id as PlayerTitleId]
+      : PLAYER_TITLE_LABELS[id as PlayerTitleId];
   }
   return null;
 }
@@ -151,12 +173,28 @@ export function formatLiveBattleStatLabel(
   statId: BattleStatId | string | null | undefined,
   stats: Pick<UserStats, 'trophies' | 'wins' | 'level' | 'triple7Wins' | 'dumpAllWins'> | null | undefined,
   levelFallback = 1,
+  locale: Locale = 'fr',
 ): string {
   const trophies = stats?.trophies ?? 0;
   const wins = stats?.wins ?? 0;
   const level = stats?.level ?? levelFallback;
   const triple7Wins = stats?.triple7Wins ?? 0;
   const dumpAllWins = stats?.dumpAllWins ?? 0;
+  if (locale === 'en') {
+    switch (statId) {
+      case 'wins':
+        return `${wins} win${wins === 1 ? '' : 's'}`;
+      case 'level':
+        return `Lv. ${level}`;
+      case 'triple7':
+        return `${triple7Wins} Triple 7`;
+      case 'dumpAll':
+        return `${dumpAllWins} Dump all`;
+      case 'trophies':
+      default:
+        return `${trophies} trophies`;
+    }
+  }
   switch (statId) {
     case 'wins':
       return `${wins} victoire${wins > 1 ? 's' : ''}`;

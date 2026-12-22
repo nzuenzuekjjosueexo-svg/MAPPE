@@ -1,6 +1,7 @@
 import type { AccountStatus, RankInfo, XpProgress } from '../types';
 import type { ExtendedAppView } from '../hooks/useGame';
 import { haptics } from '../utils/haptics';
+import { useI18n } from '../i18n';
 import { BrandLogo } from './BrandLogo';
 import {
   IconArrowLeft,
@@ -57,18 +58,19 @@ export function MobileTopBar({
   onOpenRules,
   onOpenSettings,
 }: MobileTopBarProps) {
+  const { t } = useI18n();
   const xpPct = xpProgress
     ? Math.max(6, Math.min(100, Math.round(xpProgress.fraction * 100)))
     : Math.min(100, Math.max(12, (level * 17) % 100));
   const xpLabel = xpProgress
     ? xpProgress.isMaxLevel
-      ? `Niv. ${level} max`
-      : `Niv. ${level} · ${xpProgress.xpIntoLevel}/${xpProgress.xpForNextLevel}`
-    : `Niv. ${level}`;
+      ? `${t.common.levelShort} ${level} ${t.common.max.toLowerCase()}`
+      : `${t.common.levelShort} ${level} · ${xpProgress.xpIntoLevel}/${xpProgress.xpForNextLevel}`
+    : `${t.common.levelShort} ${level}`;
 
   return (
     <header
-      className="sticky top-0 z-30 bg-[#0b0f12]/90 backdrop-blur-xl border-b border-white/[0.07]"
+      className="sticky top-0 z-30 bg-[#070b0d]/92 backdrop-blur-xl border-b border-white/[0.075]"
       style={{
         paddingTop: 'var(--sat)',
         paddingLeft: 'max(0.75rem, var(--sal))',
@@ -89,7 +91,7 @@ export function MobileTopBar({
               <IconArrowLeft className="w-4 h-4" />
             </span>
             <span className="text-sm font-display font-bold tracking-tight truncate">
-              Tables ouvertes
+              {t.nav.openTables}
             </span>
           </button>
         ) : (
@@ -99,7 +101,7 @@ export function MobileTopBar({
               haptics.buzz('select');
               onNavigate('profile');
             }}
-            aria-label="Voir ma progression"
+            aria-label={t.nav.viewProgressAria}
             className="inline-flex items-center gap-2.5 min-h-[40px] max-w-[52vw] sm:max-w-[240px] flex-1 sm:flex-none active:scale-[0.98] transition-transform min-w-0"
           >
             <span className="w-7 h-7 rounded-lg bg-emerald-500/12 border border-[#D4AF37]/30 grid place-items-center text-[11px] font-mono font-bold text-[#f3dfb0] tabular-nums shrink-0">
@@ -127,7 +129,7 @@ export function MobileTopBar({
               haptics.buzz('select');
               onNavigate('shop');
             }}
-            aria-label="Éclats — ouvrir la boutique"
+            aria-label={t.nav.shardsShopAria}
             className="inline-flex items-center h-9 px-2 gap-1.5 rounded-lg hover:bg-white/[0.06] text-xs font-mono font-semibold text-slate-200 tabular-nums transition active:scale-95 disabled:opacity-45 whitespace-nowrap"
           >
             <IconShard className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
@@ -141,7 +143,7 @@ export function MobileTopBar({
               haptics.buzz('select');
               onNavigate('shop');
             }}
-            aria-label="Pièces — ouvrir la boutique"
+            aria-label={t.nav.coinsShopAria}
             className="inline-flex items-center h-9 px-2 gap-1.5 rounded-lg hover:bg-white/[0.06] text-xs font-mono font-semibold text-[#f3dfb0] tabular-nums transition active:scale-95 disabled:opacity-45 whitespace-nowrap"
           >
             <IconCoin className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
@@ -156,7 +158,7 @@ export function MobileTopBar({
                 haptics.buzz('select');
                 onOpenFriends();
               }}
-              aria-label="Amis"
+              aria-label={t.nav.friends}
               className="relative w-8 h-8 rounded-lg btn-secondary shrink-0"
             >
               <IconUser className="w-4 h-4" />
@@ -172,7 +174,7 @@ export function MobileTopBar({
                 haptics.buzz('select');
                 onOpenRules();
               }}
-              aria-label="Règles du jeu"
+              aria-label={t.nav.rules}
               className="w-8 h-8 rounded-lg btn-secondary shrink-0"
             >
               <IconHelp className="w-4 h-4" />
@@ -183,7 +185,7 @@ export function MobileTopBar({
                 haptics.buzz('select');
                 onOpenSettings();
               }}
-              aria-label="Réglages"
+              aria-label={t.nav.settings}
               className="w-8 h-8 rounded-lg btn-secondary shrink-0"
             >
               <IconSliders className="w-4 h-4" />
@@ -212,6 +214,7 @@ export function MobileBottomNav({
   dailyGiftAvailable = false,
   onNavigate,
 }: MobileBottomNavProps) {
+  const { t } = useI18n();
   const normalized: HubView =
     activeView === 'tables' ? 'home' : ((activeView as HubView) ?? 'home');
 
@@ -226,33 +229,33 @@ export function MobileBottomNav({
   }> = [
     {
       id: 'shop',
-      label: 'Boutique',
+      label: t.nav.shop,
       disabled: !connected,
       badge: pendingPacksCount > 0 ? pendingPacksCount : undefined,
       icon: () => <IconShop className="w-5 h-5" />,
     },
     {
       id: 'profile',
-      label: 'Profil',
+      label: t.nav.profile,
       dot: dailyGiftAvailable,
       icon: () => <IconUser className="w-5 h-5" />,
     },
     {
       id: 'home',
-      label: 'Jouer',
+      label: t.nav.play,
       center: true,
       icon: () => <BrandLogo className="w-full h-full rounded-xl" alt="La Mappe" />,
     },
     {
       id: 'leaderboard',
-      label: 'Classement',
+      label: t.nav.leaderboard,
       disabled: !connected,
       dot: hasPendingSeasonReward,
       icon: () => <IconMedal className="w-5 h-5" />,
     },
     {
       id: 'tournaments',
-      label: 'Tournois',
+      label: t.nav.tournaments,
       disabled: !connected,
       dot: hasPendingSeasonReward,
       icon: () => <IconTrophy className="w-5 h-5" />,
@@ -261,8 +264,8 @@ export function MobileBottomNav({
 
   return (
     <nav
-      aria-label="Navigation principale"
-      className="fixed bottom-0 inset-x-0 z-40 bg-[#0b0f12]/94 backdrop-blur-xl border-t border-white/[0.08]"
+      aria-label={t.nav.mainNavAria}
+      className="fixed bottom-0 inset-x-0 z-40 bg-[#070b0d]/95 backdrop-blur-xl border-t border-[#D4AF37]/[0.14]"
       style={{
         paddingBottom: 'var(--sab)',
         paddingLeft: 'var(--sal)',
@@ -287,10 +290,10 @@ export function MobileBottomNav({
               >
                 <span
                   className={[
-                    'absolute -top-4 w-11 h-11 rounded-xl overflow-hidden border transition-all duration-150',
+                    'absolute -top-4 w-12 h-12 rounded-2xl overflow-hidden border-2 transition-all duration-150 bg-[#091214]',
                     isActive
-                      ? 'border-[#D4AF37]/80 shadow-[0_6px_22px_rgba(16,185,129,0.28)] scale-105'
-                      : 'border-white/15 opacity-90 group-hover:opacity-100',
+                      ? 'border-[#f3dfb0]/85 shadow-[0_8px_24px_rgba(16,185,129,0.36),0_0_0_2px_rgba(16,185,129,0.28)] scale-105'
+                      : 'border-white/20 opacity-95 group-hover:opacity-100',
                   ].join(' ')}
                 >
                   {tab.icon(isActive)}

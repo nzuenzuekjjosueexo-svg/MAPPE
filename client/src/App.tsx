@@ -17,6 +17,7 @@ import {
 } from './components/MobileAppChrome';
 import type { PackKind } from './types';
 import { useGame } from './hooks/useGame';
+import { useI18n } from './i18n';
 import { useHubSwipe } from './hooks/useHubSwipe';
 import { haptics } from './utils/haptics';
 import { HUB_SWIPE_TABS, normalizeHubTab } from './utils/hubSwipe';
@@ -67,6 +68,7 @@ const SUB_VIEWS = new Set(['tables', 'tournaments', 'leaderboard', 'profile', 's
 
 export function App() {
   const game = useGame();
+  const { t } = useI18n();
 
   /**
    * Le pseudo saisi sur l'accueil, remonté ici pour que le navigateur de
@@ -153,6 +155,7 @@ export function App() {
     dailyGiftOpen,
     mobileDrawer,
     hasPublicProfile: Boolean(game.publicProfile),
+    hasCurrentTournament: Boolean(game.currentTournament),
     joinedViaQuickMatch: game.joinedViaQuickMatch,
     isTournamentRoom: Boolean(game.room?.tournamentId),
   });
@@ -162,6 +165,7 @@ export function App() {
     dailyGiftOpen,
     mobileDrawer,
     hasPublicProfile: Boolean(game.publicProfile),
+    hasCurrentTournament: Boolean(game.currentTournament),
     joinedViaQuickMatch: game.joinedViaQuickMatch,
     isTournamentRoom: Boolean(game.room?.tournamentId),
   };
@@ -232,8 +236,9 @@ export function App() {
       const cur = appViewRef.current;
       if (!SUB_VIEWS.has(cur)) return;
       if (cur === 'tables') closeTableBrowser();
-      else if (cur === 'tournaments') exitTournamentView();
-      else {
+      else if (cur === 'tournaments' && modalStateRef.current.hasCurrentTournament) {
+        exitTournamentView();
+      } else {
         clearError();
         setAppView('home');
       }
@@ -279,7 +284,7 @@ export function App() {
       }
       if (SUB_VIEWS.has(cur)) {
         if (cur === 'tables') closeTableBrowser();
-        else if (cur === 'tournaments') exitTournamentView();
+        else if (cur === 'tournaments' && m.hasCurrentTournament) exitTournamentView();
         else {
           clearError();
           setAppView('home');
@@ -423,7 +428,6 @@ export function App() {
       clearError();
       if (target === 'home') {
         if (appViewRef.current === 'tables') closeTableBrowser();
-        else if (appViewRef.current === 'tournaments') exitTournamentView();
         else setAppView('home');
         return;
       }
@@ -456,7 +460,7 @@ export function App() {
     dailyGiftOpen ||
     mobileDrawer !== 'none' ||
     Boolean(game.publicProfile) ||
-    Boolean(game.currentTournament);
+    Boolean(game.appView === 'tournaments' && game.currentTournament);
 
   const handleHubSwipeNavigate = useCallback(
     (target: HubView, direction: -1 | 1) => {
@@ -919,7 +923,7 @@ export function App() {
             role="status"
             className="fixed left-1/2 -translate-x-1/2 bottom-[calc(4.75rem+var(--sab))] z-[90] px-4 py-2 rounded-full bg-[#1b1f2c]/95 border border-white/15 text-xs font-semibold text-slate-100 shadow-2xl whitespace-nowrap"
           >
-            Appuyez encore pour quitter La Mappe
+            {t.app.pressAgainToExit}
           </div>,
           document.body,
         )}
@@ -932,7 +936,7 @@ export function App() {
             className="fixed bottom-[calc(4.5rem+var(--sab))] lg:bottom-4 right-[calc(1rem+var(--sar))] z-50 max-w-sm rounded-2xl bg-[#151822]/95 backdrop-blur-md border border-[#00D4FF]/45 p-4 shadow-2xl animate-pop-in space-y-2.5"
           >
             <p className="text-xs font-bold text-slate-50">
-              {game.roomInvite.fromName} vous invite à sa table ({game.roomInvite.roomCode})
+              {game.roomInvite.fromName} {t.app.inviteToTable} ({game.roomInvite.roomCode})
             </p>
             <div className="flex gap-2">
               <button
@@ -940,14 +944,14 @@ export function App() {
                 onClick={game.dismissRoomInvite}
                 className="btn-secondary min-h-[34px] px-3 rounded-lg text-xs"
               >
-                Ignorer
+                {t.app.ignore}
               </button>
               <button
                 type="button"
-                onClick={() => void game.acceptRoomInvite(name || 'Joueur')}
+                onClick={() => void game.acceptRoomInvite(name || t.common.guest)}
                 className="btn-primary flex-1 min-h-[34px] px-3 rounded-lg text-xs"
               >
-                Rejoindre
+                {t.app.join}
               </button>
             </div>
           </div>,
@@ -965,13 +969,13 @@ export function App() {
               <div>
                 <p className="text-xs font-bold text-emerald-300">
                   {game.dailyQuestBanner.firstWinTriggered
-                    ? 'Bonus 1re victoire du jour !'
-                    : 'Défi quotidien accompli !'}
+                    ? t.app.firstWinDay
+                    : t.app.dailyQuestCompleted}
                 </p>
                 <p className="text-xs text-slate-200 mt-0.5">
                   +{game.dailyQuestBanner.bonusXp} XP
                   {game.dailyQuestBanner.bonusTrophies > 0
-                    ? ` · +${game.dailyQuestBanner.bonusTrophies} trophées`
+                    ? ` · +${game.dailyQuestBanner.bonusTrophies} ${t.app.trophiesWord}`
                     : ''}
                 </p>
               </div>
@@ -980,7 +984,7 @@ export function App() {
                 onClick={game.dismissDailyQuestBanner}
                 className="btn-secondary min-h-[30px] px-2.5 rounded-lg text-[0.7rem]"
               >
-                Fermer
+                {t.common.close}
               </button>
             </div>
           </div>,

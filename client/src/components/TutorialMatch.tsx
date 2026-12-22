@@ -8,10 +8,12 @@ import {
   TUTORIAL_INITIAL_HANDS,
   TUTORIAL_PLAYER_IDS,
   TUTORIAL_TRICKS,
+  getLocalizedTutorialCopy,
   getTutorialGuidedCards,
   type TutorialPlayerId,
   type TutorialTrickScript,
 } from '../utils/tutorialScenario';
+import { useI18n } from '../i18n';
 import { GameTable, type TutorialTableConfig } from './GameTable';
 
 export interface TutorialMatchProps {
@@ -67,6 +69,7 @@ export function TutorialMatch({
   onExit,
   onStartVsBots,
 }: TutorialMatchProps) {
+  const { t, locale } = useI18n();
   const [trickIndex, setTrickIndex] = useState(0);
   const [stage, setStage] = useState<TutorialStage>('intro');
   const [hands, setHands] = useState<Record<TutorialPlayerId, Card[]>>(makeInitialHands);
@@ -92,6 +95,7 @@ export function TutorialMatch({
   }, []);
 
   const trick: TutorialTrickScript = TUTORIAL_TRICKS[Math.min(trickIndex, TUTORIAL_TRICKS.length - 1)];
+  const trickCopy = getLocalizedTutorialCopy(trick, locale);
 
   const removeCardFromHand = useCallback((pid: TutorialPlayerId, cardId: string) => {
     setHands((prev) => ({
@@ -264,7 +268,7 @@ export function TutorialMatch({
       if (!isMyTurn) return;
       const guided = getTutorialGuidedCards(hands.self, trick);
       if (!guided.some((c) => c.id === card.id)) {
-        setErrorHint(trick.wrongCardHint);
+        setErrorHint(trickCopy.wrongCardHint);
         return;
       }
 
@@ -289,19 +293,19 @@ export function TutorialMatch({
 
       runBotTurnsForTrick(trick, true);
     },
-    [hands.self, isMyTurn, removeCardFromHand, runBotTurnsForTrick, trick],
+    [hands.self, isMyTurn, removeCardFromHand, runBotTurnsForTrick, trick, trickCopy.wrongCardHint],
   );
 
   const handleInvalidCard = useCallback(
     (card: Card) => {
       if (!isMyTurn) return;
       if (card.id === trick.plays.self.id) return;
-      setErrorHint(trick.wrongCardHint);
+      setErrorHint(trickCopy.wrongCardHint);
     },
-    [isMyTurn, trick],
+    [isMyTurn, trick, trickCopy.wrongCardHint],
   );
 
-  const cleanPlayerName = playerName.trim() || 'Vous';
+  const cleanPlayerName = playerName.trim() || t.common.you;
 
   const room: RoomView = useMemo(() => {
     const hasLed = playedIds.includes(trick.leaderId);
@@ -421,29 +425,29 @@ export function TutorialMatch({
   const tutorialConfig: TutorialTableConfig = useMemo(() => {
     if (stage === 'intro') {
       return {
-        stepLabel: 'Introduction',
-        title: 'Les 3 façons de gagner',
-        body: 'Chacun reçoit 5 cartes (du 3 au 9). Gagnez au 5e et dernier pli — ou tout de suite avec un Triple 7 ou un Tout déposer (somme ≤ 21).',
-        actionLabel: 'Commencer le 1er pli →',
+        stepLabel: t.tutorial.introStep,
+        title: t.tutorial.introTitle,
+        body: t.tutorial.introBody,
+        actionLabel: t.tutorial.introCta,
         onAction: handleStartFromIntro,
       };
     }
 
     if (stage === 'trick_recap') {
       return {
-        stepLabel: `Pli ${trick.turnNumber} / 5`,
-        title: trick.recapTitle,
-        body: trick.recapText,
-        actionLabel: trick.nextButtonLabel,
+        stepLabel: `${t.tutorial.stepPrefix} ${trick.turnNumber} / 5`,
+        title: trickCopy.recapTitle,
+        body: trickCopy.recapText,
+        actionLabel: trickCopy.nextButtonLabel,
         onAction: handleNextTrick,
       };
     }
 
     if (stage === 'special_move' || stage === 'over') {
       return {
-        stepLabel: 'Pli 5 / 5',
-        title: 'Kora et victoire !',
-        body: 'Votre 3 de Trèfle est resté imbattu au dernier pli.',
+        stepLabel: `${t.tutorial.stepPrefix} 5 / 5`,
+        title: t.tutorial.koraTitle,
+        body: t.tutorial.koraBody,
         completed: stage === 'over',
         canStartVsBots,
         onStartVsBots: () => {
@@ -455,24 +459,24 @@ export function TutorialMatch({
 
     if (stage === 'resolving') {
       return {
-        stepLabel: `Pli ${trick.turnNumber} / 5`,
-        title: 'Révélation du pli…',
-        body: 'Toutes les cartes sont retournées : la plus haute dans la couleur demandée l’emporte.',
+        stepLabel: `${t.tutorial.stepPrefix} ${trick.turnNumber} / 5`,
+        title: t.tutorial.resolvingTitle,
+        body: t.tutorial.resolvingBody,
       };
     }
 
     if (!isMyTurn) {
       return {
-        stepLabel: `Pli ${trick.turnNumber} / 5`,
-        title: 'Les adversaires jouent…',
-        body: 'Observez la couleur demandée au centre de la table.',
+        stepLabel: `${t.tutorial.stepPrefix} ${trick.turnNumber} / 5`,
+        title: t.tutorial.opponentsTitle,
+        body: t.tutorial.opponentsBody,
       };
     }
 
     return {
-      stepLabel: `Pli ${trick.turnNumber} / 5`,
-      title: trick.playRuleTitle,
-      body: trick.playHint,
+      stepLabel: `${t.tutorial.stepPrefix} ${trick.turnNumber} / 5`,
+      title: trickCopy.playRuleTitle,
+      body: trickCopy.playHint,
       onInvalidCard: handleInvalidCard,
     };
   }, [
@@ -483,7 +487,9 @@ export function TutorialMatch({
     isMyTurn,
     onStartVsBots,
     stage,
+    t,
     trick,
+    trickCopy,
   ]);
 
   return (
